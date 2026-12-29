@@ -44,6 +44,27 @@ func waitForRunning(t *testing.T, service *Service, wantRunning bool) Status {
 	}
 }
 
+func TestStatusNamesTheSigningProgramOnlyWhenItIsThere(t *testing.T) {
+	directory := t.TempDir()
+	signingProgramPath := filepath.Join(directory, "hisar-ssh-sign")
+	service := NewService(Config{HomeDirectory: directory, SigningProgramPath: signingProgramPath})
+	if path := service.GetStatus().SigningProgramPath; path != "" {
+		t.Errorf("a missing hisar-ssh-sign in status: %q", path)
+	}
+	if err := os.WriteFile(signingProgramPath, []byte("not executable"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if path := service.GetStatus().SigningProgramPath; path != "" {
+		t.Errorf("a hisar-ssh-sign that cannot run in status: %q", path)
+	}
+	if err := os.Chmod(signingProgramPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if path := service.GetStatus().SigningProgramPath; path != signingProgramPath {
+		t.Errorf("signing program %q, want %q", path, signingProgramPath)
+	}
+}
+
 func TestServeAndStop(t *testing.T) {
 	homeDirectory := createShortTempDirectory(t)
 	approver := NewApprover(ApproverConfig{Biometric: &fakeBiometric{isAvailable: true}})

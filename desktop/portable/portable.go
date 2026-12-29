@@ -1,7 +1,8 @@
 // Package portable runs Hisar from an AppImage or a Flatpak. Their files are not where the rest of the system can run
 // them (an AppImage is mounted at a new path each time, a Flatpak's are inside its sandbox), so at every start the app
-// copies the browser host and hisar to ~/.local/share/hisar/bin, with a hisar-app launcher that starts the package again,
-// and the omp plugin to ~/.local/share/hisar/omp-plugin. The browser, the terminal, the login item and omp use those.
+// copies the browser host, hisar and hisar-ssh-sign to ~/.local/share/hisar/bin, with a hisar-app launcher that starts the
+// package again, and the omp plugin to ~/.local/share/hisar/omp-plugin. The browser, the terminal, git, the login item and
+// omp use those.
 package portable
 
 import (
@@ -25,6 +26,7 @@ const (
 	LauncherName    = "hisar-app"
 	browserHostName = "hisar-browser-host"
 	commandLineName = "hisar"
+	sshSignName     = "hisar-ssh-sign"
 	ompPluginName   = "omp-plugin"
 )
 
@@ -92,13 +94,15 @@ func (environment Environment) buildLauncher() ([]byte, error) {
 type Paths struct {
 	BrowserHost string
 	CommandLine string
-	Launcher    string
-	OmpPlugin   string
+	// SSHSign is git's gpg.ssh.program for commit signing.
+	SSHSign   string
+	Launcher  string
+	OmpPlugin string
 }
 
-// Install copies the browser host, hisar and the omp plugin from the package (bin, lib/hisar and share/hisar beside
-// executableDirectory) and writes the launcher; each is rewritten only when it changed, so a running copy is never
-// replaced for nothing. The plugin goes beside bin, so its bin/run-hisar finds the copied hisar.
+// Install copies the browser host, hisar, hisar-ssh-sign and the omp plugin from the package (bin, lib/hisar and
+// share/hisar beside executableDirectory) and writes the launcher; each is rewritten only when it changed, so a running
+// copy is never replaced for nothing. The plugin goes beside bin, so its bin/run-hisar finds the copied hisar.
 func Install(environment Environment, executableDirectory string) (Paths, error) {
 	launcher, err := environment.buildLauncher()
 	if err != nil {
@@ -111,12 +115,14 @@ func Install(environment Environment, executableDirectory string) (Paths, error)
 	paths := Paths{
 		BrowserHost: filepath.Join(directory, browserHostName),
 		CommandLine: filepath.Join(directory, commandLineName),
+		SSHSign:     filepath.Join(directory, sshSignName),
 		Launcher:    filepath.Join(directory, LauncherName),
 	}
 	packageDirectory := filepath.Dir(executableDirectory)
 	copies := []struct{ source, target string }{
 		{filepath.Join(packageDirectory, "lib", "hisar", browserHostName), paths.BrowserHost},
 		{filepath.Join(executableDirectory, commandLineName), paths.CommandLine},
+		{filepath.Join(executableDirectory, sshSignName), paths.SSHSign},
 	}
 	var errs []error
 	for _, copy := range copies {

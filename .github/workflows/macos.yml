@@ -114,6 +114,7 @@ jobs:
           otool -L desktop/bin/Hisar.app/Contents/MacOS/Hisar | grep -q "@rpath/Sparkle.framework/"
           desktop/bin/Hisar.app/Contents/Helpers/hisar --version | grep -q "^hisar "
           codesign --verify --strict desktop/bin/Hisar.app/Contents/Helpers/hisar
+          codesign --verify --strict desktop/bin/Hisar.app/Contents/Helpers/hisar-ssh-sign
           codesign --verify --deep --strict desktop/bin/Hisar.app
       - name: Check that the generated bindings are committed
         run: git diff --exit-code -- desktop/frontend/bindings

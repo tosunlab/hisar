@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
-import { copyField, copyText, openWebsite, store } from "../store";
+import { computed, onMounted, watch } from "vue";
+import { copyField, copyText, loadSSHAgentStatus, openWebsite, store } from "../store";
 import { buildCommitSigningCommandList, gitHubSSHKeyURL, gitLabSSHKeyURL } from "../util";
 import AppIcon from "./AppIcon.vue";
 
@@ -10,7 +10,12 @@ const isSigningShown = computed({
   get: () => !!store.selectedItem && store.commitSigningItemID === store.selectedItem.id,
   set: (shown: boolean) => { store.commitSigningItemID = shown ? store.selectedItem?.id ?? "" : ""; },
 });
-const allCommand = computed(() => buildCommitSigningCommandList(props.publicKey));
+const allCommand = computed(() => buildCommitSigningCommandList(props.publicKey, store.sshAgentStatus?.signingProgramPath ?? ""));
+
+// The agent's status names the hisar-ssh-sign git signs through; Settings may not have loaded it yet.
+onMounted(() => {
+  if (!store.sshAgentStatus) loadSSHAgentStatus();
+});
 
 watch(
   () => store.selectedItem?.id,

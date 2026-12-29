@@ -11,7 +11,7 @@ export HOME
 case $package in
   *.deb)
     apt-get install -y -qq "$package" xvfb xauth dbus-x11 openssh-client >/dev/null
-    for path in /usr/bin/Hisar /usr/bin/hisar /usr/lib/hisar/hisar-browser-host; do
+    for path in /usr/bin/Hisar /usr/bin/hisar /usr/bin/hisar-ssh-sign /usr/lib/hisar/hisar-browser-host; do
       test -x "$path" || { echo "$path is not installed"; exit 1; }
     done
     appCommand=(/usr/bin/Hisar)
@@ -54,8 +54,9 @@ xvfb-run -a dbus-run-session -- bash -c '
   grep -q "the Hisar app is not signed in" <<<"$status" || { echo "unexpected app state"; exit 1; }
   SSH_AUTH_SOCK=$HOME/.hisar/agent.sock ssh-add -l >/dev/null 2>&1 || [ $? -eq 1 ] || { echo "the SSH agent did not answer"; exit 1; }
   case "$1" in
-    *.AppImage) [ -x "$HOME/.local/share/hisar/bin/hisar-app" ] && [ -x "$HOME/.local/share/hisar/bin/hisar-browser-host" ] ||
-      { echo "the AppImage did not copy out its launcher and browser host"; exit 1; } ;;
+    *.AppImage) [ -x "$HOME/.local/share/hisar/bin/hisar-app" ] && [ -x "$HOME/.local/share/hisar/bin/hisar-browser-host" ] &&
+      [ -x "$HOME/.local/share/hisar/bin/hisar-ssh-sign" ] ||
+      { echo "the AppImage did not copy out its launcher, browser host and hisar-ssh-sign"; exit 1; } ;;
   esac
   # Settings → Coding agents links omp to this folder, and omp starts its MCP server with bin/run-hisar.
   [ -f "$ompPlugin/package.json" ] && [ -f "$ompPlugin/mcp.json" ] || { echo "the omp plugin is not in $ompPlugin"; exit 1; }

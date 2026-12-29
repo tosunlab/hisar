@@ -37,6 +37,9 @@ fi
 if [ -f "$application/Contents/Helpers/hisar" ]; then
   codesign "${allOption[@]}" --identifier com.tryhisar.hisar.cli "$application/Contents/Helpers/hisar"
 fi
+if [ -f "$application/Contents/Helpers/hisar-ssh-sign" ]; then
+  codesign "${allOption[@]}" --identifier com.tryhisar.hisar.ssh-sign "$application/Contents/Helpers/hisar-ssh-sign"
+fi
 codesign "${allOption[@]}" ${appOption[@]+"${appOption[@]}"} "$application"
 if [ -n "$entitlements" ]; then rm -f "$entitlements"; fi
 codesign --verify --deep --strict "$application"

@@ -33,7 +33,7 @@ func TestDetect(t *testing.T) {
 func createPackage(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for path, content := range map[string]string{"usr/bin/hisar": "cli v1", "usr/lib/hisar/hisar-browser-host": "host v1"} {
+	for path, content := range map[string]string{"usr/bin/hisar": "cli v1", "usr/bin/hisar-ssh-sign": "signer v1", "usr/lib/hisar/hisar-browser-host": "host v1"} {
 		fullPath := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 			t.Fatal(err)
@@ -53,7 +53,7 @@ func TestInstallCopiesTheHelpersAndWritesALauncher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{paths.CommandLine: "cli v1", paths.BrowserHost: "host v1"} {
+	for path, want := range map[string]string{paths.CommandLine: "cli v1", paths.SSHSign: "signer v1", paths.BrowserHost: "host v1"} {
 		if content, _ := os.ReadFile(path); string(content) != want {
 			t.Errorf("%s = %q, want %q", path, content, want)
 		}

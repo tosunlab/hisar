@@ -537,16 +537,27 @@ export interface CommitSigningCommand {
   command: string;
 }
 
+// quoteShellWord keeps a path one word for sh, bash and zsh: as it is when it is plain, else in single quotes.
+function quoteShellWord(text: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.split("'").join(`'\\''`)}'`;
+}
+
 // buildCommitSigningCommandList sets up git to sign with this key through the agent; the key loses its comment,
-// so only base64 and the key type end up inside the quotes.
-export function buildCommitSigningCommandList(publicKey: string): CommitSigningCommand[] {
+// so only base64 and the key type end up inside the quotes. With signingProgramPath, the hisar-ssh-sign the app ships,
+// git signs through it and reaches Hisar's agent whatever SSH_AUTH_SOCK says; without it (a development build) git runs
+// ssh-keygen, which finds the agent only through SSH_AUTH_SOCK.
+export function buildCommitSigningCommandList(publicKey: string, signingProgramPath = ""): CommitSigningCommand[] {
   const [keyType = "", keyData = ""] = publicKey.trim().split(/\s+/);
   if (!/^[a-z0-9@.-]+$/.test(keyType) || !/^[A-Za-z0-9+/=]+$/.test(keyData)) {
     return [];
   }
   const key = `${keyType} ${keyData}`;
+  const signingProgramCommand: CommitSigningCommand[] = signingProgramPath
+    ? [{ description: "Sign through Hisar", command: `git config --global gpg.ssh.program ${quoteShellWord(signingProgramPath)}` }]
+    : [];
   return [
     { description: "Sign with SSH keys", command: "git config --global gpg.format ssh" },
+    ...signingProgramCommand,
     { description: "Use this key", command: `git config --global user.signingkey "key::${key}"` },
     { description: "Sign every commit", command: "git config --global commit.gpgsign true" },
     {
