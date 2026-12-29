@@ -4,10 +4,10 @@
 # of the earlier push untested. Releases force every job instead of relying on a diff against a previous tag.
 #
 # scripts/app-paths.sh says what each app is built from: core/ and go.work count for each, and the desktop app also counts
-# cli/ and omp/. The phone apps share mobile/hisarkit and mobile/go.mod; an Android-only change keeps off the macOS runner.
-# The phone UI tests and the admin browser tests also run when what they run against changes (testBackendPaths:
-# hisar-server, the hisar CLI and the Makefile), the desktop tests when the sign-in fixture site changes
-# (desktopTestPaths), and every job runs when the Makefile changes. The Go tests read scripts
+# cli/ and omp/. The iPhone and Android jobs run only for their own folder and test scripts (mobilePaths, androidPaths).
+# The admin browser tests also run when what they run against changes (testBackendPaths: hisar-server, the hisar CLI and
+# the Makefile), the desktop tests when the sign-in fixture site changes (desktopTestPaths), and every job but the phones'
+# runs when the Makefile changes. The Go tests read scripts
 # and fixtures across the repository, so they run unless the change is only to the non-Go apps (nonGoPaths).
 #
 # Environment: BASE_SHA, HEAD_SHA, IS_FORCED ("true" runs everything) and WORKFLOW_FILE (a change to it, or to the
@@ -34,8 +34,8 @@ else
   # shellcheck source=scripts/app-paths.sh
   source "$(dirname "$0")/app-paths.sh"
   if isChanged "${desktopPaths[@]}" "${desktopTestPaths[@]}" Makefile; then setChanged Desktop true; fi
-  if isChanged "${mobilePaths[@]}" "${testBackendPaths[@]}"; then setChanged Mobile true; fi
-  if isChanged "${androidPaths[@]}" "${testBackendPaths[@]}"; then setChanged Android true; fi
+  if isChanged "${mobilePaths[@]}"; then setChanged Mobile true; fi
+  if isChanged "${androidPaths[@]}"; then setChanged Android true; fi
   if isChanged "${serverPaths[@]}" "${testBackendPaths[@]}"; then setChanged Admin true; fi
   if isChanged "${serverPaths[@]}" Makefile; then setChanged Server true; fi
   if isChanged "${extensionPaths[@]}" Makefile; then setChanged Extension true; fi
