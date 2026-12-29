@@ -210,7 +210,7 @@
     "@types/react": "19.0.10",
     "eslint": "10.13.0",
     "prettier": "3.9.10",
-    "typescript": "6.0.3",
+    "typescript": "7.0.2",
     "vitest": "5.0.5"
   }
 }
