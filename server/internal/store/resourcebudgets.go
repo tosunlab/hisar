@@ -27,12 +27,20 @@ func ExceededResource(err error) string {
 
 func IsResourceBudget(err error) bool { return ExceededResource(err) != "" }
 
+// historyRowCharge is the fixed charge of one item_history row on top of its overview and details.
+const historyRowCharge = 256
+
 // HistoryUsage is sampled before a vault-locked mutation. The fixed charge covers row and index overhead;
 // it is an accounting envelope, not a claim about exact Postgres resident memory or compressed disk bytes.
 func HistoryUsage(ctx context.Context, tx pgx.Tx, vaultID string) (int64, error) {
 	var used int64
-	err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(overview)::bigint+octet_length(details)+256),0) FROM item_history WHERE vault_id=$1`, vaultID).Scan(&used)
+	err := tx.QueryRow(ctx, `SELECT coalesce(sum(octet_length(overview)::bigint+octet_length(details)+$2),0) FROM item_history WHERE vault_id=$1`, vaultID, historyRowCharge).Scan(&used)
 	return used, err
+}
+
+// historyCharge is what HistoryUsage counts for one item_history row with overview and details.
+func historyCharge(overview, details []byte) int64 {
+	return int64(len(overview)) + int64(len(details)) + historyRowCharge
 }
 
 // CheckHistoryGrowth permits legacy over-budget data to shrink or be re-encrypted without growing.
@@ -42,6 +50,11 @@ func CheckHistoryGrowth(ctx context.Context, tx pgx.Tx, vaultID string, before i
 	if err != nil {
 		return err
 	}
+	return checkHistoryUsage(before, after, allowDeletion)
+}
+
+// checkHistoryUsage is CheckHistoryGrowth's rule for a vault whose history went from before to after bytes.
+func checkHistoryUsage(before, after int64, allowDeletion bool) error {
 	if after > HistoryByteCapacity && after > before && !allowDeletion {
 		return ErrResourceBudget
 	}
