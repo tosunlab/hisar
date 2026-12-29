@@ -13,6 +13,16 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       go: { update-types: [minor, patch] }
+    ignore:
+      # Wails moves by hand, together with the Makefile's WAILS_VERSION (the wails3 CLI that generates the bindings),
+      # @wailsio/runtime in desktop/frontend and regenerated bindings; Dependabot picks nightlies of its pre-releases.
+      - dependency-name: github.com/wailsapp/wails/v3
+      # fasthttp 1.83 and the fiber built on it replace andybalholm/brotli with an untagged go-brrr pseudo-version that
+      # decodes request bodies before sign-in. Only security updates move these until that library has been reviewed.
+      - dependency-name: github.com/valyala/fasthttp
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: github.com/gofiber/fiber/v3
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: npm
     directories: [/admin, /desktop/frontend, /extension, /raycast, /docs]
@@ -21,6 +31,9 @@ updates:
     open-pull-requests-limit: 5
     groups:
       npm: { update-types: [minor, patch] }
+    ignore:
+      # The desktop frontend's Wails runtime must match the Go module and the wails3 CLI; it moves with them by hand.
+      - dependency-name: "@wailsio/runtime"
 
   - package-ecosystem: bun
     directory: /omp
