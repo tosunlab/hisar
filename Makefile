@@ -31,6 +31,7 @@ build-cli-all:
 	@for t in $(CLI_TARGETS); do \
 		echo "hisar $$t"; \
 		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cli/cmd/hisar || exit 1; \
+		GOOS=$${t%/*} GOARCH=$${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cli/cmd/hisar-ssh-sign || exit 1; \
 	done
 
 # Release archives and SHA256SUMS of the standalone CLI in bin/cli-release, as the cli-<version> release workflow builds them.

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ type Status struct {
 	SigningRememberSeconds int    `json:"signingRememberSeconds"`
 	SSHRememberSeconds     int    `json:"sshRememberSeconds"`
 	BackupPath             string `json:"backupPath"`
+	SigningProgramPath     string `json:"signingProgramPath"`
 }
 
 // ApprovalPreference stores the "Compact SSH approvals", "Approve requests on my smart device", "Remember commit signing"
@@ -51,8 +53,10 @@ func GetSSHRememberDuration(seconds int) time.Duration {
 }
 
 type Config struct {
-	HomeDirectory      string
-	SocketPath         string
+	HomeDirectory string
+	SocketPath    string
+	// SigningProgramPath is the hisar-ssh-sign the app ships, which "Set up commit signing" makes git's gpg.ssh.program.
+	SigningProgramPath string
 	Server             *sshagent.Server
 	Approver           *Approver
 	ApprovalPreference ApprovalPreference
@@ -103,6 +107,9 @@ func (s *Service) buildStatus() Status {
 		SocketPath:    s.config.SocketPath,
 		ConfigPath:    getSSHConfigPath(s.config.HomeDirectory),
 		ConfigSection: BuildSSHConfigSection(s.config.HomeDirectory, s.config.SocketPath),
+	}
+	if isExecutableFile(s.config.SigningProgramPath) {
+		status.SigningProgramPath = s.config.SigningProgramPath
 	}
 	s.mutex.Lock()
 	status.IsRunning = s.isRunning
@@ -169,6 +176,15 @@ func (s *Service) FitSSHApprovalWindow(isCompact bool, height int) {
 	if s.config.FitApprovalWindow != nil && height > 0 {
 		s.config.FitApprovalWindow(isCompact, height)
 	}
+}
+
+// isExecutableFile is false for a development build, which has no hisar-ssh-sign beside it.
+func isExecutableFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	fileInfo, err := os.Stat(path)
+	return err == nil && fileInfo.Mode().IsRegular() && fileInfo.Mode().Perm()&0o111 != 0
 }
 
 func (s *Service) GetStatus() Status {

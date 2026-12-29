@@ -36,8 +36,9 @@ jobs:
         run: |
           version=${TAG#cli-}
           bash scripts/package-cli-release.sh "$version" cli-release
-          tar -xzf "cli-release/hisar-$version-linux-amd64.tar.gz" -C "$RUNNER_TEMP" hisar
+          tar -xzf "cli-release/hisar-$version-linux-amd64.tar.gz" -C "$RUNNER_TEMP" hisar hisar-ssh-sign
           test "$("$RUNNER_TEMP/hisar" --version)" = "hisar $version"
+          test -x "$RUNNER_TEMP/hisar-ssh-sign"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-files-cli-archives

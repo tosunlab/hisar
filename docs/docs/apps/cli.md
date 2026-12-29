@@ -28,7 +28,7 @@ The checksum file detects corruption but is not independent proof of who built t
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS          # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
-tar -xzf hisar-0.2.1-linux-amd64.tar.gz && sudo install hisar /usr/local/bin/
+tar -xzf hisar-0.2.1-linux-amd64.tar.gz && sudo install hisar hisar-ssh-sign /usr/local/bin/
 hisar --version
 hisar login                                       # its own sign-in: server, email, Secret Key, master password
 ```
@@ -36,6 +36,26 @@ hisar login                                       # its own sign-in: server, ema
 On Windows, `Get-FileHash hisar-0.2.1-windows-amd64.zip -Algorithm SHA256` must match the line in `SHA256SUMS`. The standalone
 `hisar` keeps its session in `state.json` and asks for the master password for each command; `hisar --standalone` (or
 `HISAR_STANDALONE=1`) uses this mode even when the Mac app is running.
+
+## Commit signing: `hisar-ssh-sign`
+
+`hisar-ssh-sign` signs git commits and tags with an SSH key in Hisar, as 1Password's `op-ssh-sign` does. git runs it in place
+of `ssh-keygen`, and it reaches the Hisar app's SSH agent on `~/.hisar/agent.sock` (`HISAR_SSH_AGENT_SOCKET`) whatever
+`SSH_AUTH_SOCK` says, so no wrapper script is needed. Each signature asks in the approval dialog, which shows the commit's
+subject and branch. The app ships it in `Hisar.app/Contents/Helpers/hisar-ssh-sign` (Linux: `/usr/bin/hisar-ssh-sign`, or
+`~/.local/share/hisar/bin/hisar-ssh-sign` for an AppImage or Flatpak), and the macOS and Linux release archives hold it beside
+`hisar`. An SSH key's page in the app (**Set up commit signing**) gives these commands with the right path and key:
+
+```sh
+git config --global gpg.format ssh
+git config --global gpg.ssh.program /Applications/Hisar.app/Contents/Helpers/hisar-ssh-sign
+git config --global user.signingkey "key::ssh-ed25519 AAAA…"   # the key's public key, without its comment
+git config --global commit.gpgsign true
+```
+
+It takes the arguments of `ssh-keygen -Y sign` and hands every other command, such as the `-Y verify` behind
+`git log --show-signature`, to `ssh-keygen`. The app must be running: `hisar-ssh-sign` does not start it, and otherwise says
+"Hisar isn't running. Open the Hisar app and try again."
 
 ## Secrets for commands: `hisar run` and `hisar read`
 

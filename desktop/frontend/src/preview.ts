@@ -356,6 +356,7 @@ const previewAgentStatus = (backupPath = ""): SSHAgentStatus => {
     signingRememberSeconds: previewSigningRememberSeconds,
     sshRememberSeconds: previewSSHRememberSeconds,
     backupPath,
+    signingProgramPath: "/Applications/Hisar.app/Contents/Helpers/hisar-ssh-sign",
   };
 };
 

@@ -28,10 +28,12 @@ rm bin/hisar-browser-host-amd64 bin/hisar-browser-host-arm64
 
 for architecture in amd64 arm64; do
   CGO_ENABLED=0 GOOS=darwin GOARCH=$architecture go build -trimpath -ldflags="-s -w -X main.version=$version" -o "bin/hisar-$architecture" ../cli/cmd/hisar
+  CGO_ENABLED=0 GOOS=darwin GOARCH=$architecture go build -trimpath -ldflags="-s -w" -o "bin/hisar-ssh-sign-$architecture" ../cli/cmd/hisar-ssh-sign
 done
 mkdir -p "$application/Contents/Helpers"
 lipo -create -output "$application/Contents/Helpers/hisar" bin/hisar-amd64 bin/hisar-arm64
-rm bin/hisar-amd64 bin/hisar-arm64
+lipo -create -output "$application/Contents/Helpers/hisar-ssh-sign" bin/hisar-ssh-sign-amd64 bin/hisar-ssh-sign-arm64
+rm bin/hisar-amd64 bin/hisar-arm64 bin/hisar-ssh-sign-amd64 bin/hisar-ssh-sign-arm64
 test "$("$application/Contents/Helpers/hisar" --version)" = "hisar $version"
 
 # Settings → Coding agents links omp to this folder; bin/run-hisar runs this app's hisar when it sits in
@@ -43,7 +45,7 @@ test -f "$application/Contents/Frameworks/Sparkle.framework/Versions/Current/Spa
 otool -L "$application/Contents/MacOS/Hisar" | grep "@rpath/Sparkle.framework/" >/dev/null
 otool -l "$application/Contents/MacOS/Hisar" | grep "path @executable_path/../Frameworks " >/dev/null
 "$scriptDirectory/sign-desktop-app.sh" "$application"
-for binary in MacOS/Hisar MacOS/hisar-browser-host Helpers/hisar Frameworks/Sparkle.framework/Versions/Current/Sparkle; do
+for binary in MacOS/Hisar MacOS/hisar-browser-host Helpers/hisar Helpers/hisar-ssh-sign Frameworks/Sparkle.framework/Versions/Current/Sparkle; do
   test "$(lipo -archs "$application/Contents/$binary")" = "x86_64 arm64"
 done
 isNotarizing=false

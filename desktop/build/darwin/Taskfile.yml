@@ -182,6 +182,8 @@ tasks:
       # The CLI goes into Helpers: on a case-insensitive file system Contents/MacOS/hisar would be the app's own Hisar.
       - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Helpers"
       - GOTOOLCHAIN={{.HISAR_GO_TOOLCHAIN}} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version={{.CLI_VERSION}}" -o "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Helpers/hisar" ../cli/cmd/hisar
+      # git's gpg.ssh.program for commit signing with the app's SSH agent.
+      - GOTOOLCHAIN={{.HISAR_GO_TOOLCHAIN}} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Helpers/hisar-ssh-sign" ../cli/cmd/hisar-ssh-sign
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - bash ../scripts/download-sparkle.sh
       - |

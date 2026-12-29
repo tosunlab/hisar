@@ -259,6 +259,7 @@ export function createSSHAgentStatus(overrides: Partial<SSHAgentStatus> = {}): S
     signingRememberSeconds: 0,
     sshRememberSeconds: 3600,
     backupPath: "",
+    signingProgramPath: "",
     ...overrides,
   };
 }

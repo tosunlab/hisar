@@ -154,6 +154,18 @@ func TestDescribeCommitSigning(t *testing.T) {
 	}
 }
 
+func TestDescribeCommitSigningWithHisarSSHSign(t *testing.T) {
+	chain := createSigningChain()
+	chain[0].Path = "/Applications/Hisar.app/Contents/Helpers/hisar-ssh-sign"
+	chain[0].Arguments = []string{chain[0].Path, "-Y", "sign", "-n", "git", "-f", "/var/folders/xy/.git_signing_key_tmpA", "-U", testSigningBuffer}
+	fileSystem := fakeFileSystem{testSigningBuffer: "tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904\n\nSign with Hisar\n"}
+	// Locked, the request names no namespace yet; the program's arguments still say it signs a commit.
+	description := describeChain(chain, sshagent.ApprovalRequest{IsUnlockRequired: true}, fileSystem)
+	if description.Purpose != PurposeSignCommit || description.CommitSubject != "Sign with Hisar" || description.RepositoryPath != "~/src/core" {
+		t.Errorf("hisar-ssh-sign: %+v", description)
+	}
+}
+
 func TestDescribeTagSigningInAWorktree(t *testing.T) {
 	relativeChain := createSigningChain()
 	relativeChain[0].Arguments[len(relativeChain[0].Arguments)-1] = ".git_signing_buffer_tmpZ"

@@ -60,6 +60,7 @@ modules:
       - cd desktop && CGO_ENABLED=1 ../go/bin/go build -tags production -ldflags="-w -s -X github.com/tryhisar/hisar/desktop/updater.stampedVersion=@VERSION@" -o /app/bin/Hisar .
       - cd desktop && CGO_ENABLED=0 ../go/bin/go build -ldflags="-w -s" -o /app/lib/hisar/hisar-browser-host ./cmd/hisar-browser-host
       - cd cli && CGO_ENABLED=0 ../go/bin/go build -ldflags="-w -s -X main.version=@VERSION@" -o /app/bin/hisar ./cmd/hisar
+      - cd cli && CGO_ENABLED=0 ../go/bin/go build -ldflags="-w -s" -o /app/bin/hisar-ssh-sign ./cmd/hisar-ssh-sign
       # The omp plugin, which desktop/portable copies out of the sandbox for omp to link.
       - bash scripts/stage-omp-plugin.sh /app/share/hisar/omp-plugin
       - sed 's|^Exec=/usr/bin/Hisar$|Exec=Hisar|' desktop/build/linux/com.tryhisar.hisar.desktop > com.tryhisar.hisar.desktop

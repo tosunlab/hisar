@@ -257,7 +257,8 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 }
 
 // writeItemRevision stores item as the vault's next change, replacing any earlier row with its ID, and records it in the
-// item's history.
+// item's history. The caller holds the vault's row lock, so nothing else changes its history meanwhile: the usage after
+// the write is the usage before it plus the one history row it adds, and the vault's history is summed only once.
 func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item) error {
 	before, err := HistoryUsage(ctx, transaction, vaultID)
 	if err != nil {
@@ -293,5 +294,5 @@ func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, 
 	if err != nil {
 		return err
 	}
-	return CheckHistoryGrowth(ctx, transaction, vaultID, before, allowDeletion)
+	return checkHistoryUsage(before, before+historyCharge(item.Overview, item.Details), allowDeletion)
 }
