@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, watch } from "vue";
 import { copyField, copyText, openWebsite, store } from "../store";
 import { buildCommitSigningCommandList, gitHubSSHKeyURL, gitLabSSHKeyURL } from "../util";
 import AppIcon from "./AppIcon.vue";
 
 const props = defineProps<{ publicKey: string }>();
 
-const isSigningShown = ref(false);
+const isSigningShown = computed({
+  get: () => !!store.selectedItem && store.commitSigningItemID === store.selectedItem.id,
+  set: (shown: boolean) => { store.commitSigningItemID = shown ? store.selectedItem?.id ?? "" : ""; },
+});
 const allCommand = computed(() => buildCommitSigningCommandList(props.publicKey));
 
 watch(
   () => store.selectedItem?.id,
-  () => {
-    isSigningShown.value = false;
+  (itemID) => {
+    if (itemID !== store.commitSigningItemID) store.commitSigningItemID = "";
   },
 );
 
@@ -31,10 +34,7 @@ async function copyAllCommand(): Promise<void> {
     <div class="row host-row">
       <div class="host-text">
         <strong>Use this key for Git</strong>
-        <p class="muted">
-          Add to GitHub or GitLab copies the public key and opens the page to paste it. On GitHub, add it as a Signing Key for commit signing (and as an
-          Authentication Key for SSH); on GitLab, choose Authentication &amp; Signing.
-        </p>
+        <p class="muted">Copies the public key and opens the page to paste it; on GitHub add it as a Signing Key too.</p>
       </div>
     </div>
     <div class="row actions">
@@ -84,7 +84,7 @@ async function copyAllCommand(): Promise<void> {
 
 .host-text p {
   margin: 4px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .actions {
@@ -101,7 +101,7 @@ async function copyAllCommand(): Promise<void> {
 
 .signing-steps > p {
   margin: 0 0 10px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .command-list {
@@ -132,12 +132,12 @@ async function copyAllCommand(): Promise<void> {
 }
 
 .command-description {
-  font-size: 11px;
+  font-size: var(--font-size-11);
   color: var(--color-text-secondary);
 }
 
 .command-text code {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;

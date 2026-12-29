@@ -176,6 +176,12 @@ func TestNewAndSignedOutStatus(t *testing.T) {
 	if password, err := hisar.GeneratePassword(24, true, true); err != nil || len(password) != 24 {
 		t.Errorf("generate: %q %v", password, err)
 	}
+	if strength, err := hisar.RatePassword("password1234"); err != nil || strength != `{"level":"weak","label":"Weak","bits":8}` {
+		t.Errorf("rate: %s %v", strength, err)
+	}
+	if feedback, err := hisar.CheckMasterPassword("password1234"); err != nil || !strings.Contains(feedback, `"isBlocking":true`) {
+		t.Errorf("check master password: %s %v", feedback, err)
+	}
 }
 
 func TestAdapters(t *testing.T) {
@@ -246,15 +252,20 @@ func TestIntegrationMobileFlow(t *testing.T) {
 	if signUp.Status.State != "unlocked" || !strings.HasPrefix(signUp.SecretKey, "H1-") {
 		t.Fatalf("sign up: %+v", signUp)
 	}
-	// The iPhone saves the new account's Emergency Kit and acknowledges it, which ends the pending recovery operation.
+	// The iPhone's Secret Key screen saves the new account's Emergency Kit and acknowledges it without the password,
+	// which ends the pending recovery operation.
 	kitDirectory := t.TempDir()
-	kit := decodeJSON[struct {
-		Path string `json:"path"`
-	}](t)(hisar.ExportPendingRecoveryEmergencyKit(signUp.PendingOperationID, password, kitDirectory))
-	if !strings.HasPrefix(kit.Path, kitDirectory) {
-		t.Fatalf("sign-up Emergency Kit at %q", kit.Path)
+	kit := decodeJSON[emergencyKitResult](t)(hisar.ExportNewAccountEmergencyKit(kitDirectory))
+	if !strings.HasPrefix(kit.EmergencyKitPath, kitDirectory) || kit.SecretKey != signUp.SecretKey || kit.ExportID == "" {
+		t.Fatalf("sign-up Emergency Kit: %+v", kit)
 	}
-	if err := hisar.AcknowledgePendingRecovery(signUp.PendingOperationID, password); err != nil {
+	if err := hisar.AcknowledgeNewAccountRecovery(); err == nil {
+		t.Fatal("writing the kit for the share sheet confirmed it")
+	}
+	if err := hisar.RecordNewAccountEmergencyKitDelivery(kit.ExportID, "share"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hisar.AcknowledgeNewAccountRecovery(); err != nil {
 		t.Fatal(err)
 	}
 	if current := decodeJSON[status](t)(hisar.EnableNewAccountBiometricUnlock()); !current.BiometricEnabled {

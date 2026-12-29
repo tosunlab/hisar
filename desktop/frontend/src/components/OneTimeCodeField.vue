@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, type OneTimeCode } from "../api";
+import { bindCopyTarget, bindFieldRow } from "../copyrow";
 import { copyField } from "../store";
 import AppIcon from "./AppIcon.vue";
 import SecretReferenceButton from "./SecretReferenceButton.vue";
@@ -60,8 +61,9 @@ onBeforeUnmount(() => clearInterval(clockTimer));
 </script>
 
 <template>
-  <div class="field" data-testid="one-time-code">
-    <span class="field-label">One-time code</span>
+  <div class="field" data-testid="one-time-code" v-bind="oneTimeCode ? bindFieldRow('one-time code', 'One-time code') : {}">
+    <div class="field-copy-target" v-bind="oneTimeCode ? bindCopyTarget() : {}">
+    <span v-if="oneTimeCode" class="copy-prefix">Copy </span><span class="field-label">One-time code</span>
     <span class="field-value code-value">
       <template v-if="oneTimeCode && !isUnavailable">
         <span class="monospace code" data-testid="one-time-code-value">{{ formattedCode }}</span>
@@ -71,8 +73,9 @@ onBeforeUnmount(() => clearInterval(clockTimer));
         </svg>
         <span class="muted seconds" data-testid="one-time-code-seconds">{{ secondsLeft }}s</span>
       </template>
-      <span v-else-if="isUnavailable" class="muted">The one-time password could not be read.</span>
+      <span v-else-if="isUnavailable" class="muted">The one-time code could not be read.</span>
     </span>
+    </div>
     <span class="field-actions">
       <button class="ghost icon-button" aria-label="Copy one-time code" title="Copy" :disabled="!oneTimeCode" @click="copyField('one-time code', 'One-time code')">
         <AppIcon name="copy" />
@@ -83,36 +86,66 @@ onBeforeUnmount(() => clearInterval(clockTimer));
 </template>
 
 <style scoped>
+.field-copy-target {
+  display: grid;
+  grid-column: 1 / span 2;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-width: 0;
+}
+
+@container detail (max-width: 479px) {
+  .field-copy-target {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+  }
+
+  .field-label {
+    grid-row: 1;
+  }
+
+  .code-value {
+    grid-row: 2;
+  }
+
+  .field-actions {
+    grid-column: 2;
+    grid-row: 2;
+  }
+}
+
+[data-copy-target]:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+
 /* The detail panel's scoped row styles reach only this component's root, so the label and actions match them here. */
 .field-label {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-muted);
 }
 
 .field-actions {
   display: flex;
   gap: 2px;
-  opacity: 0.55;
-  transition: opacity 120ms;
-}
-
-.field:hover .field-actions,
-.field-actions:focus-within {
-  opacity: 1;
 }
 
 .code-value {
   display: flex;
   align-items: center;
   gap: 10px;
+  white-space: nowrap;
 }
 
 .code {
-  font-size: 18px;
+  font-size: var(--font-size-17);
   letter-spacing: 0.08em;
 }
 
 .ring {
+  flex-shrink: 0;
   transform: rotate(-90deg);
 }
 
@@ -134,8 +167,14 @@ onBeforeUnmount(() => clearInterval(clockTimer));
   stroke: var(--color-warning);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ring-progress {
+    transition: none;
+  }
+}
+
 .seconds {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-variant-numeric: tabular-nums;
 }
 </style>

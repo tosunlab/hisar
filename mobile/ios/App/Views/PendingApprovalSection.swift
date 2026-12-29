@@ -4,15 +4,17 @@ import SwiftUI
 struct PendingApprovalCardSection: View {
     var allApproval: [PhoneApproval]
     var isBusy: Bool
+    var isBiometricAvailable = true
+    var rememberChoice: (PhoneApproval) -> Binding<Bool>
     var review: (PhoneApproval) -> Void
-    var approve: (PhoneApproval) -> Void
+    var approve: (PhoneApproval, _ isRemembered: Bool) -> Void
     var deny: (PhoneApproval) -> Void
     var showAll: () -> Void
 
     var body: some View {
         if let approval = allApproval.first {
             Section {
-                PendingApprovalCard(approval: approval, isBusy: isBusy, review: review, approve: approve, deny: deny)
+                PendingApprovalCard(approval: approval, isBusy: isBusy, isBiometricAvailable: isBiometricAvailable, isRemembered: rememberChoice(approval), review: review, approve: approve, deny: deny)
                     .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                 if allApproval.count > 1 {
                     Button(action: showAll) {
@@ -25,10 +27,6 @@ struct PendingApprovalCardSection: View {
                 Text(allApproval.count == 1 ? "Waiting for your approval" : "\(allApproval.count) requests waiting for your approval")
                     .foregroundStyle(.themeSecondary)
                     .accessibilityIdentifier("pending-approval-header")
-            } footer: {
-                Text(approval.cardApprovalNote)
-                    .foregroundStyle(.themeSecondary)
-                    .accessibilityIdentifier("pending-approval-footer")
             }
         }
     }
@@ -37,9 +35,12 @@ struct PendingApprovalCardSection: View {
 struct PendingApprovalCard: View {
     var approval: PhoneApproval
     var isBusy: Bool
+    var isBiometricAvailable = true
+    @Binding var isRemembered: Bool
     var review: (PhoneApproval) -> Void
-    var approve: (PhoneApproval) -> Void
+    var approve: (PhoneApproval, _ isRemembered: Bool) -> Void
     var deny: (PhoneApproval) -> Void
+
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -52,6 +53,25 @@ struct PendingApprovalCard: View {
             .buttonStyle(.plain)
             .accessibilityHint("Shows the request's details")
             .accessibilityIdentifier("pending-approval-\(approval.requestID)")
+            if !approval.appWarning.isEmpty {
+                Label {
+                    Text(approval.appWarning)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.themeWarning)
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("pending-approval-warning-\(approval.requestID)")
+            }
+            if approval.isRememberable {
+                Toggle(approval.rememberLabel, isOn: $isRemembered)
+                    .font(.subheadline)
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("pending-approval-remember-\(approval.requestID)")
+            }
             HStack(spacing: 10) {
                 Button {
                     deny(approval)
@@ -62,9 +82,15 @@ struct PendingApprovalCard: View {
                 .buttonStyle(.glass)
                 .accessibilityIdentifier("pending-approval-deny-\(approval.requestID)")
                 Button {
-                    approve(approval)
+                    approve(approval, isRemembered)
                 } label: {
-                    Label("Approve", systemImage: "faceid")
+                    Group {
+                        if isBiometricAvailable {
+                            Label("Approve", systemImage: SettingsView.biometrySystemImage)
+                        } else {
+                            Text("Approve")
+                        }
+                    }
                         .frame(maxWidth: .infinity)
                 }
                 .applyProminentGlassStyle()

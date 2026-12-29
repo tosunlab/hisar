@@ -6,11 +6,11 @@
 # The iPhone app has its own releases, tagged ios-MAJOR.MINOR.PATCH like the other apps. patch, minor and major bump the
 # newest ios-* tag; an explicit version must be newer than it (the first release names one: it must also be newer than
 # every build App Store Connect already has). CFBundleShortVersionString is the version and CFBundleVersion is the build
-# number scripts/get-build-number.sh derives from it (0.2.1 -> 2001), the same for the app and its AutoFill extension, so
+# number scripts/get-build-number.sh derives from it (0.2.1 -> 2001), the same for the app and each of its extensions, so
 # each release has exactly one build and its number grows with every release. App Store Connect takes no -label.
 #
 # It refuses a working tree with changes (the archive must be a commit), rebuilds HisarKit.xcframework from that commit,
-# and checks the versions in the archive. Archiving needs the Apple Distribution certificate and the two App Store
+# and checks the versions in the archive. Archiving needs the Apple Distribution certificate and the App Store
 # profiles (docs/docs/apps/ios.md). Archives made any other way fail: project.yml refuses an archive without
 # HISAR_RELEASE_VERSIONED=YES, which only this script sets.
 #
@@ -72,18 +72,25 @@ xcodebuild archive \
   HISAR_RELEASE_VERSIONED=YES \
   -quiet
 
-# The app and its extension must carry the same version and build, or App Store Connect rejects the upload.
-for plist in "$archive/Products/Applications/Hisar.app/Info.plist" \
-  "$archive/Products/Applications/Hisar.app/PlugIns/HisarAutoFill.appex/Info.plist"; do
+# The app and every extension in it must carry the same version and build, or App Store Connect rejects the upload. Each
+# bundle signs with the App Store profile named after its target (TeamSigning in project.yml), so the export's profiles
+# come from the archive too, and a new extension needs no change here.
+application="$archive/Products/Applications/Hisar.app"
+[ -d "$application" ] || fail "the archive has no Hisar.app"
+provisioningProfiles=""
+for bundle in "$application" "$application"/PlugIns/*.appex; do
+  plist="$bundle/Info.plist"
   [ -f "$plist" ] || fail "the archive has no $plist"
   [ "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$version" ] || fail "$plist does not have version $version"
   [ "$(plutil -extract CFBundleVersion raw "$plist")" = "$buildNumber" ] || fail "$plist does not have build $buildNumber"
+  bundleIdentifier=$(plutil -extract CFBundleIdentifier raw "$plist")
+  targetName=$(basename "$bundle"); targetName=${targetName%.*}
+  provisioningProfiles+="    <key>$bundleIdentifier</key><string>$targetName App Store</string>
+"
 done
 
-signingSetting() { sed -n "s/^$1 = //p" mobile/ios/Configuration/Signing.xcconfig; }
-team=$(signingSetting DEVELOPMENT_TEAM)
-bundlePrefix=$(signingSetting HISAR_BUNDLE_IDENTIFIER_PREFIX)
-[ -n "$team" ] && [ -n "$bundlePrefix" ] || fail "Configuration/Signing.xcconfig has no DEVELOPMENT_TEAM or HISAR_BUNDLE_IDENTIFIER_PREFIX"
+team=$(sed -n 's/^DEVELOPMENT_TEAM = //p' mobile/ios/Configuration/Signing.xcconfig)
+[ -n "$team" ] || fail "Configuration/Signing.xcconfig has no DEVELOPMENT_TEAM"
 
 exportOptions="$output/ExportOptions.plist"
 cat > "$exportOptions" << EOF
@@ -98,9 +105,7 @@ cat > "$exportOptions" << EOF
   <key>signingCertificate</key><string>Apple Distribution</string>
   <key>provisioningProfiles</key>
   <dict>
-    <key>$bundlePrefix</key><string>Hisar App Store</string>
-    <key>$bundlePrefix.autofill</key><string>HisarAutoFill App Store</string>
-  </dict>
+$provisioningProfiles  </dict>
   <key>manageAppVersionAndBuildNumber</key><false/>
   <key>uploadSymbols</key><true/>
 </dict>

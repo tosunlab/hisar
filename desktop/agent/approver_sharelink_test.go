@@ -23,7 +23,8 @@ func TestShareLinkApprovalNamesTheItemAndFields(t *testing.T) {
 		t.Errorf("event = %+v", event)
 	}
 	phoneDescription := approver.buildCommandLinePhoneDescription(event)
-	if phoneDescription.Purpose != event.Action || phoneDescription.CommandLine != event.CommandLine || !slices.Equal(phoneDescription.Secrets, []string{"username", "password"}) {
+	if phoneDescription.Purpose != event.Action || phoneDescription.CommandLine != event.CommandLine || !slices.Equal(phoneDescription.Secrets, []string{"username", "password"}) ||
+		phoneDescription.Lifetime != "until 10 minutes after this terminal’s last command, or until Hisar locks" {
 		t.Errorf("phone description = %+v", phoneDescription)
 	}
 	approver.Respond(event.RequestID, true, false)
@@ -52,7 +53,7 @@ func TestShareLinkApprovalNamesTheApp(t *testing.T) {
 	if event.AppName != "iTerm2" || event.AppIconURL == "" || event.AppPath != iTermBundlePath || event.AppSigner != "iTerm2 isn't signed" || event.AppWarning == "" || len(event.ChainProcesses) != 3 {
 		t.Errorf("event = %+v", event)
 	}
-	if description := phone.waitForStart(t); description.AppName != "hisar in iTerm2" || string(description.AppIcon) != "png" || description.AppWarning != event.AppWarning || description.Purpose != "create a share link for “GitHub”" {
+	if description := phone.waitForStart(t); description.AppName != "hisar in iTerm2" || string(description.AppIcon) != "png" || description.AppWarning != event.AppWarning+" "+shareLinkWarning || description.Purpose != "create a share link for “GitHub”" {
 		t.Errorf("phone description = %+v", description)
 	}
 	approver.DenyAll()

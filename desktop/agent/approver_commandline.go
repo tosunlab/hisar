@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tryhisar/hisar/core/approval"
@@ -10,8 +11,9 @@ import (
 )
 
 const (
-	shareLinkWarning   = "Anyone with the link can read these until it expires or its views run out."
-	plainExportWarning = "The file will hold every password, one-time code secret and SSH private key in plain text."
+	shareLinkWarning     = "Anyone with the link can read these until it expires or its views run out."
+	commandLineAllowance = "Read secrets and one-time codes\nAdd, change and delete items\nManage vaults, sharing, invitations, organizations and devices\nShare links and exports still ask each time."
+	plainExportWarning   = "The file will hold every password, one-time code secret and SSH private key in plain text."
 )
 
 func (approver *Approver) buildCommandLineEvent(requestID string, request clisocket.ApprovalRequest) ApprovalEvent {
@@ -23,6 +25,7 @@ func (approver *Approver) buildCommandLineEvent(requestID string, request clisoc
 		ClientPath:        request.ClientPath,
 		TerminalName:      request.TerminalName,
 		Coverage:          string(request.Coverage),
+		Allowance:         commandLineAllowance,
 		IsTouchIDApproval: approver.IsTouchIDApproval(),
 		TimeoutAt:         approver.config.Now().Add(approver.config.Timeout).UTC().Format(time.RFC3339),
 		SecretNames:       []string{},
@@ -47,8 +50,22 @@ func (approver *Approver) buildCommandLineEvent(requestID string, request clisoc
 	if requester, isResolved := approver.resolveRequester(request.ClientPID); isResolved {
 		applyRequester(&event, requester)
 	}
+	event.Lifetime = describeCommandLineLifetime(event)
 	approver.setUnlockState(&event)
 	return event
+}
+
+// describeCommandLineLifetime is how long approving a command-line request lets its terminal, app or connection use
+// Hisar without asking: clisocket records the approval for its Coverage, share links and exports included.
+func describeCommandLineLifetime(event ApprovalEvent) string {
+	minutes := int(clisocket.DefaultApprovalLifetime / time.Minute)
+	switch clisocket.ApprovalCoverage(event.Coverage) {
+	case clisocket.CoverageApp:
+		return fmt.Sprintf("until %d minutes after the last request from %s, or until Hisar locks", minutes, describeInlineAppName(event))
+	case clisocket.CoverageConnection:
+		return fmt.Sprintf("for this connection only, at most until %d minutes after its last request or until Hisar locks", minutes)
+	}
+	return fmt.Sprintf("until %d minutes after this terminal’s last command, or until Hisar locks", minutes)
 }
 
 // applyShareLink shows what a share link hands out: the item, its fields, the link's limits, and that anyone with it
@@ -81,10 +98,12 @@ func (approver *Approver) buildCommandLinePhoneDescription(event ApprovalEvent) 
 		Kind:         approval.KindCommandLine,
 		AppName:      appName,
 		AppIcon:      approver.getPhoneAppIcon(event),
-		AppWarning:   event.AppWarning,
+		AppWarning:   strings.TrimSpace(event.AppWarning + " " + event.Warning),
+		Allowance:    event.Allowance,
 		Purpose:      "use Hisar",
 		CommandLine:  event.ClientPath,
 		TerminalName: event.TerminalName,
+		Lifetime:     event.Lifetime,
 	}
 	if event.Action != "" {
 		description.Purpose = event.Action

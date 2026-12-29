@@ -5,6 +5,7 @@ import com.tryhisar.hisar.model.ItemDetail
 import com.tryhisar.hisar.model.OrganizationInvitation
 import com.tryhisar.hisar.model.OrganizationSummary
 import com.tryhisar.hisar.model.ReceivedShareInvitation
+import com.tryhisar.hisar.model.SentShareInvitation
 import com.tryhisar.hisar.model.RemovedVaultNotice
 import com.tryhisar.hisar.model.StoredPasskey
 import com.tryhisar.hisar.model.VaultBackend
@@ -28,12 +29,18 @@ data class UnlockedData(
     val allPasskey: List<StoredPasskey> = emptyList(),
     val allReceivedInvitation: List<ReceivedShareInvitation> = emptyList(),
     val allWaitingInvitation: List<WaitingShareInvitation> = emptyList(),
+    val allReviewInvitation: List<SentShareInvitation> = emptyList(),
     val allRemovedVaultNotice: List<RemovedVaultNotice> = emptyList(),
     val allOrganization: List<OrganizationSummary> = emptyList(),
     val allOrganizationInvitation: List<OrganizationInvitation> = emptyList(),
     val waitingVaultKeys: WaitingVaultKeys = WaitingVaultKeys(),
 ) {
+    val peopleInvitationCount: Int get() = allReceivedInvitation.size + allReviewInvitation.size
+
     fun findVault(vaultID: String): VaultSummary? = allVault.firstOrNull { it.id == vaultID }
+
+    val readIssueSummary: com.tryhisar.hisar.model.ReadIssueSummary
+        get() = com.tryhisar.hisar.model.ReadIssueSummary(allVault.flatMap { it.readIssues })
 
     /** The items of one vault, or of every vault, sorted by title then username. */
     fun listAllItemReference(vaultID: String? = null): List<VaultItemReference> = VaultLogic.sortAllItem(
@@ -98,10 +105,14 @@ interface ModelContext {
 
     suspend fun refreshAll()
 
-    suspend fun refreshPendingRecovery()
+    /** Reloads the pending recovery records and, unless [isOpening] is false, shows them when there are any. */
+    suspend fun refreshPendingRecovery(isOpening: Boolean = true, operationID: String? = null)
 
-    /** Shows a floating confirmation for 2.5 seconds. */
-    fun showNotice(message: String)
+    /** Shows a snackbar, with an optional action until it is dismissed. */
+    fun showNotice(message: String, action: Notice.Action? = null)
+
+    /** Shows the Settings screen an invitation link points to, now when unlocked or right after the next unlock. */
+    fun openInvitationSettings(destination: SettingsDestination)
 
     /** Called with the previous and the new status each time [applyStatus] publishes one, before anything else reacts. */
     fun addStatusListener(listener: (previous: VaultStatus, current: VaultStatus) -> Unit)

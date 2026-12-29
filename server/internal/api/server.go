@@ -205,6 +205,7 @@ func (s *Server) CreateApp() *fiber.App {
 	apiGroup.Use(s.requireMinimumVersion)
 	apiGroup.Get("/version-check", s.limitVersionCheckRate, handleCheckVersion)
 	apiGroup.Get("/auth/prelogin", s.limitRate, s.handlePrelogin)
+	apiGroup.Get("/auth/register/policy", s.limitVersionCheckRate, s.handleRegistrationPolicy)
 	apiGroup.Post("/auth/register/start", s.limitRate, s.handleRegisterStart)
 	apiGroup.Post("/auth/register/finish", s.limitRate, s.handleRegisterFinish)
 	apiGroup.Post("/auth/login/start", s.limitRate, refuseLegacyAuthentication)
@@ -227,6 +228,7 @@ func (s *Server) CreateApp() *fiber.App {
 	apiGroup.Get("/devices", s.requireSession, s.handleListDevices)
 	apiGroup.Delete("/devices/:id", s.requireSession, s.handleRevokeDevice)
 	apiGroup.Get("/push/config", s.requireSession, s.handleGetPushConfig)
+	apiGroup.Get("/push/keys", s.requireSession, s.handleListPushKeys)
 	apiGroup.Put("/devices/current/push", s.requireSession, s.handleSetDevicePush)
 	apiGroup.Delete("/devices/current/push", s.requireSession, s.handleDeleteDevicePush)
 

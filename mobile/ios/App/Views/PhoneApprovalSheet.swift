@@ -5,14 +5,16 @@ struct PhoneApprovalSheet: View {
     var isBusy: Bool
     var isPasswordRequired: Bool
     var errorMessage: String?
+    @Binding var isRemembered: Bool
+    var biometryName = SettingsView.biometryName
+    var biometrySystemImage = SettingsView.biometrySystemImage
     var approve: (_ isRemembered: Bool) async -> Void
     var approveWithPassword: (_ password: String, _ isRemembered: Bool) async -> Void
     var deny: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var password = ""
-    @State private var chosenRemember: Bool?
-    @FocusState private var isPasswordFocused: Bool
+    @State private var isPasswordFocused = false
 
     var body: some View {
         NavigationStack {
@@ -30,59 +32,76 @@ struct PhoneApprovalSheet: View {
                 }
                 if isPasswordRequired {
                     Section {
-                        SecureField("Master password", text: $password)
+                        CredentialField("Master password", text: $password)
                             .textContentType(.password)
                             .submitLabel(.go)
                             .focused($isPasswordFocused)
                             .onSubmit(submitPassword)
                             .accessibilityIdentifier("phone-approval-password")
+                            .concealWhen(isBusy)
                     } header: {
                         Text("Approve with your master password")
+                            .foregroundStyle(.themeSecondary)
                     } footer: {
-                        Text("Face ID is not available, so Hisar checks your master password instead.")
-                    }
-                }
-                if approval.isRememberable {
-                    Section {
-                        Toggle(approval.rememberLabel, isOn: Binding(get: { approval.resolveRememberChoice(chosenRemember) }, set: { chosenRemember = $0 }))
-                            .disabled(isBusy)
-                            .accessibilityIdentifier("phone-approval-remember")
-                    } footer: {
-                        Text("Off allows only this request.")
+                        Text("\(biometryName) is not available, so Hisar checks your master password instead.")
+                            .foregroundStyle(.themeSecondary)
                     }
                 }
                 if approval.isForwarded {
                     Section {
-                        Label {
-                            Text("Forwarded from another computer: this request comes from \(approval.forwardedFromHost.isEmpty ? "a remote host" : approval.forwardedFromHost) through agent forwarding, not from your Mac. Approving allows it once.")
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.red)
-                        }
-                        .font(.subheadline)
-                        .accessibilityElement(children: .combine)
+                        notice(
+                            "Forwarded from another computer: this request comes from \(approval.forwardedFromHost.isEmpty ? "a remote host" : approval.forwardedFromHost) through agent forwarding, not from your Mac. Approving allows it once.",
+                            style: AnyShapeStyle(.red)
+                        )
                         .accessibilityIdentifier("phone-approval-forwarded")
+                    }
+                }
+                if !approval.appWarning.isEmpty {
+                    Section {
+                        notice(approval.appWarning, style: AnyShapeStyle(.themeWarning))
+                            .accessibilityIdentifier("phone-approval-warning")
                     }
                 }
                 Section {
                     ForEach(approval.allDetailRow) { row in
-                        LabeledContent(row.label) {
-                            Text(row.value)
-                                .font(row.isMonospaced ? .system(.subheadline, design: .monospaced) : .subheadline)
-                                .foregroundStyle(.primary)
-                                .multilineTextAlignment(.trailing)
-                                .textSelection(.enabled)
-                                .accessibilityIdentifier("phone-approval-row-\(row.label)")
+                        if row.isMonospaced {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.label)
+                                Text(row.value)
+                                    .font(.system(.subheadline, design: .monospaced))
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("phone-approval-row-\(row.label)")
+                        } else {
+                            LabeledContent(row.label) {
+                                Text(row.value)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.trailing)
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("phone-approval-row-\(row.label)")
+                            }
                         }
                     }
                 } footer: {
-                    Label("End-to-end encrypted. Only your devices can read this request. \(approval.approvalNote)", systemImage: "lock.shield")
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("phone-approval-encryption-note")
+                    if !approval.isRememberable {
+                        approvalNote
+                    }
+                }
+                if approval.isRememberable {
+                    Section {
+                        Toggle(approval.rememberLabel, isOn: $isRemembered)
+                            .disabled(isBusy)
+                            .accessibilityIdentifier("phone-approval-remember")
+                    } footer: {
+                        approvalNote
+                    }
                 }
             }
             .listStyle(.insetGrouped)
-            .navigationTitle("Mac request")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -103,50 +122,62 @@ struct PhoneApprovalSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(isBusy)
         .accessibilityIdentifier("phone-approval")
-        .onChange(of: approval.requestID) {
-            chosenRemember = nil
-        }
-        .onChange(of: isPasswordRequired) { _, isRequired in
+        .onChange(of: isPasswordRequired, initial: true) { _, isRequired in
             isPasswordFocused = isRequired
         }
     }
 
+    // The summary is the title: what the Mac is about to do is the question the user answers.
     private var header: some View {
-        VStack(spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             if !approval.isForwarded, let appIcon = approval.appIcon.flatMap(UIImage.init(data:)) {
                 Image(uiImage: appIcon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 64, height: 64)
-                    .frame(width: 72, height: 72)
+                    .frame(width: 40, height: 40)
+                    .frame(width: 44, height: 44)
                     .accessibilityIdentifier("phone-approval-app-icon")
                     .accessibilityHidden(true)
             } else {
                 Image(systemName: approval.isForwarded ? "globe" : approval.systemImage)
-                    .font(.largeTitle)
+                    .font(.title2)
                     .foregroundStyle(approval.isForwarded ? AnyShapeStyle(.red) : AnyShapeStyle(.themeWarning))
-                    .frame(width: 72, height: 72)
-                    .background(.fill.tertiary, in: .rect(cornerRadius: 18, style: .continuous))
+                    .frame(width: 44, height: 44)
+                    .background(.fill.tertiary, in: .rect(cornerRadius: 12, style: .continuous))
                     .accessibilityHidden(true)
             }
-            Text(approval.title)
-                .font(.title2.weight(.bold))
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("phone-approval-title")
-            Text(approval.summary)
-                .font(.body)
-                .foregroundStyle(.themeSecondary)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("phone-approval-summary")
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(approval.formatTimeLeft(at: context.date))
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.themeWarning)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("phone-approval-expiry")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(approval.summary)
+                    .font(.title3.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("phone-approval-summary")
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("\(Text("\(approval.macName) · ").foregroundStyle(.themeSecondary))\(Text(approval.formatTimeLeft(at: context.date)).foregroundStyle(.themeWarning))")
+                        .font(.subheadline.weight(.medium))
+                        .monospacedDigit()
+                        .accessibilityIdentifier("phone-approval-expiry")
+                }
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
+    }
+
+    private var approvalNote: some View {
+        Text(approval.approvalNote)
+            .accessibilityIdentifier("phone-approval-note")
+    }
+
+    private func notice(_ text: String, style: AnyShapeStyle) -> some View {
+        Label {
+            Text(text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(style)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
@@ -176,18 +207,26 @@ struct PhoneApprovalSheet: View {
                     .accessibilityIdentifier("phone-approval-approve-password")
                 } else {
                     Button {
-                        Task { await approve(approval.resolveRememberChoice(chosenRemember)) }
+                        Task { await approve(isRemembered) }
                     } label: {
                         Group {
                             if isBusy {
                                 ProgressView()
                             } else {
-                                Label("Approve with Face ID", systemImage: "faceid")
+                                Label {
+                                    Text("Approve with \(biometryName)")
+                                } icon: {
+                                    Image(systemName: biometrySystemImage)
+                                        .accessibilityHidden(false)
+                                        .accessibilityLabel(biometryName)
+                                        .accessibilityIdentifier("phone-approval-biometry-\(biometrySystemImage)")
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .applyProminentGlassStyle()
+                    .accessibilityLabel("Approve with \(biometryName)")
                     .accessibilityIdentifier("phone-approval-approve")
                 }
             }
@@ -202,6 +241,6 @@ struct PhoneApprovalSheet: View {
         guard !password.isEmpty, !isBusy else { return }
         let enteredPassword = password
         password = ""
-        Task { await approveWithPassword(enteredPassword, approval.resolveRememberChoice(chosenRemember)) }
+        Task { await approveWithPassword(enteredPassword, isRemembered) }
     }
 }

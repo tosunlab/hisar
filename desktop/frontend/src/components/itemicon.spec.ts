@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { allTestVault, createApiMock, createItem, createServerItem, createStatus } from "../testing";
-import { allIconPreset, getWebsiteIconURL } from "../util";
+import { allIconPreset, getDefaultIconPreset, getWebsiteIconURL } from "../util";
 
 const apiMock = vi.hoisted(() => ({ current: {} as ReturnType<typeof createApiMock> }));
 
@@ -15,10 +15,19 @@ vi.mock("../api", async () => {
   };
 });
 
-vi.mock("@wailsio/runtime", () => ({ Events: { On: () => () => undefined } }));
+const runtime = vi.hoisted(() => ({ listenerByName: new Map<string, (event: { data: unknown }) => unknown>() }));
+
+vi.mock("@wailsio/runtime", () => ({
+  Events: {
+    On: (name: string, listener: (event: { data: unknown }) => unknown) => {
+      runtime.listenerByName.set(name, listener);
+      return () => runtime.listenerByName.delete(name);
+    },
+  },
+}));
 
 const { store } = await import("../store");
-const { forgetWebsiteIcons, maxWebsiteIconRequests, websiteIconState } = await import("../websiteicons");
+const { forgetWebsiteIcons, maxWebsiteIconRequests, startWebsiteIconSync, websiteIconState } = await import("../websiteicons");
 const ItemTile = (await import("./ItemTile.vue")).default;
 const ItemEditor = (await import("./ItemEditor.vue")).default;
 const AppearanceSection = (await import("./AppearanceSection.vue")).default;
@@ -33,6 +42,7 @@ beforeEach(() => {
     status: createStatus("unlocked"),
     allVault: allTestVault.map((vault) => ({ ...vault })),
     selectedVaultID: "personal",
+    listVaultID: "personal",
     allItem: [],
     selectedItem: null,
     editorMode: "view",
@@ -101,6 +111,32 @@ describe("Item tiles", () => {
 });
 
 describe("The icon picker", () => {
+  it("selects and saves the category preset when only a color is chosen", async () => {
+    const wrapper = await openPicker();
+    await wrapper.find('[data-testid="icon-color-green"]').trigger("click");
+    expect(wrapper.find('[data-testid="item-icon-button"] .tile').attributes("data-icon")).toBe("lock");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    const saved = api.saveItem.mock.calls[0][1];
+    expect(saved.icon).toEqual({ preset: "lock", color: "green" });
+    wrapper.unmount();
+    store.selectedItem = saved;
+    store.editorMode = "edit";
+    const reopened = mount(ItemEditor);
+    expect(reopened.find('[data-testid="item-icon-button"] .tile').attributes("data-icon-color")).toBe("green");
+    reopened.unmount();
+  });
+
+  it("uses supported presets for every category", () => {
+    for (const [category, preset] of Object.entries({
+      login: "lock", "credit-card": "card", server: "server", database: "database", "ssh-key": "key",
+      "secure-note": "lock", identity: "lock", "api-credential": "lock", address: "lock", "software-license": "lock",
+    })) {
+      expect(getDefaultIconPreset(category)).toBe(preset);
+      expect(allIconPreset).toContain(preset);
+    }
+  });
+
   async function openPicker() {
     store.selectedItem = createItem({ id: "bank", title: "Bank", urls: ["https://bank.example.com"] });
     store.editorMode = "edit";
@@ -143,6 +179,8 @@ describe("The icon picker", () => {
     await vi.waitFor(() => expect(api.prepareItemIcon).toHaveBeenCalledWith("AQID"));
     await flushPromises();
     expect(wrapper.find('[data-testid="item-icon-button"] .tile').attributes("data-image")).toBe("chosen");
+    expect(wrapper.find('[data-testid="icon-color-green"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.text()).toContain("Choose a preset icon to color it.");
 
     api.prepareItemIcon.mockRejectedValueOnce(new Error("choose a PNG, JPEG, GIF or WebP image"));
     await input.trigger("change");
@@ -189,5 +227,23 @@ describe("Show website icons", () => {
     expect(describeTile(tile)).toBe("website");
     tile.unmount();
     wrapper.unmount();
+  });
+
+  it("follows the setting when another window changes it", async () => {
+    api.getWebsiteIcon.mockResolvedValue("V0VCU0lURQ==");
+    const stopSync = startWebsiteIconSync();
+    const tile = mount(ItemTile, { props: { title: "GitHub", websiteURL: "https://github.com" } });
+    await flushPromises();
+    expect(describeTile(tile)).toBe("website");
+
+    await runtime.listenerByName.get("website-icons-changed")?.({ data: false });
+    await flushPromises();
+    expect(describeTile(tile)).toBe("initials G");
+
+    await runtime.listenerByName.get("website-icons-changed")?.({ data: true });
+    await flushPromises();
+    expect(describeTile(tile)).toBe("website");
+    stopSync();
+    tile.unmount();
   });
 });

@@ -108,7 +108,7 @@ func (approver *Approver) Approve(ctx context.Context, request sshagent.Approval
 func (approver *Approver) buildSSHPhoneDescription(event ApprovalEvent, signingRememberDuration time.Duration) approval.Description {
 	description := approval.Description{
 		Kind:              approval.KindSSH,
-		AppName:           event.AppName,
+		AppName:           describePhoneRequester(event),
 		AppIcon:           approver.getPhoneAppIcon(event),
 		AppWarning:        event.AppWarning,
 		Purpose:           strings.TrimSpace(event.Action + " " + event.Target),
@@ -139,11 +139,27 @@ func (approver *Approver) buildSSHPhoneDescription(event ApprovalEvent, signingR
 	if event.IsRememberable {
 		description.IsRememberedByDefault = event.IsRememberedByDefault
 		description.RememberLabel = fmt.Sprintf("Also allows %s %s", describeRememberedRequester(event), event.RememberPeriod)
+		if event.AgentName == "" && event.Purpose != PurposeSignCommit && event.Purpose != PurposeSignTag {
+			if event.RememberPeriod == "until Hisar locks" {
+				description.RememberLabel = fmt.Sprintf("Approve SSH requests from %s with this key until Hisar locks. Any host.", describeRememberedRequester(event))
+			} else {
+				description.RememberLabel = fmt.Sprintf("Approve SSH requests from %s with this key for up to %s. Any host. Ends when Hisar locks.", describeRememberedRequester(event), strings.TrimPrefix(event.RememberPeriod, "for "))
+			}
+		}
 		if event.Purpose == PurposeSignCommit {
 			description.RememberLabel = fmt.Sprintf("Also allows %s to sign commits in %s for %s", event.AppName, event.RepositoryPath, formatRememberDuration(signingRememberDuration))
 		}
 	}
 	return description
+}
+
+// describePhoneRequester is who the phone's title and push preview name. Neither shows the process chain, so a Linux
+// app named by its desktop entry, whose Name= any program could have written, never stands alone: "ssh in Konsole".
+func describePhoneRequester(event ApprovalEvent) string {
+	if event.RequesterKind == appinfo.RequesterKindDesktopApp && event.ClientName != "" {
+		return event.ClientName + " in " + event.AppName
+	}
+	return event.AppName
 }
 
 func (approver *Approver) getSSHRememberDuration() time.Duration {

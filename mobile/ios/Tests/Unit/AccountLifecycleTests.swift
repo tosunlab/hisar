@@ -18,6 +18,31 @@ final class AccountLifecycleTests: XCTestCase {
         return model
     }
 
+
+    func testNewAccountKitRetryKeepsTheKeyAndUsesAFreshDirectory() async throws {
+        let model = AppModel(credentialIdentityStore: identityStore)
+        await model.start { self.backend }?.value
+        _ = await model.signUpWithoutInvite(server: "https://hisar.example.com", email: "new@example.com", name: "New", password: FakeBackend.password)
+        backend.newAccountEmergencyKitError = BackendError(message: "Temporary storage is unavailable.")
+        let secretKey = await model.revealNewAccountSecretKey()
+        let failed = await model.exportNewAccountEmergencyKit()
+        XCTAssertEqual(secretKey, FakeBackend.secretKey)
+        XCTAssertNil(failed)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(model.onboardingStep, .kit)
+        XCTAssertEqual(backend.allPendingRecovery.count, 1)
+        XCTAssertFalse(backend.allPendingRecovery[0].kitSaved)
+        backend.newAccountEmergencyKitError = nil
+        let retried = await model.exportNewAccountEmergencyKit()
+        let export = try XCTUnwrap(retried)
+        defer { model.removeEmergencyKit(export) }
+        XCTAssertNotEqual(backend.allNewAccountEmergencyKitDirectory[0], backend.allNewAccountEmergencyKitDirectory[1])
+        XCTAssertEqual(export.secretKey, FakeBackend.secretKey)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(backend.allPendingRecovery.count, 1)
+    }
+
+
     /// Waits for work the model starts in a Task, such as clearing AutoFill: a fixed sleep is too short on a busy CI runner.
     private func waitUntil(_ condition: () -> Bool, _ message: String) async {
         let deadline = Date().addingTimeInterval(5)
@@ -27,19 +52,47 @@ final class AccountLifecycleTests: XCTestCase {
         XCTAssertTrue(condition(), message)
     }
 
+    private let goodFeedback = MasterPasswordFeedback(level: "good", label: "Good", bits: 60, message: "A few random words you can remember make a strong master password.")
+
     func testNewPasswordRules() {
-        XCTAssertNil(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "", repeatedPassword: ""))
-        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "short", repeatedPassword: ""), "Use at least 10 characters.")
-        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "old password", repeatedPassword: ""), "The new master password is the same as the current one.")
-        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: "a new master"), "The passwords do not match.")
-        XCTAssertFalse(AccountLifecycleLogic.canChangePassword(currentPassword: "", newPassword: "a new master password", repeatedPassword: "a new master password"))
-        XCTAssertFalse(AccountLifecycleLogic.canChangePassword(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: ""))
-        XCTAssertTrue(AccountLifecycleLogic.canChangePassword(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: "a new master password"))
+        XCTAssertNil(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "", repeatedPassword: "", feedback: goodFeedback))
+        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "short", repeatedPassword: "", feedback: goodFeedback), "Use at least 10 characters.")
+        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "old password", repeatedPassword: "", feedback: goodFeedback), "The new master password is the same as the current one.")
+        XCTAssertEqual(AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: "a new master", feedback: goodFeedback), "The passwords do not match.")
+        XCTAssertFalse(AccountLifecycleLogic.canChangePassword(currentPassword: "", newPassword: "a new master password", repeatedPassword: "a new master password", feedback: goodFeedback))
+        XCTAssertFalse(AccountLifecycleLogic.canChangePassword(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: "", feedback: goodFeedback))
+        XCTAssertTrue(AccountLifecycleLogic.canChangePassword(currentPassword: "old password", newPassword: "a new master password", repeatedPassword: "a new master password", feedback: goodFeedback))
+    }
+
+    func testWeakMasterPasswordIsRefused() async {
+        let model = await createUnlockedModel()
+        let weakFeedback = await model.checkMasterPassword("password1234")
+        XCTAssertEqual(weakFeedback.strength, PasswordStrength(level: "weak", label: "Weak", bits: 8))
+        XCTAssertEqual(
+            AccountLifecycleLogic.describeNewPasswordProblem(currentPassword: "old password", newPassword: "password1234", repeatedPassword: "password1234", feedback: weakFeedback),
+            "This password is too easy to guess. Add a few more words or characters."
+        )
+        XCTAssertFalse(AccountLifecycleLogic.canChangePassword(currentPassword: "old password", newPassword: "password1234", repeatedPassword: "password1234", feedback: weakFeedback))
+        XCTAssertFalse(AccountLifecycleLogic.isMasterPasswordAccepted("password1234", feedback: weakFeedback))
+
+        let allowedWeakFeedback = MasterPasswordFeedback(
+            level: "weak", label: "Weak", bits: 33, message: "You can use it, but another word or a few more characters make it much harder to guess."
+        )
+        XCTAssertTrue(AccountLifecycleLogic.isMasterPasswordAccepted("orange cactus harbor", feedback: allowedWeakFeedback))
+        XCTAssertEqual(AccountLifecycleLogic.describeMasterPasswordHint(feedback: allowedWeakFeedback), allowedWeakFeedback.message)
+        XCTAssertNil(AccountLifecycleLogic.describeMasterPasswordHint(feedback: goodFeedback))
+        XCTAssertFalse(AccountLifecycleLogic.isMasterPasswordAccepted("orange cactus harbor", feedback: nil), "refused until core has rated it")
     }
 
     func testUnknownSignedOutDeviceCount() {
         XCTAssertEqual(AccountLifecycleLogic.describeSignedOutDevices(-1), "Any other devices were signed out; their count could not be recovered.")
         XCTAssertEqual(AccountLifecycleLogic.describeSignedOutDevices(0), "No other devices were signed in.")
+    }
+
+    func testSignOutConfirmationExplainsLocalRemoval() {
+        XCTAssertEqual(AccountLifecycleLogic.signOutTitle, "Sign out of Hisar on this iPhone?")
+        XCTAssertEqual(AccountLifecycleLogic.signOutMessage, "Hisar removes this iPhone's saved Secret Key and offline copy of your vaults. To sign in again, you need your master password and the Secret Key from your Emergency Kit or another signed-in device.")
+        XCTAssertEqual(AccountLifecycleLogic.signOutMessage(isLocked: true, emergencyKit: nil), AccountLifecycleLogic.signOutMessage + " If you have not saved an Emergency Kit, cancel, unlock Hisar and save one in Settings, Account, Secret Key and Emergency Kit.")
     }
 
     func testEmailConfirmationIgnoresCaseAndSpaces() {
@@ -86,6 +139,18 @@ final class AccountLifecycleTests: XCTestCase {
         let signup = try JSONDecoder().decode(SignUpResult.self, from: Data(json.utf8))
         XCTAssertEqual(signup.pendingOperationId, "pending-1")
         XCTAssertEqual(signup.problems, result.problems)
+        for phase in ["awaiting-kit", "outcome-unknown", "manual-unlock", "needs-finishing"] {
+            let recovery = CredentialChangeResult(status: .signedOut, secretKey: "H1-NEW-SECRET", pendingOperationId: "pending-1", setupState: phase)
+            XCTAssertFalse(recovery.isWaitingOnlyForKit, phase)
+        }
+        for result in [
+            CredentialChangeResult(status: .signedOut, setupState: "delivery-pending"),
+            CredentialChangeResult(status: .signedOut, secretKey: "H1-NEW-SECRET", localError: "Local finishing failed.", setupState: "delivery-pending"),
+            CredentialChangeResult(status: .signedOut, secretKey: "H1-NEW-SECRET", keychainError: "Keychain failed.", setupState: "delivery-pending"),
+            CredentialChangeResult(status: .signedOut, secretKey: "H1-NEW-SECRET", setupState: "delivery-pending", problems: ["Recovery failed."]),
+        ] {
+            XCTAssertFalse(result.isWaitingOnlyForKit)
+        }
     }
 
     func testSigningOutKeepsTheServerForSigningBackIn() async {
@@ -113,13 +178,28 @@ final class AccountLifecycleTests: XCTestCase {
 
     func testReplaceSecretKeyWritesAndRemovesTheNewEmergencyKit() async throws {
         let model = await createUnlockedModel()
+        seedPendingRecovery(phase: "delivery-pending")
+        backend.allPendingRecovery[0].kind = "replace-secret-key"
+        backend.allPendingRecovery[0].problems = []
+        backend.status.emergencyKit = EmergencyKitStatus(operationId: "pending-1", kind: "replace-secret-key", isAuthorized: true)
+        backend.isNewAccountSecretKeyRetained = true
+        backend.pendingCredentialChangeResult = CredentialChangeResult(
+            status: backend.status, secretKey: FakeBackend.secretKey, signedOutDeviceCount: 2,
+            pendingOperationId: "pending-1", setupState: "delivery-pending"
+        )
         let replaced = await model.replaceSecretKey(password: FakeBackend.password)
-        let result = try XCTUnwrap(replaced)
-        XCTAssertNotEqual(result.secretKey, FakeBackend.secretKey)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: result.emergencyKitPath))
-        model.finishSecretKeyReplacement(result)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: result.emergencyKitPath))
-        await waitUntil({ backend.allCallName.contains("forgetNewAccountSecretKey") }, "the new Secret Key was not forgotten")
+        XCTAssertEqual(replaced?.signedOutDeviceCount, 2)
+        XCTAssertEqual(model.onboardingStep, .kit)
+        XCTAssertFalse(model.isPendingRecoveryShown)
+        let prepared = await model.exportNewAccountEmergencyKit()
+        let export = try XCTUnwrap(prepared)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: export.emergencyKitPath))
+        await model.recordEmergencyKitDelivery(exportID: try XCTUnwrap(export.exportId), method: "file", epoch: model.emergencyKitDeliveryEpoch)
+        let acknowledged = await model.finishNewSecretKey()
+        XCTAssertTrue(acknowledged)
+        XCTAssertTrue(backend.allPendingRecovery.isEmpty)
+        model.removeEmergencyKit(export)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.emergencyKitPath))
     }
 
     func testDeleteAccountCleanupErrorStillSignsOut() async {
@@ -170,6 +250,28 @@ final class AccountLifecycleTests: XCTestCase {
         ]
     }
 
+    func testPendingRecoverySelectsOneAndPreservesExplicitSelection() async throws {
+        seedPendingRecovery(phase: "delivery-pending")
+        let model = AppModel(credentialIdentityStore: identityStore)
+        await model.start { self.backend }?.value
+        XCTAssertEqual(model.selectedPendingRecoveryID, "pending-1")
+        var other = backend.allPendingRecovery[0]
+        other.operationId = "pending-2"
+        backend.allPendingRecovery.append(other)
+        await model.refreshPendingRecovery()
+        XCTAssertEqual(model.selectedPendingRecoveryID, "pending-1")
+        await model.exportPendingRecoveryKit(operationID: "pending-1", password: FakeBackend.password)
+        let path = try XCTUnwrap(model.pendingRecoveryExport?.path)
+        model.openPendingRecovery(operationID: "pending-2")
+        XCTAssertEqual(model.selectedPendingRecoveryID, "pending-2")
+        XCTAssertNil(model.pendingRecoveryExport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        await model.refreshPendingRecovery()
+        XCTAssertEqual(model.selectedPendingRecoveryID, "pending-2")
+        XCTAssertEqual(model.screen, .signedOut)
+        XCTAssertFalse(backend.allCallName.contains("resumePendingRecovery"))
+    }
+
     func testPendingRecoverySurvivesModelRestartWithoutSigningIn() async throws {
         seedPendingRecovery()
         let first = AppModel(credentialIdentityStore: identityStore)
@@ -192,6 +294,7 @@ final class AccountLifecycleTests: XCTestCase {
         XCTAssertEqual(export.secretKey, FakeBackend.secretKey)
         XCTAssertTrue(FileManager.default.fileExists(atPath: export.path))
         XCTAssertEqual(restarted.screen, .signedOut)
+        await restarted.recordPendingKitDelivery(method: "file", path: export.path)
         await restarted.acknowledgePendingRecovery(operationID: "pending-1", password: FakeBackend.password)
         XCTAssertTrue(restarted.allPendingRecovery.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: export.path))
@@ -210,7 +313,7 @@ final class AccountLifecycleTests: XCTestCase {
         model.closePendingRecovery()
         XCTAssertNil(model.pendingRecoveryExport)
         XCTAssertEqual(backend.allPendingRecovery.count, 1)
-        XCTAssertTrue(backend.allPendingRecovery[0].kitSaved)
+        XCTAssertFalse(backend.allPendingRecovery[0].kitSaved)
     }
 
     func testLockWhilePreparingTheKitHidesItAndSaysToPrepareItAgain() async {
@@ -230,7 +333,8 @@ final class AccountLifecycleTests: XCTestCase {
         model.lock()
         backend.onExportPendingRecoveryEmergencyKit = nil
         mayFinish.signal()
-        await export.value
+        let wasExported = await export.value
+        XCTAssertFalse(wasExported)
         XCTAssertNil(model.pendingRecoveryExport)
         XCTAssertEqual(model.errorMessage, "Hisar locked, signed out or switched accounts while it prepared the Emergency Kit. Prepare it again.")
         await model.exportPendingRecoveryKit(operationID: "pending-1", password: FakeBackend.password)
@@ -267,7 +371,7 @@ final class AccountLifecycleTests: XCTestCase {
         let accepted = await model.signUp(inviteLink: "https://recovery.example/invite/test", email: "pending@example.com", name: "Pending", password: FakeBackend.password)
         XCTAssertTrue(accepted)
         XCTAssertEqual(model.screen, .signedOut)
-        XCTAssertNil(model.newSecretKey)
+        XCTAssertNil(model.onboardingStep)
         XCTAssertTrue(model.isPendingRecoveryShown)
         XCTAssertEqual(model.errorMessage, "The server response was lost.")
     }
@@ -293,6 +397,7 @@ final class AccountLifecycleTests: XCTestCase {
             pendingOperationId: "pending-1", setupState: "needs-finishing", problems: ["The keychain is unavailable."]
         )
         let result = await model.replaceSecretKey(password: FakeBackend.password)
+        XCTAssertFalse(result?.isWaitingOnlyForKit ?? true)
         XCTAssertEqual(result?.pendingOperationId, "pending-1")
         XCTAssertTrue(model.isPendingRecoveryShown)
         XCTAssertEqual(model.errorMessage, "The keychain is unavailable.")
@@ -380,6 +485,7 @@ final class AccountLifecycleTests: XCTestCase {
         await first.refreshPendingRecovery()
         await first.exportPendingRecoveryKit(operationID: "pending-1", password: FakeBackend.password)
         let kit = try XCTUnwrap(first.pendingRecoveryExport)
+        await first.recordPendingKitDelivery(method: "file", path: kit.path)
         await first.acknowledgePendingRecovery(operationID: "pending-1", password: FakeBackend.password)
         XCTAssertEqual(first.allPendingRecovery.first?.phase, "prepared")
         backend.isPendingRecoveryFactorAvailable = false
@@ -428,7 +534,7 @@ final class AccountLifecycleTests: XCTestCase {
         backend.onCheckMinimumVersion = nil
         XCTAssertEqual(model.screen, .signedOut)
         XCTAssertTrue(model.allVault.isEmpty)
-        XCTAssertNil(model.newSecretKey)
+        XCTAssertNil(model.onboardingStep)
     }
 
     func testPendingRecoveryRefreshDoesNotDiscardActionError() async {

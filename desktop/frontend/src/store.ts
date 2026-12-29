@@ -1,4 +1,4 @@
-import { nextTick, reactive } from "vue";
+import { nextTick, reactive, watch } from "vue";
 import {
   type AccountDeletionPreview,
   type AgentGrant,
@@ -35,10 +35,13 @@ import {
   type ImportFormat,
   type ImportPreview,
   type ImportProgress,
+  type InviteLink,
   type ItemDetail,
   type ItemLocation,
+  type MainWindowAction,
   type SSHAgentStatus,
   type SSHKeyType,
+  type SignUpResult,
   type Status,
   type UpdateRequirement,
   type UpdateStatus,
@@ -54,11 +57,35 @@ import {
   type WaitingVaultKeys,
 } from "./api";
 import { isSettingsSectionID, saveSelectedSectionID } from "./settingsSections";
-import { allAddressKey, describeAgentSession, formatDatabaseLocation, formatFullName, formatRoleWithArticle, formatServerAddress } from "./util";
+import { allAddressKey, biometricUnlockOffNotice, biometricUnlockOnNotice, describeAgentSession, formatDatabaseLocation, formatFullName, formatRoleWithArticle, formatServerAddress, isApplicationCommand } from "./util";
 import { forgetWebsiteIcons } from "./websiteicons";
 
 export type EditorMode = "view" | "edit" | "create" | "create-secure-note" | "create-credit-card" | "create-identity" | "create-api-credential" | "create-address" | "create-software-license" | "create-server" | "create-database" | "create-ssh-key";
 export type ImportStep = "choose" | "passphrase" | "preview" | "saving" | "done";
+
+export interface SSHCreationDraft {
+  mode: "generate" | "import";
+  title: string;
+  keyType: SSHKeyType;
+  privateKeyText: string;
+  passphrase: string;
+}
+
+// EditorDraft is what the item editor holds so far: kept across a lock, and compared with the item it started from.
+export interface EditorDraft {
+  mode: EditorMode;
+  vaultID: string;
+  itemID: string;
+  item: ItemDetail;
+  urlText: string;
+  isDirty: boolean;
+  sshKey?: SSHCreationDraft;
+}
+
+export interface DiscardDraftPrompt {
+  title: string;
+  answer: (isDiscarded: boolean) => void;
+}
 
 export interface ShareLinkDialog {
   mode: "item" | "text";
@@ -73,8 +100,13 @@ export type VaultDialogMode = "rename" | "delete" | "leave" | "blocked";
 // VaultDialog: blockedReason explains why the chosen action is not possible, in the "blocked" mode.
 export interface VaultDialog {
   mode: VaultDialogMode;
+  requestedAction: Exclude<VaultDialogMode, "blocked">;
   actions: VaultActions;
   blockedReason: string;
+}
+
+export interface ItemReference extends FavoriteItem {
+  vaultRole: VaultSummary["role"];
 }
 
 // OrganizationAlert: title names the refused action, message is the server's sentence.
@@ -97,30 +129,46 @@ export const store = reactive({
     updateRequired: null,
   } as Status,
   allVault: [] as VaultSummary[],
+  listVaultID: "",
   selectedVaultID: "",
   allItem: [] as ItemDetail[],
   selectedItem: null as ItemDetail | null,
+  isCommitSigningSetupOpen: false,
+  commitSigningItemID: "",
   // allFavorite holds the user's starred items of every vault; isFavoritesSelected shows them in the list instead of a vault.
   allFavorite: [] as FavoriteItem[],
   isFavoritesSelected: false,
+  allItemReference: [] as ItemReference[],
+  isAllItemsSelected: false,
+  allItemsError: "",
+  isLoadingAllItems: false,
   editorMode: "view" as EditorMode,
+  editorDraft: null as EditorDraft | null,
+  discardDraftPrompt: null as DiscardDraftPrompt | null,
   searchQuery: "",
   // selectedTag narrows the list to the items carrying it; "" shows every item.
   selectedTag: "",
-  pendingSecretKey: "",
-  isTouchIDOfferShown: false,
+  onboardingStep: "" as "" | "kit" | "biometric",
+  interruptedKitOperationID: "",
+  biometricResetReminder: null as { server: string; email: string } | null,
   pendingRecovery: [] as PendingRecoverySummary[],
   isRecoveryOpen: false,
   recoveryEpoch: 0,
+  recoveryPasswordRejected: false,
   recoveryFactor: null as { operationId: string; secretKey: string } | null,
-  pendingInvite: "",
+  pendingInvite: null as InviteLink | null,
   errorMessage: "",
   noticeMessage: "",
+  // noticeKind is "error" for a failed copy, whose sentence shows where the copy was asked for.
+  noticeKind: "done" as "done" | "error",
   isBusy: false,
   isSettingsOpen: false,
   sshAgentStatus: null as SSHAgentStatus | null,
   sshAgentErrorMessage: "",
   isSharingOpen: false,
+  sharingErrors: {} as Record<string, string>,
+  // isCreatingVault shows the new-vault form under the vault list.
+  isCreatingVault: false,
   allVaultMember: [] as VaultMember[],
   allPerson: [] as Person[],
   shareInvitations: { received: [], sent: [], completionError: "" } as ShareInvitations,
@@ -137,7 +185,8 @@ export const store = reactive({
   allAgentHost: [] as AgentHost[],
   allAgentGrant: [] as AgentGrant[],
   agentSignIn: { isAvailable: false, isEnabled: false, hasAccessibility: false } as AgentSignIn,
-  agentErrorMessage: "",
+  agentErrors: { vaults: "", signIn: "", grants: "", sessions: "", hosts: "", alwaysWhileLocked: "" },
+  alwaysAgentAccessWhileLocked: { isAvailable: false, isEnabled: false },
   isImportOpen: false,
   importStep: "choose" as ImportStep,
   allImportFormat: [] as ImportFormat[],
@@ -148,6 +197,7 @@ export const store = reactive({
   isShareLinksOpen: false,
   shareLinkDialog: null as ShareLinkDialog | null,
   vaultDialog: null as VaultDialog | null,
+  itemDetailDialog: null as "move" | "delete" | null,
   allRemovedVaultNotice: [] as RemovedVaultNotice[],
   organizations: { organizations: [], invitations: [] } as Organizations,
   // organizationByID holds the organizations this window opened: in Settings, an organization vault's sharing panel and Where.
@@ -160,28 +210,72 @@ export const store = reactive({
   organizationAlert: null as OrganizationAlert | null,
 });
 
+export function countPendingInvitations(sectionID: string): number {
+  if (sectionID === "people") {
+    return store.shareInvitations.received.length + store.shareInvitations.sent.filter((invitation) => invitation.state === "accepted" && invitation.requiresConfirmation).length;
+  }
+  return sectionID === "organizations" ? store.organizations.invitations.length : 0;
+}
+
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let navigationVersion = 0;
 
-export function showNotice(message: string): void {
+export function showNotice(message: string, kind: "done" | "error" = "done"): void {
   store.noticeMessage = message;
+  store.noticeKind = kind;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (store.noticeMessage = ""), 2500);
+  noticeTimer = setTimeout(() => (store.noticeMessage = ""), kind === "error" ? 6000 : 2500);
 }
 
 export function clearError(): void {
   store.errorMessage = "";
 }
 
+// takeErrorMessage hands a failed action's error to the view that asked for it, to show there instead of the detail column.
+// A lock keeps its message for the unlock screen.
+export function takeErrorMessage(): string {
+  if (store.status.state !== "unlocked") {
+    return "";
+  }
+  const message = store.errorMessage;
+  store.errorMessage = "";
+  return message;
+}
+
+// showCopyFailure shows a failed copy's error as an error notice, which every pane shares, instead of in the detail column.
+function showCopyFailure(): void {
+  const message = takeErrorMessage();
+  if (message) {
+    showNotice(message, "error");
+  }
+}
+
+// describeCopy is the notice after a copy, the iPhone's sentence.
+function describeCopy(label: string): string {
+  return `${label} copied. It clears in 90 seconds.`;
+}
+
 // runAction serializes UI actions and turns failures into a visible error message.
-async function runAction<Result>(action: () => Promise<Result>): Promise<Result | undefined> {
+async function runAction<Result>(action: () => Promise<Result>, sharingErrorKey = ""): Promise<Result | undefined> {
   store.isBusy = true;
   store.errorMessage = "";
+  store.recoveryPasswordRejected = false;
+  const isSharingAction = store.isSharingOpen && sharingErrorKey !== "";
+  if (isSharingAction) delete store.sharingErrors[sharingErrorKey];
   try {
     return await action();
   } catch (error) {
-    store.errorMessage = getErrorMessage(error);
-    if (store.errorMessage === "Hisar is locked") {
+    const message = getErrorMessage(error);
+    const passwordErrorPrefix = "pending-recovery-password: ";
+    store.recoveryPasswordRejected = message.startsWith(passwordErrorPrefix);
+    const shownMessage = store.recoveryPasswordRejected ? message.slice(passwordErrorPrefix.length) : message;
+    if (isSharingAction) {
+      if (store.isSharingOpen) store.sharingErrors[sharingErrorKey] = shownMessage;
+    } else {
+      store.errorMessage = shownMessage;
+    }
+    const rawMessage = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+    if (rawMessage === "Hisar is locked") {
       clearLockedVaultData();
       store.status = { ...store.status, state: "locked" };
     }
@@ -198,9 +292,11 @@ function clearAllVaultData(): void {
   if (store.browserStatus) store.browserStatus.pendingPairing = null;
   resetImport();
   forgetWebsiteIcons();
-  store.isTouchIDOfferShown = false;
+  store.onboardingStep = "";
   store.isSettingsOpen = false;
   store.isSharingOpen = false;
+  store.sharingErrors = {};
+  store.isCreatingVault = false;
   store.allVaultMember = [];
   store.allPerson = [];
   store.shareInvitations = { received: [], sent: [], completionError: "" };
@@ -210,6 +306,7 @@ function clearAllVaultData(): void {
   store.isShareLinksOpen = false;
   store.shareLinkDialog = null;
   store.vaultDialog = null;
+  store.itemDetailDialog = null;
   store.allRemovedVaultNotice = [];
   store.organizations = { organizations: [], invitations: [] };
   store.organizationByID = {};
@@ -219,34 +316,72 @@ function clearAllVaultData(): void {
   store.organizationAlert = null;
   store.allVault = [];
   store.selectedVaultID = "";
+  store.listVaultID = "";
   store.allItem = [];
   store.selectedItem = null;
+  store.isCommitSigningSetupOpen = false;
+  store.commitSigningItemID = "";
   store.allFavorite = [];
   store.isFavoritesSelected = false;
+  store.allItemReference = [];
+  store.isAllItemsSelected = false;
+  store.allItemsError = "";
+  store.isLoadingAllItems = false;
   store.editorMode = "view";
+  store.editorDraft = null;
+  store.discardDraftPrompt?.answer(false);
   store.searchQuery = "";
   store.selectedTag = "";
 }
 
 let sessionGeneration = 0;
 let browserPairingGeneration = 0;
+// draftKeptForUnlock is the editor's unsaved draft when the vault locked; the next unlock opens it again, and the editor
+// it opens takes it as draftToRestore.
+let draftKeptForUnlock: EditorDraft | null = null;
+let draftToRestore: EditorDraft | null = null;
 
-// clearLockedVaultData also hides a new Secret Key not yet confirmed: the session that made it ended.
 function clearLockedVaultData(): void {
+  if (store.onboardingStep === "kit") store.interruptedKitOperationID = store.status.emergencyKit?.operationId ?? "";
+  if (store.editorDraft) {
+    draftKeptForUnlock = store.editorDraft;
+  }
   sessionGeneration++;
   store.recoveryEpoch++;
   store.recoveryFactor = null;
-  store.pendingSecretKey = "";
-  store.isTouchIDOfferShown = false;
+  store.onboardingStep = "";
   clearAllVaultData();
 }
 
 async function applyStatus(status: Status): Promise<void> {
+  const previous = store.status;
+  if (status.state !== "unlocked") clearLockedVaultData();
+  if (previous.server !== status.server || previous.email !== status.email || status.state === "signed-out") {
+    store.interruptedKitOperationID = "";
+  }
+  const reminder = store.biometricResetReminder;
+  if (status.state === "signed-out" || (reminder && (reminder.server !== status.server || reminder.email !== status.email)) || status.biometricEnabled) {
+    store.biometricResetReminder = null;
+  }
   store.status = status;
   if (status.state === "unlocked" && !status.updateRequired) {
+    if (store.interruptedKitOperationID) {
+      if (store.interruptedKitOperationID === status.emergencyKit?.operationId) store.onboardingStep = "kit";
+      store.interruptedKitOperationID = "";
+    }
     await loadAllVault();
+    await restoreKeptDraft();
+    if (settingsSectionAfterUnlock) {
+      const sectionID = settingsSectionAfterUnlock;
+      settingsSectionAfterUnlock = "";
+      await openSettings(sectionID);
+    }
   } else if (status.state !== "unlocked") {
-    clearLockedVaultData();
+    if (status.state === "signed-out") {
+      draftKeptForUnlock = null;
+      draftToRestore = null;
+      settingsSectionAfterUnlock = "";
+    }
   } else {
     clearAllVaultData();
   }
@@ -261,14 +396,16 @@ export async function loadStatus(): Promise<void> {
   await loadPendingRecovery();
 }
 
-// loadPendingRecovery opens the recovery screen when operations appear where there were none, as at launch, and keeps
-// Finish later for the operations already listed, as the iPhone and Android apps do.
-export async function loadPendingRecovery(): Promise<void> {
+export function needsAttentionRecovery(): PendingRecoverySummary[] {
+  return store.pendingRecovery.filter((record) => record.operationId !== store.status.emergencyKit?.operationId);
+}
+
+export async function loadPendingRecovery(isOpening = true): Promise<void> {
   try {
-    const hadNone = store.pendingRecovery.length === 0;
+    const hadNone = needsAttentionRecovery().length === 0;
     store.pendingRecovery = await api.listPendingRecovery();
-    if (store.pendingRecovery.length === 0) store.isRecoveryOpen = false;
-    else if (hadNone) store.isRecoveryOpen = true;
+    if (needsAttentionRecovery().length === 0) store.isRecoveryOpen = false;
+    else if (isOpening && hadNone && !store.onboardingStep) store.isRecoveryOpen = true;
   } catch (error) {
     store.errorMessage = getErrorMessage(error);
   }
@@ -283,6 +420,10 @@ export async function resumePendingRecovery(operationID: string, password: strin
       await applyStatus(result.status);
     }
     if (generation !== sessionGeneration) return false;
+    if (result.status.emergencyKit && result.status.state === "unlocked") {
+      store.isRecoveryOpen = false;
+      store.onboardingStep = "kit";
+    }
     const warnings = [store.errorMessage, ...(result.problems ?? [])].filter(Boolean);
     await loadPendingRecovery();
     if (generation !== sessionGeneration) return false;
@@ -305,21 +446,21 @@ export async function acknowledgePendingRecovery(operationID: string, password: 
     await api.acknowledgePendingRecovery(operationID, password);
     return true;
   });
+  if (generation !== sessionGeneration) return false;
   if (result) {
     await loadPendingRecovery();
     if (operation?.phase === "delivery-pending") store.isRecoveryOpen = false;
-    if (generation === sessionGeneration && operation?.kind === "signup" && operation.phase === "delivery-pending" && store.status.state === "unlocked"
-      && store.status.email === operation.email && store.status.server === operation.origin
-      && store.status.biometricAvailable && !store.status.biometricEnabled) {
-      store.isTouchIDOfferShown = true;
-    }
   }
   return result === true;
 }
 
-export async function discardPreparedRecovery(operationID: string, password: string): Promise<void> {
-  await runAction(() => api.discardPreparedRecovery(operationID, password));
-  await loadPendingRecovery();
+export async function discardPreparedRecovery(operationID: string, password: string): Promise<boolean> {
+  const result = await runAction(async () => {
+    await api.discardPreparedRecovery(operationID, password);
+    return true;
+  });
+  if (result) await loadPendingRecovery();
+  return result === true;
 }
 
 export function showUpdateRequired(requirement: UpdateRequirement): void {
@@ -348,15 +489,37 @@ export async function updateNow(): Promise<void> {
   }
 }
 
-export function openInviteLink(invite: string): void {
-  if (!invite) {
+// settingsSectionAfterUnlock is the Settings section an invitation link opened while Hisar was locked; the next unlock
+// shows it.
+let settingsSectionAfterUnlock = "";
+
+// openInviteLink follows Open in Hisar on an invite page. Signed out, Create account takes the invite. Signed in to the
+// account an organization or a vault share invitation is for, Settings shows it to accept, after the unlock when
+// Hisar is locked; any other account is told who the invitation is for.
+export function openInviteLink(link: InviteLink | null): void {
+  if (!link?.invite) {
     return;
   }
-  if (store.status.state !== "signed-out") {
+  if (store.status.state === "signed-out") {
+    store.pendingInvite = link;
+    return;
+  }
+  if (!link.invitation) {
     showNotice(`You're signed in as ${store.status.email}. Sign out to create an account with this invite.`);
     return;
   }
-  store.pendingInvite = invite;
+  // Both servers went through core's resolveServer, so they compare as written, the host's case aside.
+  if (link.email !== store.status.email.trim().toLowerCase() || link.server.toLowerCase() !== store.status.server.toLowerCase()) {
+    showNotice(`This invitation is for ${link.email} on ${link.server.replace(/^https:\/\//, "")}. You're signed in as ${store.status.email}.`);
+    return;
+  }
+  const sectionID = link.invitation === "organization" ? "organizations" : "people";
+  if (store.status.state === "unlocked") {
+    void openSettings(sectionID);
+    return;
+  }
+  settingsSectionAfterUnlock = sectionID;
+  showNotice("Unlock Hisar to see the invitation.");
 }
 
 export async function takePendingInviteQuietly(): Promise<void> {
@@ -379,14 +542,28 @@ export async function signIn(server: string, email: string, secretKey: string, p
   return status !== undefined;
 }
 
-export async function signUp(invite: string, email: string, name: string, password: string): Promise<boolean> {
+export function signUp(invite: string, email: string, name: string, password: string): Promise<boolean> {
+  return finishSignUp(() => api.signUp(invite, email, name, password));
+}
+
+// signUpWithoutInvite creates an account on a server whose admin opened registration; the server's refusal is a
+// sentence for the user.
+export function signUpWithoutInvite(server: string, email: string, name: string, password: string): Promise<boolean> {
+  return finishSignUp(() => api.signUpWithoutInvite(server, email, name, password));
+}
+
+function isWaitingOnlyForKit(result: SignUpResult): boolean {
+  return !!result.status.emergencyKit;
+}
+
+async function finishSignUp(request: () => Promise<SignUpResult>): Promise<boolean> {
   const generation = ++sessionGeneration;
-  const result = await runAction(() => api.signUp(invite, email, name, password));
+  const result = await runAction(request);
   if (generation !== sessionGeneration) {
     return false;
   }
   if (result) {
-    if (result.pendingOperationId) {
+    if (result.pendingOperationId && !isWaitingOnlyForKit(result)) {
       await loadPendingRecovery();
       if (generation !== sessionGeneration) return false;
       store.recoveryFactor = result.secretKey ? { operationId: result.pendingOperationId, secretKey: result.secretKey } : null;
@@ -396,23 +573,85 @@ export async function signUp(invite: string, email: string, name: string, passwo
       store.errorMessage = [store.errorMessage, ...(result.problems ?? [])].filter(Boolean).join(" ");
       return true;
     }
-    store.pendingSecretKey = result.secretKey;
+    store.onboardingStep = result.status.emergencyKit ? "kit" : "";
+    store.isRecoveryOpen = false;
     await applyStatus(result.status);
+    if (generation !== sessionGeneration) return false;
+    await loadPendingRecovery(false);
   }
   return result !== undefined;
 }
 
-export function confirmSecretKeySaved(): void {
-  store.pendingSecretKey = "";
-  if (store.status.biometricAvailable && !store.status.biometricEnabled) {
-    store.isTouchIDOfferShown = true;
-    return;
-  }
-  api.forgetNewAccountSecretKey().catch(() => undefined);
+// confirmSecretKeySaved ends the sign-up's pending record once its kit was saved, then offers Touch ID; on an error the
+// Secret Key screen stays with it.
+export async function confirmSecretKeySaved(): Promise<boolean> {
+  const generation = sessionGeneration;
+  const isAcknowledged = await runAction(async () => {
+    await api.acknowledgeNewAccountRecovery();
+    return true;
+  });
+  if (!isAcknowledged || generation !== sessionGeneration) return false;
+  const status = await api.getStatus();
+  if (generation !== sessionGeneration) return false;
+  store.status = status;
+  await loadPendingRecovery(false);
+  if (generation !== sessionGeneration) return false;
+  finishKitScreen();
+  return true;
+}
+
+export async function postponeSecretKey(): Promise<void> {
+  const generation = sessionGeneration;
+  const postponed = await runAction(async () => {
+    await api.postponeNewAccountEmergencyKit();
+    return await api.getStatus();
+  });
+  if (!postponed || generation !== sessionGeneration) return;
+  store.status = postponed;
+  finishKitScreen();
+}
+
+function finishKitScreen(): void {
+  store.interruptedKitOperationID = "";
+  store.onboardingStep = store.status.biometricOfferAvailable ? "biometric" : "";
+  if (!store.onboardingStep) void api.forgetNewAccountSecretKey().catch(() => undefined);
+}
+
+export function openEmergencyKit(): void {
+  if (store.status.state !== "unlocked" || !store.status.emergencyKit) return;
+  store.errorMessage = "";
+  store.isRecoveryOpen = false;
+  store.isSettingsOpen = false;
+  store.onboardingStep = "kit";
+}
+
+export function closeEmergencyKit(): void {
+  store.onboardingStep = "";
+  store.interruptedKitOperationID = "";
+  store.errorMessage = "";
+}
+
+export async function hideEmergencyKitReminder(): Promise<void> {
+  const generation = sessionGeneration;
+  await api.hideEmergencyKitReminder();
+  const status = await api.getStatus();
+  if (generation === sessionGeneration) store.status = status;
+}
+
+export async function authorizeEmergencyKit(password?: string): Promise<boolean> {
+  const generation = sessionGeneration;
+  const status = await runAction(async () => {
+    if (password === undefined) await api.authorizeNewAccountEmergencyKitWithBiometric();
+    else await api.authorizeNewAccountEmergencyKit(password);
+    return await api.getStatus();
+  });
+  if (!status || generation !== sessionGeneration) return false;
+  store.status = status;
+  return !!status.emergencyKit?.isAuthorized;
 }
 
 function finishTouchIDOffer(): void {
-  store.isTouchIDOfferShown = false;
+  store.onboardingStep = "";
   store.errorMessage = "";
   api.forgetNewAccountSecretKey().catch(() => undefined);
 }
@@ -426,7 +665,7 @@ export async function acceptTouchIDOffer(): Promise<boolean> {
     if (generation !== sessionGeneration) return false;
     store.status = status;
     finishTouchIDOffer();
-    if (!store.status.biometricSetupError) showNotice("Touch ID unlock is on");
+    if (!store.status.biometricSetupError) showNotice(biometricUnlockOnNotice());
     return true;
   } catch (error) {
     if (generation !== sessionGeneration) return false;
@@ -451,7 +690,13 @@ function showSavedNotice(savedPath: string | undefined): boolean {
 }
 
 export async function saveNewAccountEmergencyKit(): Promise<boolean> {
-  return showSavedNotice(await runAction(() => api.saveNewAccountEmergencyKit()));
+  const generation = sessionGeneration;
+  const path = await runAction(() => api.saveNewAccountEmergencyKit());
+  if (generation !== sessionGeneration) return false;
+  const status = await api.getStatus();
+  if (generation !== sessionGeneration) return false;
+  store.status = status;
+  return showSavedNotice(path);
 }
 
 export async function saveEmergencyKit(password: string): Promise<boolean> {
@@ -475,6 +720,8 @@ export function isCancelledTouchID(message: string): boolean {
 // unlockWithBiometric does not use runAction: the prompt can wait long, and cancelling is not an error.
 export async function unlockWithBiometric(): Promise<boolean> {
   const generation = ++sessionGeneration;
+  const account = { server: store.status.server, email: store.status.email };
+  const wasEnabled = store.status.biometricEnabled;
   try {
     const status = await api.unlockWithBiometric();
     if (generation !== sessionGeneration) return false;
@@ -490,6 +737,9 @@ export async function unlockWithBiometric(): Promise<boolean> {
     const status = await api.getStatus().catch(() => undefined);
     if (generation !== sessionGeneration) return false;
     if (status) {
+      if (wasEnabled && !status.biometricEnabled && status.state === "locked" && status.server === account.server && status.email === account.email) {
+        store.biometricResetReminder = account;
+      }
       store.status = status;
     }
     return false;
@@ -502,7 +752,8 @@ export async function enableBiometricUnlock(password: string): Promise<boolean> 
   if (generation !== sessionGeneration) return false;
   if (status) {
     store.status = status;
-    if (!status.biometricSetupError) showNotice("Touch ID unlock is on");
+    store.biometricResetReminder = null;
+    if (!status.biometricSetupError) showNotice(biometricUnlockOnNotice());
   }
   return status !== undefined;
 }
@@ -513,7 +764,7 @@ export async function disableBiometricUnlock(): Promise<void> {
   if (generation !== sessionGeneration) return;
   if (status) {
     store.status = status;
-    showNotice("Touch ID unlock is off");
+    showNotice(biometricUnlockOffNotice());
   }
 }
 
@@ -523,6 +774,17 @@ export async function lock(): Promise<void> {
   if (status) {
     await applyStatus(status);
   }
+}
+
+// lockOnShortcut locks Hisar on ⌘L in any window, over every panel and dialog: it is the shortcut that protects the vault.
+// It reports whether the key was that shortcut.
+export function lockOnShortcut(event: KeyboardEvent): boolean {
+  if (!isApplicationCommand(event) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "l") {
+    return false;
+  }
+  event.preventDefault();
+  lock();
+  return true;
 }
 
 // The backend also sends "locked" when the server signed this device out, so the screen follows the status it reports.
@@ -543,6 +805,7 @@ export async function handleLocked(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  store.biometricResetReminder = null;
   clearLockedVaultData();
   const status = await runAction(() => api.signOut());
   // A sign-out that reports an error still ended the session on this device.
@@ -569,7 +832,23 @@ export async function replaceSecretKey(password: string): Promise<CredentialChan
     return undefined;
   }
   if (result) {
+    if (result.status.emergencyKit) {
+      store.status = result.status;
+      store.errorMessage = [result.keychainError, result.localError].filter(Boolean).join(" ");
+      if (isSettingsWindow) {
+        await openFromSettings("recovery");
+      } else {
+        store.onboardingStep = "kit";
+      }
+      return result;
+    }
     if (result.pendingOperationId) {
+      // Pending recovery covers the main window, which owns it: the Settings window hands it there and closes, so its
+      // dialog never shows this change as finished.
+      if (isSettingsWindow) {
+        await openFromSettings("recovery");
+        return undefined;
+      }
       await loadPendingRecovery();
       if (generation !== sessionGeneration) return undefined;
       store.recoveryFactor = result.secretKey ? { operationId: result.pendingOperationId, secretKey: result.secretKey } : null;
@@ -584,9 +863,6 @@ export async function replaceSecretKey(password: string): Promise<CredentialChan
   return result;
 }
 
-export async function finishSecretKeyReplacement(): Promise<void> {
-  await api.forgetNewAccountSecretKey().catch(() => undefined);
-}
 
 export async function loadAccountDeletionPreview(): Promise<AccountDeletionPreview | undefined> {
   return runAction(() => api.previewAccountDeletion());
@@ -615,14 +891,23 @@ export async function dismissSignedOutReason(): Promise<void> {
   }
 }
 
+function clearUnavailableItemVault(): void {
+  if (store.selectedVaultID && !store.allVault.some((vault) => vault.id === store.selectedVaultID)) {
+    store.selectedVaultID = store.listVaultID;
+    store.selectedItem = null;
+    store.editorMode = "view";
+  }
+}
+
 export async function loadAllVault(): Promise<void> {
   const allVault = await runAction(() => api.listAllVault());
   if (!allVault) {
     return;
   }
   store.allVault = allVault;
+  clearUnavailableItemVault();
   await loadRemovedVaultNoticeQuietly();
-  const stillExists = allVault.some((vault) => vault.id === store.selectedVaultID);
+  const stillExists = allVault.some((vault) => vault.id === store.listVaultID);
   if (!stillExists && allVault.length > 0) {
     // Opening the default vault must not supersede a launcher request waiting for this unlock.
     await loadVaultItems(findPersonalVaultID(allVault), navigationVersion);
@@ -631,6 +916,59 @@ export async function loadAllVault(): Promise<void> {
   await loadAllShareLinkQuietly();
   await loadAllFavoriteQuietly();
   await refreshOrganizationsQuietly();
+}
+
+// restoreKeptDraft reopens the editor a lock closed, with what was typed, once its vault and item are on screen again.
+// It keeps the navigation version like loadAllVault does, so a launcher request waiting for the unlock still wins.
+async function restoreKeptDraft(): Promise<void> {
+  const draft = draftKeptForUnlock;
+  draftKeptForUnlock = null;
+  if (!draft || !store.allVault.some((vault) => vault.id === draft.vaultID)) {
+    return;
+  }
+  const version = navigationVersion;
+  if (store.selectedVaultID !== draft.vaultID) {
+    await loadVaultItems(draft.vaultID, version);
+  }
+  if (draft.itemID) {
+    await loadSelectedItem(draft.itemID, version);
+  }
+  if (version !== navigationVersion || store.selectedVaultID !== draft.vaultID || (store.selectedItem?.id ?? "") !== draft.itemID) {
+    return;
+  }
+  draftToRestore = draft;
+  store.editorMode = draft.mode;
+}
+
+// takeRestoredDraft gives the editor the draft an unlock restored for the item it opens with, once.
+export function takeRestoredDraft(): EditorDraft | null {
+  const draft = draftToRestore;
+  draftToRestore = null;
+  return draft && draft.mode === store.editorMode && draft.vaultID === store.selectedVaultID && draft.itemID === (store.selectedItem?.id ?? "") ? draft : null;
+}
+
+// afterDiscardingDraft runs leave, which closes the editor, at once when nothing typed there would be lost; otherwise it
+// asks first and runs leave only when the user chooses Discard.
+function afterDiscardingDraft(leave: () => void | Promise<void>): Promise<void> {
+  if (store.editorMode === "view" || !store.editorDraft?.isDirty) {
+    return Promise.resolve(leave());
+  }
+  if (store.discardDraftPrompt) {
+    return Promise.resolve();
+  }
+  const title = store.selectedItem?.title || store.editorDraft.item.title.trim();
+  return new Promise((resolve) => {
+    store.discardDraftPrompt = {
+      title,
+      answer: async (isDiscarded) => {
+        store.discardDraftPrompt = null;
+        if (isDiscarded) {
+          await leave();
+        }
+        resolve();
+      },
+    };
+  });
 }
 
 function findPersonalVaultID(allVault: VaultSummary[]): string {
@@ -666,7 +1004,7 @@ export async function openVaultDialog(vaultID: string, mode: Exclude<VaultDialog
   } else if (mode === "rename" && !actions.canRename) {
     blockedReason = "Only an owner of this vault can rename it.";
   }
-  store.vaultDialog = { mode: blockedReason ? "blocked" : mode, actions, blockedReason };
+  store.vaultDialog = { mode: blockedReason ? "blocked" : mode, requestedAction: mode, actions, blockedReason };
 }
 
 export function closeVaultDialog(): void {
@@ -676,13 +1014,14 @@ export function closeVaultDialog(): void {
 
 export async function renameVault(name: string): Promise<boolean> {
   const vaultID = store.vaultDialog?.actions.vault.id ?? "";
+  const oldName = store.vaultDialog?.actions.vault.name ?? "";
   const renamed = await runAction(() => api.renameVault(vaultID, name));
   if (!renamed) {
     return false;
   }
   store.vaultDialog = null;
   store.allVault = store.allVault.map((vault) => (vault.id === vaultID ? { ...vault, name: renamed.name } : vault));
-  showNotice(`Renamed the vault to ${renamed.name}`);
+  showNotice(`Renamed ${oldName} to ${renamed.name}. Secret references that use ${oldName} need the new name.`);
   return true;
 }
 
@@ -766,6 +1105,8 @@ export async function syncInBackground(): Promise<void> {
   if (store.status.state !== "unlocked" || store.isBusy || store.editorMode !== "view") {
     return;
   }
+  const version = navigationVersion;
+  const listVaultID = store.listVaultID;
   try {
     const allVault = await api.listAllVault();
     const status = await api.getStatus();
@@ -773,46 +1114,80 @@ export async function syncInBackground(): Promise<void> {
       return;
     }
     store.allVault = allVault;
+    clearUnavailableItemVault();
     store.status = status;
     await loadRemovedVaultNoticeQuietly();
     await loadShareInvitationsQuietly();
     await loadAllShareLinkQuietly();
     await loadAllFavoriteQuietly();
     await refreshOrganizationsQuietly();
-    if (!allVault.some((vault) => vault.id === store.selectedVaultID)) {
+    if (store.isAllItemsSelected) {
+      await loadAllItemReferences();
+      return;
+    }
+    if (!allVault.some((vault) => vault.id === listVaultID)) {
       if (allVault.length > 0) {
         await selectVault(findPersonalVaultID(allVault));
       }
       return;
     }
-    const allItem = sortAllItem(await api.listAllItem(store.selectedVaultID));
-    if (store.editorMode !== "view") {
+    const allItem = sortAllItem(await api.listAllItem(listVaultID));
+    if (store.editorMode !== "view" || version !== navigationVersion || store.listVaultID !== listVaultID) {
       return;
     }
     store.allItem = allItem;
     updateSelectedVaultSummary();
     const selectedItemID = store.selectedItem?.id;
     if (selectedItemID) {
-      store.selectedItem = allItem.some((vaultItem) => vaultItem.id === selectedItemID) ? await api.getItem(store.selectedVaultID, selectedItemID) : null;
+      const vaultID = store.selectedVaultID;
+      const isAvailable = vaultID !== listVaultID || allItem.some((vaultItem) => vaultItem.id === selectedItemID);
+      const detail = isAvailable ? await api.getItem(vaultID, selectedItemID) : null;
+      if (version === navigationVersion && store.editorMode === "view" && store.selectedVaultID === vaultID && store.selectedItem?.id === selectedItemID) {
+        store.selectedItem = detail && isItemInCurrentResults(vaultID, selectedItemID) ? detail : null;
+      }
     }
   } catch {
     return;
   }
 }
 
-export async function selectVault(vaultID: string): Promise<void> {
-  await loadVaultItems(vaultID, ++navigationVersion);
+// loadSettingsWindow loads what the Settings window shows besides its sections' own data: the status, the vaults
+// Coding agents lists, invitations and organizations. It never loads items, removed-vault notices or pending recovery:
+// the main window owns them, and a removed-vault notice comes only once.
+export async function loadSettingsWindow(): Promise<void> {
+  try {
+    const status = await api.getStatus();
+    store.status = status;
+    if (status.state !== "unlocked") {
+      return;
+    }
+    const allVault = await api.listAllVault();
+    if (store.status.state === "unlocked") {
+      store.allVault = allVault;
+      clearUnavailableItemVault();
+    }
+  } catch {
+    return;
+  }
+  await loadShareInvitationsQuietly();
+  await refreshOrganizationsQuietly();
+}
+
+export function selectVault(vaultID: string): Promise<void> {
+  return afterDiscardingDraft(() => loadVaultItems(vaultID, ++navigationVersion));
 }
 
 async function loadVaultItems(vaultID: string, version: number): Promise<void> {
   store.isFavoritesSelected = false;
+  store.isAllItemsSelected = false;
+  if (store.listVaultID !== vaultID) store.allItem = [];
+  store.listVaultID = vaultID;
   store.selectedVaultID = vaultID;
   store.selectedItem = null;
   store.editorMode = "view";
-  store.searchQuery = "";
   store.selectedTag = "";
   const allItem = await runAction(() => api.listAllItem(vaultID));
-  if (version !== navigationVersion || store.selectedVaultID !== vaultID) {
+  if (version !== navigationVersion || store.listVaultID !== vaultID) {
     return;
   }
   store.allItem = allItem ? sortAllItem(allItem) : [];
@@ -849,34 +1224,78 @@ export async function loadAllFavoriteQuietly(): Promise<void> {
 }
 
 // selectFavorites lists the starred items of every vault; picking one makes its vault the one item actions use.
-export async function selectFavorites(): Promise<void> {
-  navigationVersion++;
-  store.isFavoritesSelected = true;
-  store.selectedItem = null;
-  store.editorMode = "view";
-  store.searchQuery = "";
-  const allFavorite = await runAction(() => api.listAllFavoriteItem());
-  if (allFavorite) {
-    store.allFavorite = allFavorite;
-  }
-}
-
-export async function selectFavoriteItem(favorite: FavoriteItem): Promise<void> {
-  const version = ++navigationVersion;
-  const detail = await runAction(() => api.getItem(favorite.vaultId, favorite.item.id));
-  if (detail && version === navigationVersion) {
-    store.selectedVaultID = favorite.vaultId;
-    store.selectedItem = detail;
+export function selectFavorites(): Promise<void> {
+  return afterDiscardingDraft(async () => {
+    navigationVersion++;
+    store.isFavoritesSelected = true;
+    store.isAllItemsSelected = false;
+    store.selectedTag = "";
+    store.selectedItem = null;
     store.editorMode = "view";
-  }
+    const allFavorite = await runAction(() => api.listAllFavoriteItem());
+    if (allFavorite) {
+      store.allFavorite = allFavorite;
+    }
+  });
 }
 
-export function filterAllFavorite(allFavorite: FavoriteItem[], query: string): FavoriteItem[] {
+export function selectFavoriteItem(favorite: FavoriteItem): Promise<void> {
+  return afterDiscardingDraft(async () => {
+    const version = ++navigationVersion;
+    const detail = await runAction(() => api.getItem(favorite.vaultId, favorite.item.id));
+    if (detail && version === navigationVersion && isItemInCurrentResults(favorite.vaultId, favorite.item.id)) {
+      store.selectedVaultID = favorite.vaultId;
+      store.selectedItem = detail;
+      store.editorMode = "view";
+    }
+  });
+}
+
+export function filterAllFavorite(allFavorite: FavoriteItem[], query: string, tag = "", category = ""): FavoriteItem[] {
   const allVisibleItem = filterAllItem(
     allFavorite.map((favorite) => favorite.item),
     query,
+    tag,
+    category,
   );
   return allFavorite.filter((favorite) => allVisibleItem.includes(favorite.item));
+}
+
+export function selectAllItems(): Promise<void> {
+  return afterDiscardingDraft(async () => {
+    navigationVersion++;
+    store.isAllItemsSelected = true;
+    store.isFavoritesSelected = false;
+    store.selectedItem = null;
+    store.editorMode = "view";
+    store.selectedTag = "";
+    await loadAllItemReferences();
+  });
+}
+
+let allItemsLoadVersion = 0;
+async function loadAllItemReferences(): Promise<void> {
+  const generation = sessionGeneration;
+  const version = ++allItemsLoadVersion;
+  store.isLoadingAllItems = true;
+  store.allItemsError = "";
+  try {
+    const acquisitions = await Promise.all(store.allVault.map(async (vault) => ({ vault, items: await api.listAllItem(vault.id) })));
+    if (generation !== sessionGeneration || version !== allItemsLoadVersion || !store.isAllItemsSelected) return;
+    const references: ItemReference[] = [];
+    for (const { vault, items } of acquisitions) {
+      vault.readIssues = [...(vault.readIssues ?? []).filter((issue) => !issue.itemId), ...items.flatMap((item) => item.readIssue ? [item.readIssue] : [])];
+      vault.itemCount = items.filter((item) => !item.readIssue).length;
+      for (const item of items) {
+        if (!item.readIssue) references.push({ vaultId: vault.id, vaultName: vault.name, vaultType: vault.type, vaultRole: vault.role, item });
+      }
+    }
+    store.allItemReference = references.sort((a, b) => a.item.title.localeCompare(b.item.title, undefined, { sensitivity: "base" }));
+  } catch (cause) {
+    if (generation === sessionGeneration && version === allItemsLoadVersion && store.isAllItemsSelected) store.allItemsError = `Some vaults could not be loaded. ${getErrorMessage(cause)}`;
+  } finally {
+    if (generation === sessionGeneration && version === allItemsLoadVersion) store.isLoadingAllItems = false;
+  }
 }
 
 // setItemFavorite stars or unstars an item of vaultID for this user; the people they share the vault with don't see it.
@@ -888,12 +1307,13 @@ export async function setItemFavorite(vaultID: string, itemID: string, isFavorit
   if (!isSaved) {
     return;
   }
-  if (store.selectedItem?.id === itemID) {
+  if (vaultID === store.selectedVaultID && store.selectedItem?.id === itemID) {
     store.selectedItem = { ...store.selectedItem, isFavorite };
   }
-  if (vaultID === store.selectedVaultID) {
+  if (vaultID === store.listVaultID) {
     store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === itemID ? { ...vaultItem, isFavorite } : vaultItem));
   }
+  store.allItemReference = store.allItemReference.map((reference) => reference.vaultId === vaultID && reference.item.id === itemID ? { ...reference, item: { ...reference.item, isFavorite } } : reference);
   await loadAllFavoriteQuietly();
   showNotice(isFavorite ? "Added to Favorites" : "Removed from Favorites");
 }
@@ -910,7 +1330,7 @@ export function sortAllItem(allItem: ItemDetail[]): ItemDetail[] {
 
 // filterAllItem keeps the items matching the search in their title, username, websites, tags, identity, API credential,
 // address, software license, server or database summary, and carrying tag when one is selected.
-export function filterAllItem(allItem: ItemDetail[], query: string, tag = ""): ItemDetail[] {
+export function filterAllItem(allItem: ItemDetail[], query: string, tag = "", category = ""): ItemDetail[] {
   const normalizedQuery = query.trim().toLowerCase();
   return allItem.filter((vaultItem) => {
     const allTag = vaultItem.tags ?? [];
@@ -933,6 +1353,7 @@ export function filterAllItem(allItem: ItemDetail[], query: string, tag = ""): I
     const database = vaultItem.database;
     const databaseText = database ? [database.engineName, formatDatabaseLocation(database), database.host, database.port, database.name] : [];
     return (
+      (category === "" || (vaultItem.category || "login") === category) &&
       (tag === "" || allTag.includes(tag)) &&
       (normalizedQuery === "" ||
         [vaultItem.title, vaultItem.username, ...vaultItem.urls, ...allTag, ...identityText, ...credentialText, ...addressText, ...licenseText, ...serverText, ...databaseText].some((text) =>
@@ -941,6 +1362,24 @@ export function filterAllItem(allItem: ItemDetail[], query: string, tag = ""): I
     );
   });
 }
+
+function isItemInCurrentResults(vaultID: string, itemID: string): boolean {
+  if (store.isFavoritesSelected || store.isAllItemsSelected) {
+    const allReference = store.isAllItemsSelected ? store.allItemReference : store.allFavorite;
+    return filterAllFavorite(allReference, store.searchQuery, store.selectedTag).some((reference) => reference.vaultId === vaultID && reference.item.id === itemID);
+  }
+  return vaultID === store.listVaultID && filterAllItem(store.allItem.filter((item) => !item.readIssue), store.searchQuery, store.selectedTag).some((item) => item.id === itemID);
+}
+
+watch(
+  () => [store.searchQuery, store.selectedTag, store.editorMode],
+  () => {
+    if (store.editorMode === "view" && store.selectedItem && !isItemInCurrentResults(store.selectedVaultID, store.selectedItem.id)) {
+      store.selectedItem = null;
+    }
+  },
+  { flush: "sync" },
+);
 
 export interface TagSummary {
   name: string;
@@ -961,54 +1400,117 @@ export function listAllTag(allItem: ItemDetail[]): TagSummary[] {
 }
 
 // selectTag filters the list by the tag, and clears the filter when the tag is already selected.
-export function selectTag(tag: string): void {
-  store.selectedTag = store.selectedTag === tag ? "" : tag;
-  // The filter narrows the selected vault's list, so choosing a tag from Favorites returns to that list.
-  if (store.isFavoritesSelected) {
+export function selectTag(tag: string): Promise<void> {
+  const nextTag = store.selectedTag === tag ? "" : tag;
+  if (!store.isFavoritesSelected) {
+    store.selectedTag = nextTag;
+    return Promise.resolve();
+  }
+  // Sidebar tags belong to the loaded list, even while another vault's favorite is open.
+  return afterDiscardingDraft(() => {
+    store.selectedTag = nextTag;
     store.isFavoritesSelected = false;
+    store.selectedVaultID = store.listVaultID;
     store.selectedItem = null;
     store.editorMode = "view";
-  }
+  });
 }
 
-// updateSelectedVaultSummary makes the selected vault's summary describe store.allItem, its latest acquisition: the
+// updateSelectedVaultSummary makes the loaded list's vault summary describe store.allItem, its latest acquisition: the
 // healthy items it counts and every record that did not open, so a record the list hides is still disclosed.
 function updateSelectedVaultSummary(): void {
-  const vault = store.allVault.find((candidate) => candidate.id === store.selectedVaultID);
+  const vault = store.allVault.find((candidate) => candidate.id === store.listVaultID);
   if (vault) {
     vault.itemCount = store.allItem.filter((vaultItem) => !vaultItem.readIssue).length;
     vault.readIssues = [...(vault.readIssues ?? []).filter((issue) => !issue.itemId), ...store.allItem.flatMap((vaultItem) => (vaultItem.readIssue ? [vaultItem.readIssue] : []))];
   }
 }
 
-export async function selectItem(itemID: string): Promise<void> {
-  await loadSelectedItem(itemID, ++navigationVersion);
+export function selectItem(itemID: string): Promise<void> {
+  return afterDiscardingDraft(() => loadSelectedItem(itemID, ++navigationVersion));
 }
 
 async function loadSelectedItem(itemID: string, version: number): Promise<void> {
-  const vaultID = store.selectedVaultID;
+  const vaultID = store.listVaultID;
   const detail = await runAction(() => api.getItem(vaultID, itemID));
-  if (detail && version === navigationVersion && store.selectedVaultID === vaultID) {
+  if (detail && version === navigationVersion && store.listVaultID === vaultID && isItemInCurrentResults(vaultID, itemID)) {
+    store.selectedVaultID = vaultID;
     store.selectedItem = detail;
     store.editorMode = "view";
   }
 }
 
-// openSettings follows the app's request to show a Settings section; Settings already open closes first, so it opens
-// at that section.
-export async function openSettings(sectionID: string): Promise<void> {
-  if (!isSettingsSectionID(sectionID)) {
+// isSettingsWindow is true in the Settings window, which runs this code with a store of its own.
+export const isSettingsWindow = new URLSearchParams(window.location.search).get("window") === "settings";
+
+// openSettings opens Settings at sectionID, or at its last section when sectionID is "": in its own window, or as an
+// overlay in the main window where there is none (the preview). The window opens after the unlock when Hisar is locked;
+// an overlay already open closes first, so it opens at that section.
+export async function openSettings(sectionID = ""): Promise<void> {
+  if (sectionID !== "" && !isSettingsSectionID(sectionID)) {
     return;
   }
-  saveSelectedSectionID(sectionID);
+  if (sectionID !== "") {
+    saveSelectedSectionID(sectionID);
+  }
+  if (await api.showSettingsWindow(sectionID).catch(() => false)) {
+    return;
+  }
   store.isSettingsOpen = false;
   await nextTick();
   store.isSettingsOpen = true;
 }
 
+// openPendingRecovery shows the recovery a Secret Key replacement left, such as one made in the Settings window.
+async function openPendingRecovery(): Promise<void> {
+  await loadStatus();
+  if (store.status.emergencyKit) openEmergencyKit();
+  else store.isRecoveryOpen = needsAttentionRecovery().length > 0;
+}
+
+const mainWindowActions: Record<MainWindowAction, () => Promise<void>> = {
+  import: openImport,
+  sharing: shareSelectedVault,
+  recovery: openPendingRecovery,
+  "commit-signing": async () => { store.isCommitSigningSetupOpen = true; },
+};
+
+export function isMainWindowAction(action: unknown): action is MainWindowAction {
+  return typeof action === "string" && Object.hasOwn(mainWindowActions, action);
+}
+
+// openFromSettings runs a Settings action that leads to the main window: Import, the sharing panel of the vault selected
+// there, or pending recovery. The Settings window closes and hands the action to the main window, whose App
+// listens for it.
+export async function openFromSettings(action: MainWindowAction): Promise<void> {
+  if (isSettingsWindow) {
+    await api.openInMainWindow(action);
+    return;
+  }
+  store.isSettingsOpen = false;
+  await mainWindowActions[action]();
+}
+
+const activityReportInterval = 30_000;
+let lastActivityReport = 0;
+
+// reportActivity tells the backend that the user works in a window, at most every 30 s, so auto-lock waits.
+export function reportActivity(): void {
+  const now = Date.now();
+  if (store.status.state !== "unlocked" || now - lastActivityReport < activityReportInterval) {
+    return;
+  }
+  lastActivityReport = now;
+  api.reportActivity().catch(() => undefined);
+}
+
 // showItem follows a launcher's Open in Hisar: the item in its vault, in its editor when asked and the vault allows it.
 // The window may not have heard yet about the unlock that came with the launcher's approval.
-export async function showItem(location: ItemLocation): Promise<void> {
+export function showItem(location: ItemLocation): Promise<void> {
+  return afterDiscardingDraft(() => openShownItem(location));
+}
+
+async function openShownItem(location: ItemLocation): Promise<void> {
   const version = ++navigationVersion;
   if (store.status.state !== "unlocked") {
     await loadStatus();
@@ -1033,58 +1535,56 @@ export async function showItem(location: ItemLocation): Promise<void> {
   }
 }
 
-export function startCreatingItem(): void {
-  store.selectedItem = null;
-  store.editorMode = "create";
+function startCreating(mode: EditorMode): Promise<void> {
+  return afterDiscardingDraft(() => {
+    store.selectedVaultID = store.listVaultID;
+    store.selectedItem = null;
+    store.editorMode = mode;
+  });
 }
 
-export function startCreatingSecureNote(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-secure-note";
+export function startCreatingItem(): Promise<void> {
+  return startCreating("create");
 }
 
-export function startCreatingCard(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-credit-card";
+export function startCreatingSecureNote(): Promise<void> {
+  return startCreating("create-secure-note");
 }
 
-export function startCreatingIdentity(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-identity";
+export function startCreatingCard(): Promise<void> {
+  return startCreating("create-credit-card");
 }
 
-export function startCreatingAPICredential(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-api-credential";
+export function startCreatingIdentity(): Promise<void> {
+  return startCreating("create-identity");
 }
 
-export function startCreatingAddress(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-address";
+export function startCreatingAPICredential(): Promise<void> {
+  return startCreating("create-api-credential");
 }
 
-export function startCreatingSoftwareLicense(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-software-license";
+export function startCreatingAddress(): Promise<void> {
+  return startCreating("create-address");
 }
 
-export function startCreatingServer(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-server";
+export function startCreatingSoftwareLicense(): Promise<void> {
+  return startCreating("create-software-license");
 }
 
-export function startCreatingDatabase(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-database";
+export function startCreatingServer(): Promise<void> {
+  return startCreating("create-server");
 }
 
-export function startCreatingSSHKey(): void {
-  store.selectedItem = null;
-  store.editorMode = "create-ssh-key";
+export function startCreatingDatabase(): Promise<void> {
+  return startCreating("create-database");
+}
+
+export function startCreatingSSHKey(): Promise<void> {
+  return startCreating("create-ssh-key");
 }
 
 async function showCreatedItem(created: ItemDetail): Promise<void> {
-  const allItem = await runAction(() => api.listAllItem(store.selectedVaultID));
+  const allItem = await runAction(() => api.listAllItem(store.listVaultID));
   if (allItem) {
     store.allItem = sortAllItem(allItem);
     updateSelectedVaultSummary();
@@ -1119,8 +1619,10 @@ export function startEditingItem(): void {
   }
 }
 
-export function cancelEditing(): void {
-  store.editorMode = "view";
+export function cancelEditing(): Promise<void> {
+  return afterDiscardingDraft(() => {
+    store.editorMode = "view";
+  });
 }
 
 export async function saveItem(detail: ItemDetail): Promise<boolean> {
@@ -1128,12 +1630,13 @@ export async function saveItem(detail: ItemDetail): Promise<boolean> {
   if (!saved) {
     return false;
   }
-  const allItem = await runAction(() => api.listAllItem(store.selectedVaultID));
+  const allItem = await runAction(() => api.listAllItem(store.listVaultID));
   if (allItem) {
     store.allItem = sortAllItem(allItem);
     updateSelectedVaultSummary();
     dropMissingTagFilter();
   }
+  if (store.isAllItemsSelected) await loadAllItemReferences();
   store.selectedItem = saved;
   store.editorMode = "view";
   if (saved.isFavorite) {
@@ -1159,7 +1662,9 @@ export async function convertToSecureNote(): Promise<void> {
   if (!converted) {
     return;
   }
-  store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === converted.id ? { ...vaultItem, category: converted.category, revision: converted.revision, canConvertToSecureNote: false } : vaultItem));
+  if (store.selectedVaultID === store.listVaultID) {
+    store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === converted.id ? { ...vaultItem, category: converted.category, revision: converted.revision, canConvertToSecureNote: false } : vaultItem));
+  }
   if (store.selectedItem?.id === converted.id) {
     store.selectedItem = converted;
   }
@@ -1178,10 +1683,8 @@ export async function deleteItem(itemID: string, vaultID = store.selectedVaultID
   if (!deleted) {
     return false;
   }
-  store.allItem = store.allItem.filter((vaultItem) => vaultItem.id !== itemID);
-  // Opening a favorite makes its vault the selected one but leaves allItem as the vault last listed, so allItem counts the
-  // selected vault only outside Favorites.
-  if (vaultID === store.selectedVaultID && !store.isFavoritesSelected) {
+  if (vaultID === store.listVaultID) {
+    store.allItem = store.allItem.filter((vaultItem) => vaultItem.id !== itemID);
     updateSelectedVaultSummary();
     dropMissingTagFilter();
   } else {
@@ -1191,7 +1694,8 @@ export async function deleteItem(itemID: string, vaultID = store.selectedVaultID
     }
   }
   store.allFavorite = store.allFavorite.filter((favorite) => !(favorite.item.id === itemID && favorite.vaultId === vaultID));
-  if (store.selectedItem?.id === itemID) {
+  store.allItemReference = store.allItemReference.filter((reference) => !(reference.item.id === itemID && reference.vaultId === vaultID));
+  if (vaultID === store.selectedVaultID && store.selectedItem?.id === itemID) {
     store.selectedItem = null;
     store.editorMode = "view";
   }
@@ -1201,7 +1705,11 @@ export async function deleteItem(itemID: string, vaultID = store.selectedVaultID
 
 // reloadSelectedVaultItems lists the vault on screen again, as summaries without secrets.
 async function reloadSelectedVaultItems(): Promise<void> {
-  const allItem = await runAction(() => api.listAllItem(store.selectedVaultID));
+  if (store.isAllItemsSelected) {
+    await loadAllItemReferences();
+    return;
+  }
+  const allItem = await runAction(() => api.listAllItem(store.listVaultID));
   if (allItem) {
     store.allItem = sortAllItem(allItem);
     updateSelectedVaultSummary();
@@ -1211,7 +1719,11 @@ async function reloadSelectedVaultItems(): Promise<void> {
 // retryReads reads every vault and the one on screen again, after a recovery action or when the user retries.
 export async function retryReads(): Promise<void> {
   await loadAllVault();
-  if (!store.isFavoritesSelected && store.allVault.some((vault) => vault.id === store.selectedVaultID)) {
+  if (store.isAllItemsSelected) {
+    await loadAllItemReferences();
+    return;
+  }
+  if (store.allVault.some((vault) => vault.id === store.listVaultID)) {
     await reloadSelectedVaultItems();
   }
 }
@@ -1222,10 +1734,10 @@ export async function moveItem(vaultID: string, itemID: string, targetVaultID: s
   if (!moved) {
     return false;
   }
-  if (vaultID === store.selectedVaultID) {
+  if (vaultID === store.listVaultID) {
     store.allItem = store.allItem.filter((vaultItem) => vaultItem.id !== itemID);
     dropMissingTagFilter();
-  } else if (targetVaultID === store.selectedVaultID) {
+  } else if (targetVaultID === store.listVaultID) {
     await reloadSelectedVaultItems();
   }
   for (const vault of store.allVault) {
@@ -1235,11 +1747,12 @@ export async function moveItem(vaultID: string, itemID: string, targetVaultID: s
       vault.itemCount += 1;
     }
   }
-  if (store.selectedItem?.id === itemID) {
+  if (vaultID === store.selectedVaultID && store.selectedItem?.id === itemID) {
     store.selectedItem = null;
     store.editorMode = "view";
   }
   await loadAllFavoriteQuietly();
+  if (store.isAllItemsSelected) await loadAllItemReferences();
   const targetName = store.allVault.find((vault) => vault.id === targetVaultID)?.name ?? "the vault";
   showNotice(`Moved ${moved.title} to ${targetName}`);
   return true;
@@ -1255,28 +1768,33 @@ export async function duplicateItem(vaultID: string, itemID: string): Promise<bo
   if (vault) {
     vault.itemCount += 1;
   }
-  if (vaultID === store.selectedVaultID && !store.isFavoritesSelected) {
+  if (vaultID === store.listVaultID && !store.isFavoritesSelected) {
+    store.selectedVaultID = vaultID;
     await reloadSelectedVaultItems();
     store.selectedItem = copied;
     store.editorMode = "view";
   }
+  if (store.isAllItemsSelected) await loadAllItemReferences();
   showNotice(`Duplicated as ${copied.title}`);
   return true;
 }
 
-export async function deletePasskey(credentialID: string): Promise<void> {
+export async function deletePasskey(credentialID: string): Promise<boolean> {
   if (!store.selectedItem) {
-    return;
+    return false;
   }
   const itemID = store.selectedItem.id;
   const updated = await runAction(() => api.deletePasskey(store.selectedVaultID, itemID, credentialID));
   if (updated) {
+    if (store.selectedVaultID === store.listVaultID) {
     store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === itemID ? { ...vaultItem, passkeys: updated.passkeys } : vaultItem));
+    }
     if (store.selectedItem?.id === itemID) {
       store.selectedItem = updated;
     }
     showNotice("Passkey deleted");
   }
+  return !!updated;
 }
 
 export async function copyField(fieldName: string, label: string): Promise<void> {
@@ -1292,7 +1810,9 @@ export async function copyItemField(vaultID: string, itemID: string, fieldName: 
     return true;
   });
   if (copied) {
-    showNotice(`${label} copied, clears in 90 seconds`);
+    showNotice(describeCopy(label));
+  } else {
+    showCopyFailure();
   }
 }
 
@@ -1303,7 +1823,9 @@ export async function copySecretReference(fieldName: string): Promise<void> {
   const itemID = store.selectedItem.id;
   const reference = await runAction(() => api.copySecretReference(store.selectedVaultID, itemID, fieldName));
   if (reference) {
-    showNotice(`Copied ${reference} — use it with hisar run or hisar read`);
+    showNotice(`Copied ${reference}.`);
+  } else {
+    showCopyFailure();
   }
 }
 
@@ -1335,13 +1857,13 @@ export async function loadSharing(): Promise<void> {
   const vaultID = store.selectedVaultID;
   const organizationID = getSelectedVault()?.organizationId;
   if (organizationID) {
-    const organization = await runAction(() => api.getOrganization(organizationID));
+    const organization = await runAction(() => api.getOrganization(organizationID), "load");
     if (organization) {
       store.organizationByID = { ...store.organizationByID, [organizationID]: organization };
     }
     return;
   }
-  const result = await runAction(() => Promise.all([api.listAllVaultMember(vaultID), api.listAllShareInvitation()]));
+  const result = await runAction(() => Promise.all([api.listAllVaultMember(vaultID), api.listAllShareInvitation()]), "load");
   if (result && vaultID === store.selectedVaultID) {
     [store.allVaultMember, store.shareInvitations] = result;
   }
@@ -1349,24 +1871,36 @@ export async function loadSharing(): Promise<void> {
 
 export async function openSharing(): Promise<void> {
   store.allVaultMember = [];
+  store.sharingErrors = {};
   store.isSharingOpen = true;
   await loadSharing();
+}
+
+// shareSelectedVault opens the selected vault's sharing panel. A personal vault is never shared, so the new-vault form
+// opens instead, for a vault to share.
+async function shareSelectedVault(): Promise<void> {
+  if ((getSelectedVault()?.type ?? "personal") === "personal") {
+    store.isCreatingVault = true;
+    return;
+  }
+  await openSharing();
 }
 
 export function closeSharing(): void {
   store.isSharingOpen = false;
   store.errorMessage = "";
+  store.sharingErrors = {};
 }
 
 // shareVault sends a share invitation; the server answers the same whether or not the email has an account.
-export async function shareVault(email: string, role: VaultRole): Promise<boolean> {
-  const vaultID = store.selectedVaultID;
+export async function shareVault(email: string, role: VaultRole, vaultID = store.selectedVaultID, errorKey = "invite"): Promise<boolean> {
   const shared = await runAction(async () => {
     await api.shareVault(vaultID, email, role);
     return true;
-  });
+  }, errorKey);
   if (shared) {
-    await loadSharing();
+    if (vaultID === store.selectedVaultID) await loadSharing();
+    else await loadShareInvitationsQuietly();
     showNotice(`Invitation sent to ${email.trim().toLowerCase()}`);
   }
   return shared === true;
@@ -1404,7 +1938,7 @@ export async function cancelShareInvitation(invitation: SentShareInvitation): Pr
   const cancelled = await runAction(async () => {
     await api.cancelShareInvitation(invitation.id);
     return true;
-  });
+  }, invitation.id);
   await loadShareInvitationsQuietly();
   if (cancelled) {
     showNotice(`Invitation to ${invitation.email} cancelled`);
@@ -1416,9 +1950,11 @@ export async function confirmShareRecipient(invitation: SentShareInvitation): Pr
   const confirmed = await runAction(async () => {
     await api.confirmShareRecipient(invitation.id, invitation.reviewToken);
     return true;
-  });
+  }, invitation.id);
+  const confirmationError = store.errorMessage;
   await loadSharing();
   await loadShareInvitationsQuietly();
+  if (!confirmed) store.errorMessage = confirmationError;
   if (confirmed) showNotice(`Shared ${invitation.vaultName} with ${invitation.email}`);
   return confirmed === true;
 }
@@ -1428,8 +1964,10 @@ export async function changeVaultMemberRole(member: VaultMember, role: VaultRole
   const changed = await runAction(async () => {
     await api.changeVaultMemberRole(vaultID, member.accountId, role);
     return true;
-  });
+  }, member.accountId);
+  const refusal = store.errorMessage;
   await loadSharing();
+  if (!changed) store.errorMessage = refusal;
   if (changed) {
     showNotice(`${getFirstName(member)} is now ${role === "owner" ? "an owner" : `a ${role}`}`);
   }
@@ -1442,13 +1980,13 @@ export async function removeVaultMember(member: VaultMember): Promise<boolean> {
   const removed = await runAction(async () => {
     await api.removeVaultMember(vaultID, member.accountId);
     return true;
-  });
+  }, member.accountId);
   if (!removed) {
     return false;
   }
   await loadSharing();
-  const allItem = await runAction(() => api.listAllItem(vaultID));
-  if (allItem && vaultID === store.selectedVaultID) {
+  const allItem = await runAction(() => api.listAllItem(vaultID), member.accountId);
+  if (allItem && vaultID === store.listVaultID) {
     store.allItem = sortAllItem(allItem);
     store.selectedItem = null;
     store.editorMode = "view";
@@ -1460,10 +1998,15 @@ export async function removeVaultMember(member: VaultMember): Promise<boolean> {
 // Organizations load quietly for the vault list and its banners; Settings → Organizations says why its list could not
 // load, like the SSH agent section. A refused change shows the server's sentence in an alert named after the action.
 
+export function getOrganizationName(organizationID: string): string {
+  return store.organizations.organizations.find((organization) => organization.id === organizationID)?.name
+    || `Organization ${organizationID.slice(0, 8)}`;
+}
+
 function applyOrganizations(organizations: Organizations): void {
   store.organizations = organizations;
   const allOrganizationID = new Set(organizations.organizations.map((organization) => organization.id));
-  store.organizationByID = Object.fromEntries(Object.entries(store.organizationByID).filter(([organizationID]) => allOrganizationID.has(organizationID)));
+  store.organizationByID = organizations.isCached ? {} : Object.fromEntries(Object.entries(store.organizationByID).filter(([organizationID]) => allOrganizationID.has(organizationID)));
   if (!allOrganizationID.has(store.selectedOrganizationID)) {
     store.selectedOrganizationID = "";
   }
@@ -1525,18 +2068,27 @@ export async function loadOrganizations(): Promise<void> {
 }
 
 // loadAllOrganizationQuietly loads every organization with its teams, for the new-vault form's Where.
-export async function loadAllOrganizationQuietly(): Promise<void> {
+export async function loadAllOrganizationQuietly(): Promise<string> {
   try {
     const organizations = await api.listAllOrganization();
     if (store.status.state !== "unlocked") {
-      return;
+      return "Hisar is locked.";
+    }
+    if (organizations.isCached) {
+      applyOrganizations(organizations);
+      return "Connect to the Hisar server to load teams.";
+    }
+    const allOrganization = await Promise.all(organizations.organizations.map((organization) => api.getOrganization(organization.id)));
+    if (store.status.state !== "unlocked") {
+      return "Hisar is locked.";
     }
     applyOrganizations(organizations);
-  } catch {
-    return;
-  }
-  for (const organization of store.organizations.organizations) {
-    await loadOrganizationQuietly(organization.id);
+    for (const organization of allOrganization) {
+      store.organizationByID = { ...store.organizationByID, [organization.id]: organization };
+    }
+    return "";
+  } catch (error) {
+    return getErrorMessage(error);
   }
 }
 
@@ -1555,7 +2107,8 @@ async function reloadAllVaultQuietly(): Promise<void> {
       return;
     }
     store.allVault = allVault;
-    if (allVault.length > 0 && !allVault.some((vault) => vault.id === store.selectedVaultID)) {
+    clearUnavailableItemVault();
+    if (allVault.length > 0 && !allVault.some((vault) => vault.id === store.listVaultID)) {
       await selectVault(findPersonalVaultID(allVault));
     }
   } catch {
@@ -1586,7 +2139,7 @@ async function changeOrganization(title: string, change: () => Promise<unknown>,
 
 export async function createOrganization(name: string): Promise<boolean> {
   let created: OrganizationSummary | undefined;
-  const isCreated = await changeOrganization("Create organization", async () => (created = await api.createOrganization(name)), "");
+  const isCreated = await changeOrganization(`Couldn't create ${name.trim() || "the organization"}`, async () => (created = await api.createOrganization(name)), "");
   if (created) {
     await openOrganization(created.id);
   }
@@ -1594,29 +2147,29 @@ export async function createOrganization(name: string): Promise<boolean> {
 }
 
 export async function renameOrganization(organization: Organization, name: string): Promise<boolean> {
-  return changeOrganization("Rename organization", () => api.renameOrganization(organization.id, name), `Renamed the organization to ${name.trim()}`);
+  return changeOrganization(`Couldn't rename ${organization.name}`, () => api.renameOrganization(organization.id, name), `Renamed the organization to ${name.trim()}`);
 }
 
 export async function deleteOrganization(organization: Organization): Promise<boolean> {
-  return changeOrganization("Delete organization", () => api.deleteOrganization(organization.id), `Deleted ${organization.name}.`);
+  return changeOrganization(`Couldn't delete ${organization.name}`, () => api.deleteOrganization(organization.id), `Deleted ${organization.name}.`);
 }
 
 export async function leaveOrganization(organization: Organization): Promise<boolean> {
-  return changeOrganization(`Leave ${organization.name}`, () => api.leaveOrganization(organization.id), `You left ${organization.name}.`, true);
+  return changeOrganization(`Couldn't leave ${organization.name}`, () => api.leaveOrganization(organization.id), `You left ${organization.name}.`, true);
 }
 
 // inviteToOrganization: the server answers the same whether or not the email has an account.
 export async function inviteToOrganization(organization: Organization, email: string, role: OrganizationRole): Promise<boolean> {
-  return changeOrganization("Send invitation", () => api.inviteToOrganization(organization.id, email, role), `Invitation sent to ${email.trim().toLowerCase()}`);
+  return changeOrganization(`Couldn't invite ${email.trim()} to ${organization.name}`, () => api.inviteToOrganization(organization.id, email, role), `Invitation sent to ${email.trim().toLowerCase()}`);
 }
 
 export async function cancelOrganizationInvitation(organization: Organization, invitation: SentOrganizationInvitation): Promise<boolean> {
-  return changeOrganization("Cancel invitation", () => api.cancelOrganizationInvitation(organization.id, invitation.id), `Invitation to ${invitation.email} cancelled`);
+  return changeOrganization(`Couldn't cancel the invitation to ${invitation.email} for ${organization.name}`, () => api.cancelOrganizationInvitation(organization.id, invitation.id), `Invitation to ${invitation.email} cancelled`);
 }
 
 export async function setOrganizationMemberRole(organization: Organization, member: OrganizationMember, role: OrganizationRole): Promise<boolean> {
   return changeOrganization(
-    role === "admin" ? "Make admin" : "Make member",
+    `Couldn't make ${getFirstName(member)} ${formatRoleWithArticle(role)} of ${organization.name}`,
     () => api.setOrganizationMemberRole(organization.id, member.accountId, role),
     `${getFirstName(member)} is now ${formatRoleWithArticle(role)}`,
   );
@@ -1624,7 +2177,7 @@ export async function setOrganizationMemberRole(organization: Organization, memb
 
 export async function removeOrganizationMember(organization: Organization, member: OrganizationMember): Promise<boolean> {
   return changeOrganization(
-    `Remove from ${organization.name}`,
+    `Couldn't remove ${getFirstName(member)} from ${organization.name}`,
     () => api.removeOrganizationMember(organization.id, member.accountId),
     `Removed ${getFirstName(member)} from ${organization.name}`,
     true,
@@ -1632,30 +2185,31 @@ export async function removeOrganizationMember(organization: Organization, membe
 }
 
 export async function createTeam(organization: Organization, name: string): Promise<boolean> {
-  return changeOrganization("New team", () => api.createTeam(organization.id, name), "");
+  return changeOrganization(`Couldn't create ${name.trim() || "the team"} in ${organization.name}`, () => api.createTeam(organization.id, name), "");
 }
 
 export async function renameTeam(organization: Organization, team: Team, name: string): Promise<boolean> {
-  return changeOrganization("Rename team", () => api.renameTeam(organization.id, team.id, name), `Renamed the team to ${name.trim()}`);
+  return changeOrganization(`Couldn't rename ${team.name} in ${organization.name}`, () => api.renameTeam(organization.id, team.id, name), `Renamed the team to ${name.trim()}`);
 }
 
 export async function deleteTeam(organization: Organization, team: Team): Promise<boolean> {
-  return changeOrganization("Delete team", () => api.deleteTeam(organization.id, team.id), `Deleted ${team.name}.`, true);
+  return changeOrganization(`Couldn't delete ${team.name} from ${organization.name}`, () => api.deleteTeam(organization.id, team.id), `Deleted ${team.name}.`, true);
 }
 
 export async function addTeamMember(organization: Organization, team: Team, member: OrganizationMember): Promise<boolean> {
-  return changeOrganization("Add member", () => api.addTeamMember(organization.id, team.id, member.accountId), `Added ${getFirstName(member)} to ${team.name}`, true);
+  return changeOrganization(`Couldn't add ${getFirstName(member)} to ${team.name}`, () => api.addTeamMember(organization.id, team.id, member.accountId), `Added ${getFirstName(member)} to ${team.name}`, true);
 }
 
 export async function removeTeamMember(organization: Organization, team: Team, member: TeamMember): Promise<boolean> {
-  return changeOrganization("Remove", () => api.removeTeamMember(organization.id, team.id, member.accountId), `Removed ${getFirstName(member)} from ${team.name}`, true);
+  return changeOrganization(`Couldn't remove ${getFirstName(member)} from ${team.name}`, () => api.removeTeamMember(organization.id, team.id, member.accountId), `Removed ${getFirstName(member)} from ${team.name}`, true);
 }
 
 // giveVaultToTeam gives an organization vault to a team, or changes the role the team has it with.
 export async function giveVaultToTeam(organization: Organization, team: Team, vaultID: string, role: VaultRole): Promise<boolean> {
   const isChange = team.vaults.some((teamVault) => teamVault.vaultId === vaultID);
+  const vaultName = store.allVault.find((vault) => vault.id === vaultID)?.name || "the vault";
   return changeOrganization(
-    isChange ? "Change role" : "Give",
+    isChange ? `Couldn't change ${team.name}'s role for ${vaultName}` : `Couldn't give ${vaultName} to ${team.name}`,
     () => api.giveVaultToTeam(organization.id, team.id, vaultID, role),
     isChange ? `${team.name} is now ${formatRoleWithArticle(role)} of the vault` : `Gave the vault to ${team.name}`,
     true,
@@ -1664,7 +2218,7 @@ export async function giveVaultToTeam(organization: Organization, team: Team, va
 
 export async function takeVaultFromTeam(organization: Organization, team: Team, teamVault: TeamVault): Promise<boolean> {
   return changeOrganization(
-    "Take back",
+    `Couldn't take ${teamVault.canOpen ? teamVault.name : "the vault"} back from ${team.name}`,
     () => api.takeVaultFromTeam(organization.id, team.id, teamVault.vaultId),
     `Took ${teamVault.canOpen ? teamVault.name : "the vault"} back from ${team.name}`,
     true,
@@ -1939,9 +2493,9 @@ export async function revokeLauncherApp(launcherApp: LauncherApp): Promise<void>
 export async function loadAgentVaults(): Promise<void> {
   try {
     store.allAgentVaultID = await api.listAllAgentVaultID();
-    store.agentErrorMessage = "";
+    store.agentErrors.vaults = "";
   } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
+    store.agentErrors.vaults = getErrorMessage(error);
   }
 }
 
@@ -1949,33 +2503,42 @@ export async function setVaultAvailableToAgents(vault: VaultSummary, isAvailable
   store.isBusy = true;
   try {
     store.allAgentVaultID = await api.setVaultAvailableToAgents(vault.id, isAvailable);
-    store.agentErrorMessage = "";
+    store.agentErrors.vaults = "";
     showNotice(isAvailable ? `Coding agents can use ${vault.name} after you approve` : `${vault.name} is invisible to coding agents now`);
   } catch (error) {
     const message = getErrorMessage(error);
     await loadAgentVaults();
-    store.agentErrorMessage = message;
+    store.agentErrors.vaults = message;
   } finally {
     store.isBusy = false;
   }
 }
 
 export async function loadAgentSessions(): Promise<void> {
-  try {
-    [store.allAgentSession, store.allAgentHost, store.allAgentGrant] = await Promise.all([api.listAllAgentSession(), api.listAllAgentHost(), api.listAllAgentGrant()]);
-  } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
-  }
+  await Promise.all([
+    api.listAllAgentSession().then(
+      (sessions) => { store.allAgentSession = sessions; store.agentErrors.sessions = ""; },
+      (error) => { store.agentErrors.sessions = getErrorMessage(error); },
+    ),
+    api.listAllAgentHost().then(
+      (hosts) => { store.allAgentHost = hosts; store.agentErrors.hosts = ""; },
+      (error) => { store.agentErrors.hosts = getErrorMessage(error); },
+    ),
+    api.listAllAgentGrant().then(
+      (grants) => { store.allAgentGrant = grants; store.agentErrors.grants = ""; },
+      (error) => { store.agentErrors.grants = getErrorMessage(error); },
+    ),
+  ]);
 }
 
 export async function revokeAgentGrant(grant: AgentGrant): Promise<void> {
   store.isBusy = true;
   try {
     store.allAgentGrant = await api.revokeAgentGrant(grant.id);
-    store.agentErrorMessage = "";
+    store.agentErrors.grants = "";
     showNotice(`${grant.harnessName} asks again the next time it needs ${grant.name}`);
   } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
+    store.agentErrors.grants = getErrorMessage(error);
   } finally {
     store.isBusy = false;
   }
@@ -1984,8 +2547,31 @@ export async function revokeAgentGrant(grant: AgentGrant): Promise<void> {
 export async function loadAgentSignIn(): Promise<void> {
   try {
     store.agentSignIn = await api.getAgentSignIn();
+    store.agentErrors.signIn = "";
   } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
+    store.agentErrors.signIn = getErrorMessage(error);
+  }
+}
+
+export async function loadAlwaysAgentAccessWhileLocked(): Promise<void> {
+  try {
+    store.alwaysAgentAccessWhileLocked = await api.getAlwaysAgentAccessWhileLocked();
+    store.agentErrors.alwaysWhileLocked = "";
+  } catch (error) {
+    store.agentErrors.alwaysWhileLocked = getErrorMessage(error);
+  }
+}
+
+export async function setAlwaysAgentAccessWhileLocked(isEnabled: boolean): Promise<void> {
+  store.isBusy = true;
+  try {
+    store.alwaysAgentAccessWhileLocked = await api.setAlwaysAgentAccessWhileLocked(isEnabled);
+    store.agentErrors.alwaysWhileLocked = "";
+  } catch (error) {
+    await loadAlwaysAgentAccessWhileLocked();
+    store.agentErrors.alwaysWhileLocked = getErrorMessage(error);
+  } finally {
+    store.isBusy = false;
   }
 }
 
@@ -1993,12 +2579,12 @@ export async function setAgentSignInEnabled(isEnabled: boolean): Promise<void> {
   store.isBusy = true;
   try {
     store.agentSignIn = await api.setAgentSignInEnabled(isEnabled);
-    store.agentErrorMessage = "";
+    store.agentErrors.signIn = "";
     showNotice(isEnabled ? "Coding agents can ask Hisar to sign in to websites" : "Coding agents can no longer ask Hisar to sign in");
   } catch (error) {
     const message = getErrorMessage(error);
     await loadAgentSignIn();
-    store.agentErrorMessage = message;
+    store.agentErrors.signIn = message;
   } finally {
     store.isBusy = false;
   }
@@ -2008,10 +2594,10 @@ export async function revokeAgentSession(session: AgentSession): Promise<void> {
   store.isBusy = true;
   try {
     store.allAgentSession = await api.revokeAgentSession(session.pid, session.startTime);
-    store.agentErrorMessage = "";
+    store.agentErrors.sessions = "";
     showNotice(`${describeAgentSession(session)} asks again the next time it uses a secret`);
   } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
+    store.agentErrors.sessions = getErrorMessage(error);
   } finally {
     store.isBusy = false;
   }
@@ -2021,10 +2607,10 @@ export async function forgetAgentHost(host: AgentHost): Promise<void> {
   store.isBusy = true;
   try {
     store.allAgentHost = await api.forgetAgentHost(host.path, host.teamID);
-    store.agentErrorMessage = "";
+    store.agentErrors.hosts = "";
     showNotice(`${host.name} shares one approval for its command-line requests again`);
   } catch (error) {
-    store.agentErrorMessage = getErrorMessage(error);
+    store.agentErrors.hosts = getErrorMessage(error);
   } finally {
     store.isBusy = false;
   }
@@ -2059,6 +2645,21 @@ export async function checkForUpdates(): Promise<void> {
   }
 }
 
+// installUpdate downloads, verifies and installs the version a check found. An AppImage update quits Hisar and starts
+// the new version; a package or a Flatpak bundle opens in the system's software installer.
+export async function installUpdate(): Promise<void> {
+  const availableVersion = store.updateStatus?.availableVersion;
+  const installKind = store.updateStatus?.installKind;
+  showNotice(`Downloading Hisar ${availableVersion}…`);
+  const updateStatus = await runAction(() => api.installUpdate());
+  if (updateStatus) {
+    store.updateStatus = updateStatus;
+    if (installKind !== "appimage") {
+      showNotice(`Hisar ${availableVersion} is verified. Install it in your software installer, then open Hisar again.`);
+    }
+  }
+}
+
 export async function setAutomaticUpdateCheck(isEnabled: boolean): Promise<void> {
   const updateStatus = await runAction(() => api.setAutomaticUpdateCheck(isEnabled));
   if (updateStatus) {
@@ -2072,7 +2673,9 @@ export async function copyText(text: string, label: string): Promise<void> {
     return true;
   });
   if (copied) {
-    showNotice(`${label} copied, clears in 90 seconds`);
+    showNotice(describeCopy(label));
+  } else {
+    showCopyFailure();
   }
 }
 
@@ -2177,11 +2780,12 @@ async function finishImport(progress: ImportProgress): Promise<void> {
   const allVault = await runAction(() => api.listAllVault());
   if (allVault) {
     store.allVault = allVault;
+    clearUnavailableItemVault();
   }
   // A mixed import reports no single vault; the reviewed groups name every destination.
   const allDestinationID = [progress.vaultId, ...(store.importPreview?.groups ?? []).map((group) => group.vaultId)];
-  if (store.selectedVaultID && allDestinationID.includes(store.selectedVaultID)) {
-    const allItem = await runAction(() => api.listAllItem(store.selectedVaultID));
+  if (store.listVaultID && allDestinationID.includes(store.listVaultID)) {
+    const allItem = await runAction(() => api.listAllItem(store.listVaultID));
     if (allItem) {
       store.allItem = sortAllItem(allItem);
     }
@@ -2263,6 +2867,30 @@ export function closeShareLinks(): void {
   store.errorMessage = "";
 }
 
+export function openShareLinkSource(shareLink: ShareLink): Promise<void> {
+  return afterDiscardingDraft(async () => {
+    const version = ++navigationVersion;
+    const result = await runAction(() => Promise.all([
+      api.getItem(shareLink.vaultID, shareLink.itemID),
+      api.listAllItem(shareLink.vaultID),
+    ]));
+    if (version !== navigationVersion || store.status.state !== "unlocked") return;
+    if (!result) {
+      store.errorMessage = `Source item unavailable. ${store.errorMessage}`;
+      return;
+    }
+    const [detail, items] = result;
+    store.selectedVaultID = shareLink.vaultID;
+    store.allItem = sortAllItem(items);
+    store.selectedItem = detail;
+    store.isFavoritesSelected = false;
+    store.searchQuery = "";
+    store.selectedTag = "";
+    store.editorMode = "view";
+    closeShareLinks();
+  });
+}
+
 export async function openItemShareLinkDialog(): Promise<void> {
   const selectedItem = store.selectedItem;
   if (!selectedItem) {
@@ -2304,7 +2932,9 @@ export async function copyShareLink(shareLink: ShareLink): Promise<void> {
     return true;
   });
   if (copied) {
-    showNotice("Link copied, clears in 90 seconds");
+    showNotice(describeCopy("Link"));
+  } else {
+    showCopyFailure();
   }
 }
 

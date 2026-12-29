@@ -1,24 +1,57 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 import { Events } from "@wailsio/runtime";
 import { api, type AgentGrant, type AgentSession, type RememberedAgentSecret, type VaultSummary } from "../api";
 import {
   forgetAgentHost,
   loadAgentSessions,
   loadAgentSignIn,
+  loadAlwaysAgentAccessWhileLocked,
   loadAgentVaults,
   revokeAgentGrant,
   revokeAgentSession,
   setAgentSignInEnabled,
+  setAlwaysAgentAccessWhileLocked,
   setVaultAvailableToAgents,
   store,
 } from "../store";
 import { useSettingsRowVisibility } from "../settingsSections";
-import { describeAgentSession, formatCount, formatExpiresIn, formatTimeAgo } from "../util";
+import { describeAgentSession, formatCount, formatExpiresIn, formatTimeAgo, isMacPlatform } from "../util";
 import AppIcon, { type IconName } from "./AppIcon.vue";
 import CodingAgentConnections from "./CodingAgentConnections.vue";
 
+const emit = defineEmits<{ reviewApprovals: [destination: "agent-sessions" | "agent-grants"] }>();
+
 const isRowVisible = useSettingsRowVisibility();
+
+const allVaultGroup = computed(() => {
+  const groupByID = new Map<string, { organizationID: string; name: string; allVault: VaultSummary[] }>();
+  for (const vault of store.allVault) {
+    const organizationID = vault.organizationId ?? "";
+    const name = organizationID ? store.organizations.organizations.find((organization) => organization.id === organizationID)?.name ?? "Organization" : "Vaults";
+    const group = groupByID.get(organizationID) ?? { organizationID, name, allVault: [] };
+    group.allVault.push(vault);
+    groupByID.set(organizationID, group);
+  }
+  return [...groupByID.values()].sort((first, second) => {
+    if (!first.organizationID || !second.organizationID) {
+      return first.organizationID ? 1 : -1;
+    }
+    return first.name.localeCompare(second.name, undefined, { sensitivity: "base" });
+  });
+});
+
+function describeVault(vault: VaultSummary, allVault: VaultSummary[]): string {
+  const allOtherID = allVault.filter((other) => other.name === vault.name && other.id !== vault.id).map((other) => other.id);
+  if (allOtherID.length === 0) {
+    return vault.name;
+  }
+  let length = 8;
+  while (length < vault.id.length && allOtherID.some((id) => id.startsWith(vault.id.slice(0, length)))) {
+    length++;
+  }
+  return `${vault.name} · ${vault.id.slice(0, length)}`;
+}
 
 function isAvailableToAgents(vault: VaultSummary): boolean {
   return store.allAgentVaultID.includes(vault.id);
@@ -38,6 +71,14 @@ async function toggleAgentSignIn(checkbox: HTMLInputElement): Promise<void> {
   await setAgentSignInEnabled(checkbox.checked);
   checkbox.checked = store.agentSignIn.isEnabled;
 }
+
+async function toggleAlwaysAgentAccessWhileLocked(checkbox: HTMLInputElement): Promise<void> {
+  await setAlwaysAgentAccessWhileLocked(checkbox.checked);
+  checkbox.checked = store.alwaysAgentAccessWhileLocked.isEnabled;
+}
+
+// Linux has no Accessibility permission to grant: Hisar needs X11 and a browser started with accessibility on.
+const isMac = isMacPlatform();
 
 function openAccessibilitySettings(): Promise<void> {
   return api.openURL("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
@@ -99,7 +140,7 @@ function refreshAgentSignIn(): Promise<void> {
 onMounted(() => {
   window.addEventListener("focus", refreshAgentSignIn);
   allRemoveListener = [Events.On("agent-sessions-changed", () => loadAgentSessions()), () => window.removeEventListener("focus", refreshAgentSignIn)];
-  return Promise.all([loadAgentVaults(), loadAgentSessions(), loadAgentSignIn()]);
+  return Promise.all([loadAgentVaults(), loadAgentSessions(), loadAgentSignIn(), loadAlwaysAgentAccessWhileLocked()]);
 });
 
 onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListener()));
@@ -108,7 +149,22 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
 <template>
   <section v-show="isRowVisible('coding-agents')" class="settings-block" data-testid="coding-agents-section">
     <p class="section-label">Coding agents</p>
-    <CodingAgentConnections />
+    <CodingAgentConnections @review-approvals="emit('reviewApprovals', $event)" />
+    <div v-if="store.alwaysAgentAccessWhileLocked.isAvailable" class="settings-group">
+      <label class="setting" data-testid="always-agent-access-while-locked">
+        <span class="settings-row-icon"><AppIcon name="lock" :size="14" /></span>
+        <div class="setting-text">
+          <strong>Use Always permissions while Hisar is locked</strong>
+          <p class="muted">Hisar keeps the secrets you allowed Always in memory when it locks, so agents can use them without asking until Hisar quits.</p>
+        </div>
+        <input class="switch" type="checkbox" name="alwaysAgentAccessWhileLocked"
+          aria-label="Use Always permissions while Hisar is locked"
+          data-testid="always-agent-access-while-locked-switch"
+          :checked="store.alwaysAgentAccessWhileLocked.isEnabled" :disabled="store.isBusy"
+          @change="toggleAlwaysAgentAccessWhileLocked($event.target as HTMLInputElement)" />
+      </label>
+    </div>
+    <p v-if="store.agentErrors.alwaysWhileLocked" class="error settings-note" role="alert" data-testid="always-agent-access-while-locked-error">{{ store.agentErrors.alwaysWhileLocked }}</p>
     <div class="settings-group">
       <div class="setting">
         <div class="setting-text">
@@ -116,31 +172,31 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
           <p class="muted">Agents pass references to commands after you approve access here. Commands receive real secrets; masking only reduces accidental disclosure.</p>
         </div>
       </div>
-      <label v-for="vault in store.allVault" :key="vault.id" class="setting" :data-testid="`agent-vault-${vault.id}`">
-        <span class="settings-row-icon"><AppIcon name="vault" :size="14" /></span>
-        <div class="setting-text">
-          <strong>{{ vault.name }}</strong>
-          <p class="muted">
-            {{ describeItemCount(vault) }} ·
-            <span :class="{ 'available-text': isAvailableToAgents(vault) }">{{ isAvailableToAgents(vault) ? "Available to agents" : "Invisible to agents" }}</span>
-          </p>
-        </div>
-        <input
-          class="switch"
-          type="checkbox"
-          :name="`agentVault-${vault.id}`"
-          :aria-label="`Available to agents: ${vault.name}`"
-          :checked="isAvailableToAgents(vault)"
-          :disabled="store.isBusy"
-          @change="toggleVault(vault, $event.target as HTMLInputElement)"
-        />
-      </label>
+      <div v-for="group in allVaultGroup" :key="group.organizationID" data-testid="agent-vault-group">
+        <h3 class="vault-group-name">{{ group.name }}</h3>
+        <label v-for="vault in group.allVault" :key="vault.id" class="setting" :data-testid="`agent-vault-${vault.id}`">
+          <span class="settings-row-icon"><AppIcon name="vault" :size="14" /></span>
+          <div class="setting-text">
+            <strong>{{ describeVault(vault, group.allVault) }}</strong>
+            <p class="muted">
+              {{ describeItemCount(vault) }} ·
+              <span :class="{ 'available-text': isAvailableToAgents(vault) }">{{ isAvailableToAgents(vault) ? "Available to agents" : "Invisible to agents" }}</span>
+            </p>
+          </div>
+          <input
+            class="switch"
+            type="checkbox"
+            :name="`agentVault-${vault.id}`"
+            :aria-label="`Available to agents: ${group.name}, ${describeVault(vault, group.allVault)}`"
+            :checked="isAvailableToAgents(vault)"
+            :disabled="store.isBusy"
+            @change="toggleVault(vault, $event.target as HTMLInputElement)"
+          />
+        </label>
+      </div>
       <p v-if="store.allVault.length === 0" class="muted empty-row">No vaults yet.</p>
     </div>
-    <p class="muted settings-note" data-testid="coding-agents-explanation">
-      Agents can find items in these vaults and use their secrets after you approve; other vaults stay invisible to them.
-    </p>
-    <p v-if="store.agentErrorMessage" class="error settings-note" role="alert" data-testid="coding-agents-error">{{ store.agentErrorMessage }}</p>
+    <p v-if="store.agentErrors.vaults" class="error settings-note" role="alert" data-testid="coding-agents-error">{{ store.agentErrors.vaults }}</p>
   </section>
 
   <section v-show="isRowVisible('agent-sign-in')" class="settings-block" data-testid="agent-sign-in-section">
@@ -165,13 +221,31 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
           @change="toggleAgentSignIn($event.target as HTMLInputElement)"
         />
       </label>
-      <div v-if="store.agentSignIn.isEnabled && !store.agentSignIn.hasAccessibility" class="setting" data-testid="agent-sign-in-accessibility">
+      <div v-if="store.agentSignIn.isEnabled && !store.agentSignIn.hasAccessibility && !isMac" class="setting" data-testid="agent-sign-in-accessibility">
+        <span class="settings-row-icon warning-icon"><AppIcon name="warning" :size="14" /></span>
+        <div class="setting-text">
+          <strong>X11 needed</strong>
+          <p class="muted">Hisar fills browser windows on X11, or browsers running under XWayland. This session has no X11 display with the XTest and X-Resource extensions, or no accessibility bus.</p>
+        </div>
+      </div>
+      <div v-else-if="store.agentSignIn.isEnabled && !store.agentSignIn.hasAccessibility" class="setting" data-testid="agent-sign-in-accessibility">
         <span class="settings-row-icon warning-icon"><AppIcon name="warning" :size="14" /></span>
         <div class="setting-text">
           <strong>Accessibility permission needed</strong>
           <p class="muted">Hisar needs the Accessibility permission to fill browser windows.</p>
         </div>
         <button data-testid="open-accessibility-settings" @click="openAccessibilitySettings">Open System Settings</button>
+      </div>
+      <div v-else-if="store.agentSignIn.isEnabled && !isMac" class="setting" data-testid="agent-sign-in-ready">
+        <span class="settings-row-icon"><AppIcon name="check" :size="14" /></span>
+        <div class="setting-text">
+          <strong>Start your browser with accessibility on</strong>
+          <p class="muted">
+            Chrome, Chromium, Brave and Edge show Hisar their pages only when started with
+            <code>ACCESSIBILITY_ENABLED=1 google-chrome --force-renderer-accessibility</code> (or <code>chromium</code>, <code>brave-browser</code>,
+            <code>microsoft-edge</code>). Hisar types the login into the window in front, and any X11 program can see those keys.
+          </p>
+        </div>
       </div>
       <div v-else-if="store.agentSignIn.isEnabled" class="setting" data-testid="agent-sign-in-ready">
         <span class="settings-row-icon"><AppIcon name="check" :size="14" /></span>
@@ -185,12 +259,13 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
       {{
         store.agentSignIn.isAvailable
           ? "Sign-ins ask you unless you allowed that login on that website for longer."
-          : "Only Hisar for Mac signs agents in to websites."
+          : "Only Hisar for Mac and Linux signs agents in to websites."
       }}
     </p>
+    <p v-if="store.agentErrors.signIn" class="error settings-note" role="alert" data-testid="agent-sign-in-error">{{ store.agentErrors.signIn }}</p>
   </section>
 
-  <section v-show="isRowVisible('agent-grants')" class="settings-block" data-testid="agent-grants-section">
+  <section id="agent-grants" tabindex="-1" aria-label="Allowed without asking" v-show="isRowVisible('agent-grants')" class="settings-block" data-testid="agent-grants-section">
     <p class="section-label">Allowed without asking</p>
     <div class="settings-group">
       <div v-for="(grant, index) in store.allAgentGrant" :key="grant.id" class="setting" data-testid="agent-grant">
@@ -208,9 +283,10 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
       Otherwise, For 1 hour ends with the session or connection. Each approval ends when it expires, you revoke it here, or you sign out.
       Locking Hisar keeps them.
     </p>
+    <p v-if="store.agentErrors.grants" class="error settings-note" role="alert" data-testid="agent-grants-error">{{ store.agentErrors.grants }}</p>
   </section>
 
-  <section v-show="isRowVisible('agent-sessions')" class="settings-block" data-testid="agent-sessions-section">
+  <section id="agent-sessions" tabindex="-1" aria-label="Running agents" v-show="isRowVisible('agent-sessions')" class="settings-block" data-testid="agent-sessions-section">
     <p class="section-label">Running agents</p>
     <div class="settings-group">
       <div v-for="session in store.allAgentSession" :key="`${session.pid}-${session.startTime}`" class="setting" data-testid="agent-session">
@@ -248,6 +324,7 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
       <p v-if="store.allAgentSession.length === 0" class="muted empty-row" data-testid="agent-sessions-empty">No coding agent that used Hisar is running.</p>
     </div>
     <p class="muted settings-note">Revoking ends the session’s approval and what you allowed only for that session. What you allowed across sessions stays until it expires, you revoke it above, or you sign out.</p>
+    <p v-if="store.agentErrors.sessions" class="error settings-note" role="alert" data-testid="agent-sessions-error">{{ store.agentErrors.sessions }}</p>
   </section>
 
   <section v-show="isRowVisible('agent-hosts')" class="settings-block" data-testid="agent-hosts-section">
@@ -265,14 +342,23 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
       <p v-if="store.allAgentHost.length === 0" class="muted empty-row" data-testid="agent-hosts-empty">No app has run a coding agent.</p>
     </div>
     <p class="muted settings-note" data-testid="agent-hosts-explanation">Apps that ran a coding agent ask for every command-line request without a terminal.</p>
+    <p v-if="store.agentErrors.hosts" class="error settings-note" role="alert" data-testid="agent-hosts-error">{{ store.agentErrors.hosts }}</p>
   </section>
 </template>
 
 <style scoped>
+.vault-group-name {
+  margin: 0;
+  padding: 10px 14px 4px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+  font-weight: 600;
+}
+
 .empty-row {
   margin: 0;
   padding: 10px 14px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .available-text {
@@ -306,7 +392,7 @@ onBeforeUnmount(() => allRemoveListener.forEach((removeListener) => removeListen
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .remembered-list li {

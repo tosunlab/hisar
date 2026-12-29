@@ -32,6 +32,18 @@ func TestSignedOutService(t *testing.T) {
 	}
 }
 
+func TestUnlockExplainsIncorrectMasterPassword(t *testing.T) {
+	fixture := createUnlockedTestService(t)
+	prepareTestApprovalUnlock(t, fixture, "correct master password")
+	fixture.service.Lock()
+	if _, err := fixture.service.Unlock("wrong password"); err == nil || err.Error() != "The master password is incorrect." {
+		t.Fatalf("wrong password: %v", err)
+	}
+	if fixture.service.GetStatus().State != StateLocked {
+		t.Fatal("a wrong password changed the locked session")
+	}
+}
+
 func TestBiometricNeedsPasswordAfterLaunch(t *testing.T) {
 	statePath := filepath.Join(t.TempDir(), "desktop.json")
 	state, _ := localstate.Load(statePath)
@@ -175,6 +187,12 @@ func TestSetAutoLock(t *testing.T) {
 			t.Errorf("accepted %d", badSeconds)
 		}
 	}
+	for _, seconds := range []int{43200, 86400} {
+		status, err := service.SetAutoLock(seconds)
+		if err != nil || status.AutoLockSeconds != seconds || service.GetStatus().AutoLockSeconds != seconds {
+			t.Fatalf("set %d: %+v %v", seconds, status, err)
+		}
+	}
 	status, err := service.SetAutoLock(30)
 	if err != nil || status.AutoLockSeconds != 30 || service.getAutoLockAfter() != 30*time.Second {
 		t.Fatalf("set: %+v %v", status, err)
@@ -220,6 +238,39 @@ func TestConvertItemDetail(t *testing.T) {
 	converted := convertToItemDetail(&vaultItem, time.Now())
 	if converted.Fields[0].Name != "PIN" || !converted.Fields[0].Concealed || converted.URLs[0] != "https://github.com" {
 		t.Errorf("converted = %+v", converted)
+	}
+}
+
+func TestSaveItemRefusesAFieldValueWithoutAName(t *testing.T) {
+	test := createUnlockedTestService(t)
+	service, vaultID := test.service, test.personalID
+	const refusal = "enter a name for each field that has a value"
+	for name, fields := range map[string][]ItemField{
+		"empty name":      {{Name: "", Value: "recovery-code-1"}},
+		"whitespace name": {{Name: " \t", Value: "recovery-code-1", Concealed: true}},
+	} {
+		if _, err := service.SaveItem(vaultID, ItemDetail{Title: "GitHub", Fields: fields}); err == nil || err.Error() != refusal {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if items, err := service.ListItems(vaultID); err != nil || len(items) != 0 {
+		t.Fatalf("refused saves stored %+v, %v", items, err)
+	}
+
+	saved, err := service.SaveItem(vaultID, ItemDetail{Title: "GitHub", Fields: []ItemField{{Name: "Recovery code", Value: "recovery-code-1"}, {Name: " ", Value: ""}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Fields) != 1 || saved.Fields[0].Name != "Recovery code" {
+		t.Fatalf("an empty row was kept or the named one dropped: %+v", saved.Fields)
+	}
+	cleared := saved
+	cleared.Fields = []ItemField{{Name: "", Value: "recovery-code-1"}}
+	if _, err := service.SaveItem(vaultID, cleared); err == nil || err.Error() != refusal {
+		t.Errorf("clearing the name of a stored field: %v", err)
+	}
+	if stored := getCachedItem(t, service, vaultID, saved.ID); len(stored.Details.Fields) != 1 || stored.Details.Fields[0].Value != "recovery-code-1" {
+		t.Errorf("stored fields after the refused edit = %+v", stored.Details.Fields)
 	}
 }
 
@@ -310,6 +361,9 @@ func TestIntegrationDesktopFlow(t *testing.T) {
 	} else if document, err := os.ReadFile(kit.Path); err != nil || !strings.HasPrefix(string(document), "%PDF-") {
 		t.Errorf("exported kit is not a PDF: %v", err)
 	}
+	if err := service.AcknowledgeNewAccountRecovery(); err != nil {
+		t.Fatalf("confirm the saved kit: %v", err)
+	}
 	newAccountBiometric := service.config.Biometric.(*fakeBiometric)
 	newAccountBiometric.setAuthenticateError(errors.New("Touch ID was cancelled"))
 	if _, err := service.EnableNewAccountBiometricUnlock(); err == nil || service.GetStatus().BiometricEnabled {
@@ -374,7 +428,7 @@ func TestIntegrationDesktopFlow(t *testing.T) {
 	if _, err := service.GetItem(personalID, saved.ID); !errors.Is(err, ErrLocked) {
 		t.Errorf("get while locked: %v", err)
 	}
-	if _, err := service.Unlock("wrong password"); err == nil || !strings.Contains(err.Error(), "incorrect") {
+	if _, err := service.Unlock("wrong password"); err == nil || err.Error() != "The master password is incorrect." {
 		t.Errorf("unlock with wrong password: %v", err)
 	}
 	if status, err := service.Unlock(password); err != nil || status.State != StateUnlocked || status.Name != "Desktop User" {
@@ -453,7 +507,7 @@ func TestIntegrationDesktopFlow(t *testing.T) {
 
 	biometric.keys[accountID] = crypt.GenerateKey()
 	service.Lock()
-	if _, err := service.UnlockWithBiometric(); err == nil || !strings.Contains(err.Error(), "the Touch ID key does not match; Touch ID unlock was turned off") {
+	if _, err := service.UnlockWithBiometric(); err == nil || err.Error() != "Touch ID unlock was turned off. Unlock with your master password, then turn it on again in Settings, Security." {
 		t.Errorf("tampered Touch ID key: %v", err)
 	}
 	if status := service.GetStatus(); status.BiometricEnabled || len(biometric.keys) != 0 {

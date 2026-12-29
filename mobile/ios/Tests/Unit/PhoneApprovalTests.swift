@@ -38,6 +38,30 @@ final class PhoneApprovalTests: XCTestCase {
         return model
     }
 
+    func testFailedApprovalListingKeepsKnownRequests() async {
+        backend.seedSignedIn()
+        backend.listAllPendingApprovalErrorMessage = "Offline"
+        let model = AppModel(credentialIdentityStore: FakeCredentialIdentityStore(), getCurrentDate: { [unowned self] in currentDate })
+        await model.start { self.backend }?.value
+        await model.refreshPendingApproval()
+        XCTAssertEqual(model.approvalListState, .failed)
+        XCTAssertTrue(model.allPendingApproval.isEmpty)
+        backend.listAllPendingApprovalErrorMessage = nil
+        backend.allPendingApproval = [createApproval()]
+        await model.refreshPendingApproval()
+        XCTAssertEqual(model.approvalListState, .loaded)
+        let known = model.allPendingApproval
+        backend.listAllPendingApprovalErrorMessage = "Offline"
+        await model.refreshPendingApproval()
+        XCTAssertEqual(model.approvalListState, .failed)
+        XCTAssertEqual(model.allPendingApproval, known)
+        backend.listAllPendingApprovalErrorMessage = nil
+        backend.allPendingApproval = []
+        await model.refreshPendingApproval()
+        XCTAssertEqual(model.approvalListState, .loaded)
+        XCTAssertTrue(model.allPendingApproval.isEmpty)
+    }
+
     func testDecodesTheBackendsRequest() throws {
         let json = """
         [{"requestId":"0123456789abcdef0123456789abcdef","requesterDeviceName":"MacBook Pro","createdAt":"2027-01-15T08:00:00.123Z","expiresAt":"2027-01-15T08:01:00.123Z",
@@ -47,7 +71,6 @@ final class PhoneApprovalTests: XCTestCase {
         let allApproval = try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8))
         XCTAssertEqual(allApproval.count, 1)
         let approval = allApproval[0]
-        XCTAssertEqual(approval.title, "Approve on MacBook Pro?")
         XCTAssertEqual(approval.summary, "hisar in Terminal wants to use Hisar")
         XCTAssertEqual(approval.bannerTitle, "MacBook Pro is asking to use Hisar from the command line")
         XCTAssertEqual(approval.systemImage, "apple.terminal")
@@ -69,6 +92,24 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertEqual(approval.bannerTitle, "MacBook Pro is asking to use Hisar from the command line")
         XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Command", "Secrets", "Terminal"])
         XCTAssertEqual(approval.allDetailRow[2].value, "Personal › GitHub › password\nWork › AWS › access key\nand 3 more")
+    }
+
+    func testCommandLineRequestSaysHowLongItsApprovalLasts() throws {
+        let json = """
+        [{"requestId":"0123456789abcdef0123456789abcdef","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
+          "kind":"cli","appName":"hisar in Terminal","purpose":"use Hisar","commandLine":"/Applications/Hisar.app/Contents/Helpers/hisar","terminalName":"ttys003",
+          "lifetime":"until 10 minutes after this terminal’s last command, or until Hisar locks"}]
+        """
+        let approval = try XCTUnwrap(try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8)).first)
+        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Program", "Terminal", "Lasts"])
+        XCTAssertEqual(approval.lifetime, "Until 10 minutes after this terminal’s last command, or until Hisar locks")
+        XCTAssertEqual(approval.detailLine, approval.lifetime, "the card says how long approving lasts")
+        XCTAssertEqual(approval.approvalNote, "Approving also lets hisar in Terminal use Hisar without asking until then. It does not unlock Hisar on your Mac.")
+
+        var fromAnOlderMac = approval
+        fromAnOlderMac.commandLineLifetime = ""
+        XCTAssertEqual(fromAnOlderMac.allDetailRow.map(\.label), ["App", "Program", "Terminal"])
+        XCTAssertEqual(fromAnOlderMac.approvalNote, "Approving lets this one request continue; it does not unlock Hisar on your Mac.")
     }
 
     func testCodingAgentRequestShowsItsProject() throws {
@@ -102,14 +143,12 @@ final class PhoneApprovalTests: XCTestCase {
           "appIcon":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}]
         """
         let approval = try XCTUnwrap(try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8)).first)
-        XCTAssertEqual(approval.title, "Approve on MacBook Pro?")
         XCTAssertEqual(approval.summary, "Raycast wants to search Hisar and copy or paste passwords and one-time codes")
         XCTAssertEqual(approval.bannerTitle, "MacBook Pro is asking to let Raycast use Hisar")
         XCTAssertEqual(approval.systemImage, "magnifyingglass")
         XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Lasts"])
         XCTAssertEqual(approval.allDetailRow.map(\.value), ["Raycast", "Until Hisar locks on MacBook Pro"])
         XCTAssertEqual(approval.detailLine, "Until Hisar locks on MacBook Pro", "the card says how long approving lasts, as there is no command")
-        XCTAssertEqual(approval.approvalNote, "Approving lets Raycast use Hisar until it locks on your Mac; it does not unlock Hisar there.")
         XCTAssertFalse(approval.isRememberable)
     }
 
@@ -123,10 +162,9 @@ final class PhoneApprovalTests: XCTestCase {
         """
         let approval = try XCTUnwrap(try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8)).first)
         XCTAssertEqual(approval.summary, "Raycast wants to create a share link for “GitHub”")
-        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Secrets", "Link", "Warning"], "a share link lasts for this one request")
-        XCTAssertEqual(approval.allDetailRow.map(\.value), [
-            "Raycast", "username\npassword", "Expires in 7 days · 1 view", "Anyone with the link can read these until it expires or its views run out.",
-        ])
+        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Secrets", "Link"], "a share link lasts for this one request")
+        XCTAssertEqual(approval.allDetailRow.map(\.value), ["Raycast", "username\npassword", "Expires in 7 days · 1 view"])
+        XCTAssertEqual(approval.appWarning, "Anyone with the link can read these until it expires or its views run out.")
         XCTAssertEqual(approval.approvalNote, "Approving lets this one request continue; it does not unlock Hisar on your Mac.")
         XCTAssertEqual(approval.detailLine, "username, password", "the card names what the link shares")
         XCTAssertFalse(approval.isRememberable)
@@ -142,7 +180,8 @@ final class PhoneApprovalTests: XCTestCase {
         let approval = try XCTUnwrap(try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8)).first)
         XCTAssertEqual(approval.summary, "iTerm2 wants to sign a commit")
         XCTAssertNotNil(approval.appIcon.flatMap(UIImage.init(data:)))
-        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Warning", "Command"])
+        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Command"])
+        XCTAssertEqual(approval.appWarning, "iTerm2 is not signed, so macOS cannot confirm who made it.")
         XCTAssertNil(createApproval().appIcon)
     }
 
@@ -176,9 +215,19 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertEqual(model.allPendingApproval.count, 2)
     }
 
+    func testCommandLineAllowanceIsOptionalAndNotInferredForAgents() throws {
+        let json = """
+        [{"requestId":"cli","kind":"cli","allowance":"Read secrets and one-time codes\\nAdd, change and delete items"},
+         {"requestId":"agent","kind":"cli","appName":"omp"}]
+        """
+        let approvals = try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8))
+        XCTAssertEqual(approvals[0].allDetailRow.first { $0.label == "Allows" }?.value, "Read secrets and one-time codes\nAdd, change and delete items")
+        XCTAssertFalse(approvals[1].allDetailRow.contains { $0.label == "Allows" })
+    }
+
     private func createRememberingApproval(requestID: String = "0123456789abcdef0123456789abcdef", isRememberedByDefault: Bool = true) -> PhoneApproval {
         var approval = createApproval(requestID: requestID)
-        approval.rememberLabel = "Also allows Terminal for 1 hour"
+        approval.rememberLabel = "Approve SSH requests from Terminal with this key for up to 1 hour. Any host. Ends when Hisar locks."
         approval.isRememberedByDefault = isRememberedByDefault
         return approval
     }
@@ -189,7 +238,7 @@ final class PhoneApprovalTests: XCTestCase {
           "kind":"ssh","appName":"iTerm2","purpose":"sign a commit","repositoryPath":"~/src/core",
           "rememberLabel":"Also allows iTerm2 to sign commits in ~/src/core for 10 minutes"},
          {"requestId":"fedcba9876543210fedcba9876543210","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
-          "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com","rememberLabel":"Also allows Terminal for 1 hour","isRememberedByDefault":true},
+          "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com","rememberLabel":"Approve SSH requests from Terminal with this key for up to 1 hour. Any host. Ends when Hisar locks.","isRememberedByDefault":true},
          {"requestId":"00112233445566778899aabbccddeeff","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
           "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com"}]
         """
@@ -215,12 +264,6 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertEqual(backend.allApprovalAnswer, ["approve remembered ssh", "approve signing", "approve once"])
     }
 
-    func testCardFooterNamesWhatApproveSends() {
-        XCTAssertEqual(createRememberingApproval(requestID: "ssh").cardApprovalNote, "Also allows Terminal for 1 hour. Tap the request to approve it once. It never unlocks Hisar on your Mac.")
-        XCTAssertEqual(createRememberingApproval(requestID: "signing", isRememberedByDefault: false).cardApprovalNote, "Approving answers this one request. It never unlocks Hisar on your Mac.")
-        XCTAssertEqual(createApproval(requestID: "once").cardApprovalNote, "Approving answers this one request. It never unlocks Hisar on your Mac.")
-    }
-
     func testSheetSwitchIsSentWithTheApproval() async {
         let model = await createReviewingModel(allApproval: [createRememberingApproval(requestID: "remembered"), createRememberingApproval(requestID: "once")])
         await model.approvePendingApproval(isRemembered: true)
@@ -232,10 +275,37 @@ final class PhoneApprovalTests: XCTestCase {
     func testSheetSwitchIsSentWithThePasswordApproval() async {
         backend.isBiometricAvailable = false
         let model = await createReviewingModel(allApproval: [createRememberingApproval()])
-        await model.approvePendingApproval(isRemembered: true)
-        XCTAssertTrue(model.isApprovalPasswordRequired)
+        XCTAssertTrue(model.isApprovalPasswordRequired, "the password form opens without a failed biometric attempt")
         await model.approvePendingApproval(password: FakeBackend.password, isRemembered: true)
         XCTAssertEqual(backend.allApprovalAnswer, ["approve remembered 0123456789abcdef0123456789abcdef"])
+    }
+
+    func testCardRememberChoiceSurvivesPasswordFallback() async {
+        let approval = createRememberingApproval(requestID: "once")
+        let model = await createUnlockedModel(allApproval: [approval])
+        model.setRememberChoice(false, for: approval)
+        backend.isBiometricAvailable = false
+        await model.approve(approval)
+        XCTAssertTrue(model.isApprovalPasswordRequired)
+        XCTAssertFalse(model.rememberChoice(for: approval))
+        await model.approvePendingApproval(password: "wrong")
+        XCTAssertFalse(model.rememberChoice(for: approval))
+        await model.approvePendingApproval(password: FakeBackend.password)
+        XCTAssertEqual(backend.allApprovalAnswer, ["approve once"])
+        XCTAssertTrue(model.approvalRememberChoices.isEmpty)
+    }
+
+    func testCardWithoutBiometricsOpensPasswordDirectly() async {
+        backend.isBiometricAvailable = false
+        let approval = createRememberingApproval(requestID: "once")
+        let model = await createUnlockedModel(allApproval: [approval])
+        model.setRememberChoice(false, for: approval)
+        await model.approve(approval)
+        XCTAssertEqual(model.presentedApproval?.requestID, approval.requestID)
+        XCTAssertTrue(model.isApprovalPasswordRequired)
+        XCTAssertFalse(backend.allCallName.contains("approveApproval"))
+        await model.approvePendingApproval(password: FakeBackend.password)
+        XCTAssertEqual(backend.allApprovalAnswer, ["approve once"])
     }
 
     func testOldRequestsApproveOnce() async {
@@ -275,8 +345,8 @@ final class PhoneApprovalTests: XCTestCase {
     }
 
     func testFallsBackToTheMasterPassword() async {
-        backend.isBiometricAvailable = false
         let model = await createReviewingModel(allApproval: [createApproval()])
+        backend.isBiometricAvailable = false
         await model.approvePendingApproval(isRemembered: false)
         XCTAssertTrue(model.isApprovalPasswordRequired)
         XCTAssertNil(model.approvalErrorMessage)
@@ -311,6 +381,45 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertTrue(model.allPendingApproval.isEmpty)
         await model.refreshPendingApproval()
         XCTAssertTrue(model.allPendingApproval.isEmpty, "finished requests are not shown again")
+        XCTAssertNil(model.noticeMessage, "background expiry and remote resolution are not reviewed expiry")
+    }
+
+    func testReviewedApprovalExpiryAnnouncesAndClearsPassword() async {
+        backend.isBiometricAvailable = false
+        let model = await createReviewingModel(allApproval: [createApproval()])
+        await model.approvePendingApproval(isRemembered: false)
+        XCTAssertTrue(model.isApprovalPasswordRequired)
+        currentDate = currentDate.addingTimeInterval(45)
+        model.removeAllExpiredApproval()
+        XCTAssertNil(model.presentedApproval)
+        XCTAssertFalse(model.isApprovalPasswordRequired)
+        XCTAssertEqual(model.noticeMessage, "This request expired. Start it again on your Mac if you still need it.")
+        model.showNotice("A later notice")
+        await model.refreshPendingApproval()
+        XCTAssertEqual(model.noticeMessage, "A later notice", "refresh must not announce the same expiry again")
+    }
+
+    func testRefreshAnnouncesReviewedApprovalExpiryBeforeTheTimer() async {
+        let model = await createReviewingModel(allApproval: [createApproval()])
+        currentDate = currentDate.addingTimeInterval(45)
+        backend.allPendingApproval = []
+        await model.refreshPendingApproval()
+        XCTAssertNil(model.presentedApproval)
+        XCTAssertTrue(model.allPendingApproval.isEmpty)
+        XCTAssertEqual(model.noticeMessage, "This request expired. Start it again on your Mac if you still need it.")
+        model.showNotice("A later notice")
+        model.removeAllExpiredApproval()
+        XCTAssertEqual(model.noticeMessage, "A later notice", "the timer must not announce the same expiry again")
+    }
+
+    func testEarlyRemoteRemovalIsNotAnnouncedAsExpiry() async {
+        let model = await createReviewingModel(allApproval: [createApproval()])
+        backend.allPendingApproval = []
+        await model.refreshPendingApproval()
+        XCTAssertNil(model.presentedApproval)
+        currentDate = currentDate.addingTimeInterval(45)
+        model.removeAllExpiredApproval()
+        XCTAssertNil(model.noticeMessage)
     }
 
     func testReturningToTheForegroundReconnectsAndLists() async {

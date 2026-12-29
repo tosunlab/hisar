@@ -17,8 +17,11 @@ import {
   setSignInLogin,
 } from "../approval";
 import { startThemeSync } from "../theme";
+import { biometricScanPrefix, getThisDeviceName, tryBiometricAgain } from "../util";
 import AppIcon, { type IconName } from "./AppIcon.vue";
 import HisarLogo from "./HisarLogo.vue";
+import ApprovalQueue from "./ApprovalQueue.vue";
+import CredentialField from "./CredentialField.vue";
 
 const allCompactAction: Record<string, string> = {
   push: "Push",
@@ -44,11 +47,30 @@ const allLauncherAllowance: { icon: IconName; text: string }[] = [
 ];
 
 const password = ref("");
+const isAlwaysAgentAccessWhileLockedEnabled = ref(false);
 const promptSlot = ref<HTMLElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
 const denyButton = ref<HTMLButtonElement | null>(null);
+const fullHeading = ref<HTMLHeadingElement | null>(null);
 const contentElement = ref<HTMLElement | null>(null);
+const dialogBody = ref<HTMLElement | null>(null);
 const approval = computed(() => approvalStore.allApproval[0]);
+const now = ref(Date.now());
+const timeoutAt = computed(() => Date.parse(approval.value?.timeoutAt ?? ""));
+const secondsLeft = computed(() => Math.max(0, Math.ceil((timeoutAt.value - now.value) / 1000)));
+const isExpired = computed(() => Number.isFinite(timeoutAt.value) && secondsLeft.value === 0);
+const expiryText = computed(() =>
+  isExpired.value
+    ? `No answer in ${Math.ceil((approval.value?.timeoutMilliseconds ?? 0) / 1000)} seconds.`
+    : `Expires in ${secondsLeft.value} ${secondsLeft.value === 1 ? "second" : "seconds"}`,
+);
+const queuedApprovals = computed(() => approvalStore.allApproval.slice(1).map((pending) => ({
+  requestID: pending.requestID,
+  requester: pending.isForwarded ? pending.forwardedFromHost || "Another computer" : pending.agentName || pending.appName,
+  purpose: [pending.action || "use Hisar", pending.kind === "ssh-key" ? pending.target : ""].filter(Boolean).join(" "),
+  seconds: Math.max(0, Math.ceil((Date.parse(pending.timeoutAt) - now.value) / 1000)),
+})));
+let countdownTimer: ReturnType<typeof setInterval> | undefined;
 const isCommandLine = computed(() => approval.value?.kind === "command-line");
 const isAgent = computed(() => approval.value?.kind === "agent");
 const isLauncher = computed(() => approval.value?.kind === "launcher");
@@ -64,21 +86,39 @@ const isPasswordShown = computed(() => approval.value?.isPasswordUnlock === true
 const isSignIn = computed(() => isAgent.value && approval.value?.purpose === "sign-in");
 const allLogin = computed(() => approval.value?.allLogin ?? []);
 const allGrantDuration = computed(() => (isAgent.value ? (approval.value?.allGrantDuration ?? []) : []));
-const isHarnessGrantOffered = computed(() => allGrantDuration.value.includes("day") && harnessName.value !== "");
+const agentGrantLifetime = computed(() => {
+  if (approvalStore.grantDuration === "once") return "";
+  const duration = approvalStore.grantDuration === "day" ? "1 day" : "1 hour";
+  const revoke = "Revoke in Settings → Developer tools → Coding agents → Allowed without asking, or sign out.";
+  switch (approval.value?.grantHolderScope) {
+    case "harness":
+      return `Saved for ${harnessName.value} across sessions and Hisar restarts. ${approvalStore.grantDuration === "always" ? "Until you revoke it or sign out." : `Locking pauses access but does not remove this grant. Ends in ${duration}.`} ${revoke}`;
+    case "session":
+      return `Ends in ${duration} or when this agent session ends. Locking pauses access. ${revoke}`;
+    case "connection":
+      return `Ends in ${duration} or when this connection ends. Locking pauses access. ${revoke}`;
+    default:
+      return "";
+  }
+});
 const isTouchIDUsed = computed(() => approval.value?.isTouchIDApproval === true && !isPasswordShown.value);
 const isWaitingForTouchID = computed(() => approvalStore.isAuthorizing && isTouchIDUsed.value);
 const canChoosePassword = computed(() => approval.value?.isTouchIDApproval === true && !isPasswordShown.value);
 const phoneNote = computed(() => {
+  if (approval.value?.phoneApprovalState === "pending") return "Sending to your smart device…";
+  if (approval.value?.phoneApprovalState === "failed") return "Could not send this request to your smart device. Approve or deny on this Mac.";
   if (approval.value?.isPhoneApproval) return "or approve on your smart device";
   return approval.value?.isTooLongForPhone ? "This request is too long to approve on your phone." : "";
 });
 
+// isAppRequester is an app approvals are remembered for; a Linux desktop app ("desktop-app") is only named, so its
+// requests are remembered for the program.
 const isAppRequester = computed(() => !approval.value?.requesterKind || approval.value.requesterKind === "app");
 
-// inlineAppName is the app inside a sentence: "iTerm2", or "a background process".
+// inlineAppName is the app inside a sentence: "iTerm2" or "Konsole", or "a background process".
 const inlineAppName = computed(() => {
   const appName = approval.value?.appName ?? "";
-  if (isAppRequester.value || /^[A-Z]{2}/.test(appName)) {
+  if (isAppRequester.value || approval.value?.requesterKind === "desktop-app" || /^[A-Z]{2}/.test(appName)) {
     return appName;
   }
   return appName.charAt(0).toLowerCase() + appName.slice(1);
@@ -143,6 +183,9 @@ const subtitle = computed(() => {
   if (current.kind === "launcher") {
     return isLauncherShare.value ? "for this link only" : "until Hisar locks";
   }
+  if (current.kind === "passkey") {
+    return "Confirm it is you to continue in your browser.";
+  }
   return current.keyTitle ? `with your SSH key “${current.keyTitle}”` : "Unlock Hisar to use your SSH keys";
 });
 
@@ -183,18 +226,27 @@ const allSecretName = computed(() => approval.value?.allSecretName ?? []);
 const rememberLabel = computed(
   () =>
     approval.value?.rememberLabel ||
-    `Don’t ask again for ${isAppRequester.value ? approval.value?.appName : approval.value?.clientName} ${approval.value?.rememberPeriod || "for 1 hour"}`,
+    `Approve SSH requests from ${isAppRequester.value ? approval.value?.appName : approval.value?.clientName} with this key ${approval.value?.rememberPeriod === "until Hisar locks" ? "until Hisar locks" : `for up to ${(approval.value?.rememberPeriod || "for 1 hour").replace(/^for /, "")}`}`,
 );
+const rememberNote = computed(() => {
+  const current = approval.value;
+  if (current?.kind !== "ssh-key" || current.agentName || isSigning.value || current.isForwarded) return "";
+  return current.rememberPeriod === "until Hisar locks" ? "Any host." : "Any host. Ends when Hisar locks.";
+});
+const commandLineAllowance = computed(() => {
+  const lines = approval.value?.allowance?.split("\n") ?? [];
+  return { permissions: lines.slice(0, -1), note: lines.at(-1) };
+});
 
-// commandLineCoverage is who approving a command-line request approves, and for how long, by ApprovalEvent.coverage.
-const commandLineCoverage = computed(() => {
+// commandLineApproved is who approving a command-line request approves, by ApprovalEvent.coverage.
+const commandLineApproved = computed(() => {
   switch (approval.value?.coverage) {
     case "app":
-      return { approved: `hisar in ${inlineAppName.value}`, note: `Lasts until 10 minutes after the last request from ${inlineAppName.value}, or until Hisar locks.` };
+      return `hisar in ${inlineAppName.value}`;
     case "connection":
-      return { approved: "this connection", note: "Lasts for this connection only; Hisar cannot verify the app it comes from." };
+      return "this connection";
     default:
-      return { approved: "this terminal", note: "Lasts until 10 minutes after this terminal’s last command, or until Hisar locks." };
+      return "this terminal";
   }
 });
 
@@ -205,14 +257,14 @@ const unlockNote = computed(() => {
   if (isLauncher.value) {
     return `Hisar is locked; unlocking it also approves ${approval.value?.appName}.`;
   }
-  return isCommandLine.value ? `Hisar is locked; unlocking it also approves ${commandLineCoverage.value.approved}.` : "Hisar is locked; approving also unlocks it.";
+  return isCommandLine.value ? `Hisar is locked; unlocking it also approves ${commandLineApproved.value}.` : "Hisar is locked; approving also unlocks it.";
 });
 
 const durationNote = computed(() => {
   if (isLauncher.value) {
     return isLauncherShare.value ? "" : "You can revoke it sooner in Settings → Developer tools.";
   }
-  return isCommandLine.value ? commandLineCoverage.value.note : "";
+  return isCommandLine.value && approval.value?.lifetime ? `Lasts ${approval.value.lifetime}.` : "";
 });
 
 const agentNote = computed(() => {
@@ -239,11 +291,11 @@ const signInNote = computed(() =>
   isSignIn.value ? `Hisar enters the username, password and one-time code and submits them. ${approval.value?.agentName} gets no password or one-time code from Hisar.` : "",
 );
 
-const touchIDLabel = computed(() => (approval.value?.isUnlockRequired ? "Touch ID to unlock and approve" : "Touch ID to approve"));
+const touchIDLabel = computed(() => (approval.value?.isUnlockRequired ? `${biometricScanPrefix()} to unlock and approve` : `${biometricScanPrefix()} to approve`));
 const passwordButtonLabel = computed(() => (approval.value?.isUnlockRequired ? "Unlock" : "Approve"));
 const approveButtonLabel = computed(() => {
   if (isForwarded.value) {
-    return "Allow once";
+    return "Approve once";
   }
   return approval.value?.isUnlockRequired ? "Unlock" : "Approve";
 });
@@ -261,14 +313,17 @@ async function sendPromptFrame(): Promise<void> {
   await api.setApprovalTouchIDFrame(rectangle.x, rectangle.y, rectangle.width, rectangle.height).catch(() => undefined);
 }
 
-// fitWindow sizes the window to the dialog or the compact card.
+// fitWindow sizes the window to the dialog or the compact card. The dialog's height includes what its body scrolls, so a
+// tall dialog asks for its full height; the window is capped at the screen and the body scrolls the rest.
 async function fitWindow(): Promise<void> {
   await nextTick();
   const content = contentElement.value;
   if (!content || !approval.value) {
     return;
   }
-  await api.fitSSHApprovalWindow(isCompactShown.value, Math.ceil(content.getBoundingClientRect().height)).catch(() => undefined);
+  const body = dialogBody.value;
+  const scrolledHeight = body ? body.scrollHeight - body.clientHeight : 0;
+  await api.fitSSHApprovalWindow(isCompactShown.value, Math.ceil(content.getBoundingClientRect().height + scrolledHeight)).catch(() => undefined);
   if (isWaitingForTouchID.value) {
     await sendPromptFrame();
   }
@@ -276,7 +331,7 @@ async function fitWindow(): Promise<void> {
 
 async function startAuthorizing(): Promise<void> {
   const current = approval.value;
-  if (!current || approvalStore.isAuthorizing) {
+  if (!current || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value) {
     return;
   }
   if (isTouchIDUsed.value) {
@@ -288,7 +343,7 @@ async function startAuthorizing(): Promise<void> {
 
 async function submitPassword(): Promise<void> {
   const current = approval.value;
-  if (!current || approvalStore.isAuthorizing) {
+  if (!current || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value) {
     return;
   }
   if (!password.value) {
@@ -313,18 +368,30 @@ function deny(): void {
   }
 }
 
-function expandCompact(): void {
+async function expandCompact(): Promise<void> {
   approvalStore.isExpanded = true;
+  await nextTick();
+  fullHeading.value?.focus();
 }
 
 watch(
   () => approval.value?.requestID,
   async (requestID) => {
     password.value = "";
+    now.value = Date.now();
+    clearInterval(countdownTimer);
     if (!requestID) {
       api.clearApprovalTouchIDFrame().catch(() => undefined);
       return;
     }
+    api.getAlwaysAgentAccessWhileLocked().then((setting) => {
+      if (approval.value?.requestID === requestID) {
+        isAlwaysAgentAccessWhileLockedEnabled.value = setting.isEnabled;
+      }
+    }).catch(() => { isAlwaysAgentAccessWhileLockedEnabled.value = false; });
+    countdownTimer = setInterval(() => {
+      now.value = Date.now();
+    }, 250);
     await nextTick();
     if (isPasswordShown.value) {
       passwordInput.value?.focus();
@@ -334,15 +401,23 @@ watch(
       startAuthorizing();
     }
   },
+  { immediate: true },
 );
 
 watch(
-  () => [approval.value?.requestID, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, isWaitingForTouchID.value],
+  () => [approval.value?.requestID, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, approvalStore.grantDuration, isAlwaysAgentAccessWhileLockedEnabled.value, isWaitingForTouchID.value, isExpired.value],
   () => fitWindow(),
 );
 
+watch(isExpired, (expired) => {
+  if (expired) {
+    password.value = "";
+    api.clearApprovalTouchIDFrame().catch(() => undefined);
+  }
+});
+
 function handleKey(event: KeyboardEvent): void {
-  if (!approval.value) {
+  if (!approval.value || isExpired.value) {
     return;
   }
   if (event.key === "Escape") {
@@ -350,8 +425,8 @@ function handleKey(event: KeyboardEvent): void {
     deny();
     return;
   }
-  // Focused buttons and the password form answer Return themselves.
-  if (event.key !== "Enter" || event.target instanceof HTMLButtonElement || event.target instanceof HTMLInputElement) {
+  const isInteractive = event.target instanceof Element && event.target.closest("button, input, select, textarea, a[href], summary, [contenteditable]:not([contenteditable='false']), [role='button'], [role='combobox']");
+  if (event.key !== "Enter" || isInteractive) {
     return;
   }
   event.preventDefault();
@@ -377,6 +452,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearInterval(countdownTimer);
   allRemoveListener.forEach((removeListener) => removeListener());
   window.removeEventListener("keydown", handleKey);
   window.removeEventListener("resize", sendPromptFrame);
@@ -389,7 +465,18 @@ onBeforeUnmount(() => {
     <div ref="contentElement" class="approval-content">
       <template v-if="approval">
         <section
-          v-if="isCompactShown"
+          v-if="isExpired"
+          :class="isCompactShown ? 'compact-card expired-notice' : 'dialog expired-notice'"
+          role="alertdialog"
+          aria-labelledby="approval-title"
+          aria-describedby="approval-expiry"
+          data-testid="ssh-approval"
+        >
+          <h1 id="approval-title">Request denied</h1>
+          <p id="approval-expiry" class="expiry is-warning" role="status" data-testid="approval-expiry">{{ expiryText }}</p>
+        </section>
+        <section
+          v-else-if="isCompactShown"
           class="compact-card"
           role="alertdialog"
           aria-labelledby="approval-title"
@@ -407,155 +494,193 @@ onBeforeUnmount(() => {
               <strong data-testid="approval-app">{{ approval.appName }}</strong> · {{ allCompactAction[approval.purpose] ?? "Use SSH key" }}
             </p>
             <p class="compact-subtitle">{{ compactSubtitle }}</p>
+            <p v-if="Number.isFinite(timeoutAt)" class="expiry" :class="{ 'is-warning': secondsLeft < 10 }" data-testid="approval-expiry">{{ expiryText }}</p>
             <p v-if="appWarning" class="compact-subtitle app-warning-line" data-testid="approval-app-warning">
               <AppIcon name="warning" :size="12" /> {{ approval.appSigner }} — check this is the app you expect
             </p>
             <p v-if="phoneNote" class="compact-subtitle phone-note" data-testid="approval-phone">{{ phoneNote }}</p>
             <p v-if="approvalStore.failureMessage" class="failure" role="alert">{{ approvalStore.failureMessage }}</p>
             <div class="compact-actions">
+              <button class="link" aria-expanded="false" data-testid="show-approval-details" @click.stop="expandCompact">Show details</button>
               <div v-if="isWaitingForTouchID" class="compact-touch-id" data-testid="approval-touch-id">
                 <div ref="promptSlot" class="prompt-slot small">
                   <AppIcon v-if="!api.hasNativeTouchIDView" name="fingerprint" :size="20" />
                 </div>
-                <span>{{ isSigning ? "Touch ID to sign" : `Touch ID to allow ${approval.rememberPeriod || "for 1 hour"}` }}</span>
+                <span>{{ isSigning ? `${biometricScanPrefix()} to sign` : `${biometricScanPrefix()} to approve ${approval.rememberPeriod || "for 1 hour"}` }}</span>
               </div>
-              <button v-else class="link" data-testid="authorize-approval" @click.stop="startAuthorizing">Try Touch ID again</button>
+              <button v-else class="link" data-testid="authorize-approval" @click.stop="startAuthorizing">{{ tryBiometricAgain() }}</button>
               <button class="compact-deny" data-testid="deny-approval" @click.stop="deny">Deny</button>
             </div>
+            <ApprovalQueue :requests="queuedApprovals" @deny="denyApproval" @resize="fitWindow" />
           </div>
         </section>
 
         <section v-else class="dialog" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-subtitle" data-testid="ssh-approval">
           <div class="drag-area"></div>
-          <div v-if="isForwarded" class="forwarded-banner" role="note" data-testid="approval-forwarded">
-            <AppIcon name="warning" :size="16" />
-            <p>
-              <strong>Forwarded from another computer</strong> — this request comes from
-              <strong class="monospace">{{ approval.forwardedFromHost || "a remote host" }}</strong> through agent forwarding, not from this Mac
-            </p>
-          </div>
-
-          <header class="request-header">
-            <div class="requester-icon" aria-hidden="true">
-              <img v-if="approval.appIconURL && !isForwarded" :src="approval.appIconURL" alt="" data-testid="app-icon" />
-              <span v-else class="icon-fallback"><AppIcon :name="isForwarded ? 'globe' : isLauncher ? 'search' : 'terminal'" :size="28" /></span>
-              <span class="hisar-badge"><HisarLogo :size="18" /></span>
+          <div ref="dialogBody" class="dialog-body" data-testid="approval-body">
+            <div v-if="isForwarded" class="forwarded-banner" role="note" data-testid="approval-forwarded">
+              <AppIcon name="warning" :size="16" />
+              <p>
+                <strong>Forwarded from another computer</strong> — this request comes from
+                <strong class="monospace">{{ approval.forwardedFromHost || "a remote host" }}</strong> through agent forwarding, not from {{ getThisDeviceName() }}
+              </p>
             </div>
-            <div class="request-text">
-              <span v-if="isSigning" class="signing-badge" data-testid="approval-signing-badge">
-                <AppIcon name="edit" :size="12" /> {{ approval.purpose === "sign-tag" ? "Sign a tag" : "Sign a commit" }}
-              </span>
-              <h1 id="approval-title">
-                <span v-if="harnessName" data-testid="approval-app">
-                  {{ harnessName
-                  }}<span v-if="isHarnessSigned" class="checked-name" :title="signedHarnessText" :aria-label="signedHarnessText" data-testid="approval-harness-checked"
-                    ><AppIcon name="check" :size="10" /></span
-                  >{{ harnessPlace }}
+
+            <header class="request-header">
+              <div class="requester-icon" aria-hidden="true">
+                <img v-if="approval.appIconURL && !isForwarded" :src="approval.appIconURL" alt="" data-testid="app-icon" />
+                <span v-else class="icon-fallback"><AppIcon :name="isForwarded ? 'globe' : isLauncher ? 'search' : 'terminal'" :size="28" /></span>
+                <span class="hisar-badge"><HisarLogo :size="18" /></span>
+              </div>
+              <div class="request-text">
+                <span v-if="isSigning" class="signing-badge" data-testid="approval-signing-badge">
+                  <AppIcon name="edit" :size="12" /> {{ approval.purpose === "sign-tag" ? "Sign a tag" : "Sign a commit" }}
                 </span>
-                <span v-else data-testid="approval-app">{{ requesterName }}</span> wants to {{ purposeText }}
-              </h1>
-              <p id="approval-subtitle" class="subtitle" :title="approval.fingerprint">{{ subtitle }}</p>
-              <p v-if="approval.projectName" class="agent-line" data-testid="approval-project">
-                <AppIcon name="folder" :size="12" /> <span class="agent-line-text" :title="approval.projectPath">{{ approval.projectName }}</span>
-              </p>
-              <p v-else-if="isAgentNameGiven" class="agent-line" data-testid="approval-agent-name-given">
-                <AppIcon name="tag" :size="12" /> <span class="agent-line-text">“{{ approval.agentName }}” is the name the agent gave</span>
-              </p>
-              <p v-if="chainText || appSigner" class="requester-line" data-testid="approval-requester">
-                <span v-if="chainText" class="chain" :title="chainTitle" data-testid="approval-chain">{{ chainText }}</span>
-                <span v-if="appSigner" class="signer" :class="{ 'is-unverified': appWarning }" :title="approval.appPath" data-testid="approval-signer">
-                  <AppIcon :name="appWarning ? 'warning' : 'shield'" :size="11" /> {{ appSigner }}
-                </span>
-              </p>
+                <h1 id="approval-title" ref="fullHeading" tabindex="-1">
+                  <span v-if="harnessName" data-testid="approval-app">
+                    {{ harnessName
+                    }}<span v-if="isHarnessSigned" class="checked-name" :title="signedHarnessText" :aria-label="signedHarnessText" data-testid="approval-harness-checked"
+                      ><AppIcon name="check" :size="10" /></span
+                    >{{ harnessPlace }}
+                  </span>
+                  <span v-else data-testid="approval-app">{{ requesterName }}</span> wants to {{ purposeText }}
+                </h1>
+                <p id="approval-subtitle" class="subtitle" :title="approval.fingerprint">{{ subtitle }}</p>
+                <p v-if="Number.isFinite(timeoutAt)" class="expiry" :class="{ 'is-warning': secondsLeft < 10 }" data-testid="approval-expiry">{{ expiryText }}</p>
+                <p v-if="phoneNote" class="phone-note" data-testid="approval-phone">{{ phoneNote }}</p>
+                <p v-if="approval.projectName" class="agent-line" data-testid="approval-project">
+                  <AppIcon name="folder" :size="12" /> <span class="agent-line-text" :title="approval.projectPath">{{ approval.projectName }}</span>
+                </p>
+                <p v-else-if="isAgentNameGiven" class="agent-line" data-testid="approval-agent-name-given">
+                  <AppIcon name="tag" :size="12" /> <span class="agent-line-text">“{{ approval.agentName }}” is the name the agent gave</span>
+                </p>
+                <p v-if="isHarnessSigned" class="agent-line" data-testid="approval-agent-verification">{{ harnessName }} verified by signature.</p>
+                <template v-else-if="approval.agentNameSource === 'process'">
+                  <p class="agent-line" data-testid="approval-agent-verification">Agent identified by its program name or path, not a verified signature.</p>
+                  <details class="agent-program" data-testid="approval-agent-program" @toggle="fitWindow">
+                    <summary>Agent program details</summary>
+                    <template v-if="approval.harnessProgramPath">
+                      <p>Kernel-reported executable</p>
+                      <code>{{ approval.harnessProgramPath }}</code>
+                      <template v-if="approval.harnessProgramEntrypoint">
+                        <p>Script or entry point</p>
+                        <code>{{ approval.harnessProgramEntrypoint }}</code>
+                      </template>
+                    </template>
+                    <p v-else>The matched agent program details are unavailable. The hisar client path does not identify the agent program.</p>
+                  </details>
+                </template>
+                <p v-if="chainText || appSigner" class="requester-line" data-testid="approval-requester">
+                  <span v-if="chainText" class="chain" :title="chainTitle" data-testid="approval-chain">{{ chainText }}</span>
+                  <span v-if="appSigner" class="signer" :class="{ 'is-unverified': appWarning }" :title="approval.appPath" data-testid="approval-signer">
+                    <AppIcon :name="appWarning ? 'warning' : 'shield'" :size="11" /> {{ isAgent ? "Host app · " : "" }}{{ appSigner }}
+                  </span>
+                </p>
+              </div>
+            </header>
+
+            <div v-if="appWarning" class="app-warning" role="note" data-testid="approval-app-warning">
+              <AppIcon name="warning" :size="15" />
+              <p>{{ appWarning }}</p>
             </div>
-          </header>
 
-          <div v-if="appWarning" class="app-warning" role="note" data-testid="approval-app-warning">
-            <AppIcon name="warning" :size="15" />
-            <p>{{ appWarning }}</p>
-          </div>
-
-          <div v-if="allDetailLine.length > 0" class="detail-box" data-testid="approval-details">
-            <code
-              v-for="(line, index) in allDetailLine"
-              :key="index"
-              class="detail-line"
-              :class="{ secondary: index > 0, whole: index === 0 && isCommandShownWhole }"
-              :title="line"
-              >{{ line }}</code
-            >
-          </div>
-
-          <div v-if="isLauncher && !isLauncherShare" class="launcher-allowance" data-testid="approval-launcher-note">
-            <ul>
-              <li v-for="allowance in allLauncherAllowance" :key="allowance.text"><AppIcon :name="allowance.icon" :size="14" /> {{ allowance.text }}</li>
-            </ul>
-            <p class="muted">It cannot change or export anything, and every share link asks you first.</p>
-          </div>
-
-          <div v-if="(isCommandLine || isAgent || isLauncherShare) && allSecretName.length > 0" class="secret-list" data-testid="approval-secrets">
-            <p class="secret-heading">{{ allSecretName.length + approval.moreSecretCount === 1 ? "Secret" : "Secrets" }}</p>
-            <ul>
-              <li v-for="(name, index) in allSecretName" :key="index" :title="name"><AppIcon name="key" :size="12" /> {{ name }}</li>
-              <li v-if="approval.moreSecretCount > 0" class="muted">and {{ approval.moreSecretCount }} more</li>
-            </ul>
-          </div>
-
-          <div v-if="isSignIn" class="secret-list" data-testid="approval-logins">
-            <p class="secret-heading">Login</p>
-            <p v-if="allLogin.length === 0" class="muted" data-testid="approval-login-locked">Hisar shows the login saved for this website after you unlock it.</p>
-            <ul v-else-if="allLogin.length === 1">
-              <li :title="`${allLogin[0].vaultName} › ${allLogin[0].title}`" data-testid="approval-login">
-                <AppIcon name="key" :size="12" /> {{ allLogin[0].vaultName }} › {{ allLogin[0].title }}, {{ allLogin[0].username }}
-              </li>
-            </ul>
-            <div v-else class="login-choice" role="radiogroup" aria-label="Login">
-              <label v-for="(login, index) in allLogin" :key="index" class="login-option" :data-testid="`approval-login-${index}`">
-                <input
-                  type="radio"
-                  name="signInLogin"
-                  :value="index"
-                  :checked="approvalStore.loginIndex === index"
-                  @change="setSignInLogin(approval.requestID, index)"
-                />
-                <span class="login-text">{{ login.vaultName }} › {{ login.title }}, {{ login.username }}</span>
-              </label>
-            </div>
-            <p class="muted sign-in-note" data-testid="approval-sign-in-note">{{ signInNote }}</p>
-          </div>
-
-          <div v-if="approval.warning" class="reveal-warning" role="note" data-testid="approval-warning">
-            <AppIcon name="eye" :size="15" />
-            <p>{{ approval.warning }}</p>
-          </div>
-
-          <label v-if="approval.isRememberable" class="remember">
-            <input
-              type="checkbox"
-              name="isRemembered"
-              :checked="approvalStore.isRemembered"
-              @change="setRemembered(approval.requestID, ($event.target as HTMLInputElement).checked)"
-            />
-            {{ rememberLabel }}
-          </label>
-
-          <div v-if="allGrantDuration.length > 0" class="grant-duration" data-testid="approval-grant-duration">
-            <label>
-              Allow
-              <select
-                name="grantDuration"
-                aria-label="How long to allow it"
-                data-testid="approval-grant-duration-menu"
-                :value="approvalStore.grantDuration"
-                @change="setGrantDuration(approval.requestID, ($event.target as HTMLSelectElement).value)"
+            <div v-if="allDetailLine.length > 0" class="detail-box" data-testid="approval-details">
+              <code
+                v-for="(line, index) in allDetailLine"
+                :key="index"
+                class="detail-line"
+                :class="{ secondary: index > 0, whole: index === 0 && isCommandShownWhole }"
+                :title="line"
+                >{{ line }}</code
               >
-                <option v-for="duration in allGrantDuration" :key="duration" :value="duration">{{ allGrantDurationLabel[duration] ?? duration }}</option>
-              </select>
+            </div>
+
+            <div v-if="isCommandLine && commandLineAllowance.permissions.length" class="launcher-allowance" data-testid="approval-command-line-allowance">
+              <ul>
+                <li v-for="permission in commandLineAllowance.permissions" :key="permission"><AppIcon name="check" :size="14" /> {{ permission }}</li>
+              </ul>
+              <p class="muted">{{ commandLineAllowance.note }}</p>
+              <p v-if="durationNote" class="muted note" data-testid="approval-duration">{{ durationNote }}</p>
+            </div>
+
+            <div v-if="isLauncher && !isLauncherShare" class="launcher-allowance" data-testid="approval-launcher-note">
+              <ul>
+                <li v-for="allowance in allLauncherAllowance" :key="allowance.text"><AppIcon :name="allowance.icon" :size="14" /> {{ allowance.text }}</li>
+              </ul>
+              <p class="muted">It cannot change or export anything, and every share link asks you first.</p>
+            </div>
+
+            <div v-if="(isCommandLine || isAgent || isLauncherShare) && allSecretName.length > 0" class="secret-list" data-testid="approval-secrets">
+              <p class="secret-heading">{{ allSecretName.length + approval.moreSecretCount === 1 ? "Secret" : "Secrets" }}</p>
+              <ul>
+                <li v-for="(name, index) in allSecretName" :key="index" :title="name"><AppIcon name="key" :size="12" /> {{ name }}</li>
+                <li v-if="approval.moreSecretCount > 0" class="muted">and {{ approval.moreSecretCount }} more</li>
+              </ul>
+            </div>
+
+            <div v-if="isSignIn" class="secret-list" data-testid="approval-logins">
+              <p class="secret-heading">Login</p>
+              <p v-if="allLogin.length === 0" class="muted" data-testid="approval-login-locked">Hisar shows the login saved for this website after you unlock it.</p>
+              <ul v-else-if="allLogin.length === 1">
+                <li :title="`${allLogin[0].vaultName} › ${allLogin[0].title}`" data-testid="approval-login">
+                  <AppIcon name="key" :size="12" /> {{ allLogin[0].vaultName }} › {{ allLogin[0].title }}, {{ allLogin[0].username }}
+                </li>
+              </ul>
+              <div v-else class="login-choice" role="radiogroup" aria-label="Login">
+                <label v-for="(login, index) in allLogin" :key="index" class="login-option" :data-testid="`approval-login-${index}`">
+                  <input
+                    type="radio"
+                    name="signInLogin"
+                    :value="index"
+                    :checked="approvalStore.loginIndex === index"
+                    :aria-label="[login.username, `${login.vaultName} › ${login.title}`].filter(Boolean).join(', ')"
+                    @change="setSignInLogin(approval.requestID, index)"
+                  />
+                  <span class="login-text">
+                    <span v-if="login.username" class="login-username">{{ login.username }}</span>
+                    <span class="login-item">{{ login.vaultName }} › {{ login.title }}</span>
+                    </span>
+                </label>
+              </div>
+              <p class="muted sign-in-note" data-testid="approval-sign-in-note">{{ signInNote }}</p>
+            </div>
+
+            <div v-if="approval.warning" class="reveal-warning" role="note" data-testid="approval-warning">
+              <AppIcon name="eye" :size="15" />
+              <p>{{ approval.warning }}</p>
+            </div>
+
+            <label v-if="approval.isRememberable" class="remember">
+              <input
+                type="checkbox"
+                name="isRemembered"
+                :checked="approvalStore.isRemembered"
+                @change="setRemembered(approval.requestID, ($event.target as HTMLInputElement).checked)"
+              />
+              <span>{{ rememberLabel }}<small v-if="rememberNote" class="muted" data-testid="approval-remember-note">{{ ` ${rememberNote}` }}</small></span>
             </label>
-            <p v-if="approval.grantScope" class="muted" data-testid="approval-grant-scope">{{ approval.grantScope }}</p>
-            <p v-if="isHarnessGrantOffered" class="muted" data-testid="approval-grant-note">
-              Longer choices cover {{ harnessName }} in every session until they expire, you revoke them in Settings → Coding agents, or you sign out.
-            </p>
+
+            <div v-if="allGrantDuration.length > 0" class="grant-duration" data-testid="approval-grant-duration">
+              <label>
+                Approve for
+                <select
+                  name="grantDuration"
+                  aria-label="How long to approve it"
+                  data-testid="approval-grant-duration-menu"
+                  :value="approvalStore.grantDuration"
+                  @change="setGrantDuration(approval.requestID, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option v-for="duration in allGrantDuration" :key="duration" :value="duration">{{ allGrantDurationLabel[duration] ?? duration }}</option>
+                </select>
+              </label>
+              <p v-if="approval.grantScope" class="muted" data-testid="approval-grant-scope">{{ approval.grantScope }}</p>
+              <p v-if="agentGrantLifetime" class="muted" data-testid="approval-grant-note">{{ agentGrantLifetime }}</p>
+              <p v-if="approvalStore.grantDuration === 'always'" class="muted" data-testid="approval-always-lock-note">
+                {{ isAlwaysAgentAccessWhileLockedEnabled
+                  ? "Agents can use this permission while Hisar is locked, until Hisar quits."
+                  : 'Hisar still asks after it locks; turn on “Use Always permissions while Hisar is locked” in Settings to allow it.' }}
+              </p>
+            </div>
           </div>
 
           <p v-if="approval.isUnlockRequired" class="unlock-note" data-testid="approval-unlock-note">
@@ -565,6 +690,7 @@ onBeforeUnmount(() => {
           <p v-if="approvalStore.failureMessage" class="failure" role="alert">{{ approvalStore.failureMessage }}</p>
 
           <form v-if="isPasswordShown" class="password-row" @submit.prevent="submitPassword">
+            <CredentialField>
             <input
               ref="passwordInput"
               v-model="password"
@@ -575,10 +701,11 @@ onBeforeUnmount(() => {
               autocomplete="current-password"
               data-testid="approval-password"
             />
+            </CredentialField>
             <button type="submit" class="primary" data-testid="submit-password" :disabled="approvalStore.isAuthorizing || !password">{{ passwordButtonLabel }}</button>
           </form>
 
-          <p v-if="durationNote" class="muted note" data-testid="approval-duration">{{ durationNote }}</p>
+          <p v-if="durationNote && !isCommandLine" class="muted note" data-testid="approval-duration">{{ durationNote }}</p>
           <p v-if="agentNote" class="muted note" data-testid="approval-agent-note">{{ agentNote }}</p>
 
           <footer class="footer-bar">
@@ -589,7 +716,6 @@ onBeforeUnmount(() => {
               <div class="touch-id-text">
                 <span>{{ touchIDLabel }}</span>
                 <button class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
-                <span v-if="phoneNote" class="phone-note" data-testid="approval-phone">{{ phoneNote }}</span>
               </div>
             </div>
             <div v-else-if="!isPasswordShown" class="touch-id manual">
@@ -603,14 +729,13 @@ onBeforeUnmount(() => {
                 {{ approvalStore.failureMessage && !isForwarded ? "Try again" : approveButtonLabel }}
               </button>
               <button v-if="canChoosePassword" class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
-              <span v-if="phoneNote" class="phone-note" data-testid="approval-phone">{{ phoneNote }}</span>
             </div>
-            <span v-else-if="phoneNote" class="phone-note footer-spacer" data-testid="approval-phone">{{ phoneNote }}</span>
             <span v-else class="footer-spacer"></span>
-            <span v-if="approvalStore.allApproval.length > 1" class="muted waiting">{{ approvalStore.allApproval.length - 1 }} more waiting</span>
             <button ref="denyButton" :class="{ primary: isForwarded }" data-testid="deny-approval" @click="deny">Deny</button>
           </footer>
+          <ApprovalQueue :requests="queuedApprovals" @deny="denyApproval" @resize="fitWindow" />
         </section>
+        <ApprovalQueue v-if="isExpired" :requests="queuedApprovals" @deny="denyApproval" @resize="fitWindow" />
       </template>
       <p v-else class="muted no-request">No requests waiting.</p>
     </div>
@@ -618,6 +743,33 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.agent-program {
+  margin-top: 8px;
+  font-size: var(--font-size-12);
+}
+
+.agent-program code {
+  overflow-wrap: anywhere;
+}
+
+.expiry {
+  margin: 6px 0 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+}
+
+.expiry.is-warning {
+  color: var(--color-warning);
+}
+
+.approval-content > .expired-notice {
+  padding: 30px 28px;
+}
+
+.expired-notice h1 {
+  margin: 0;
+}
+
 .approval-window {
   height: 100vh;
   overflow: hidden;
@@ -642,7 +794,16 @@ onBeforeUnmount(() => {
 .dialog {
   display: flex;
   flex-direction: column;
+  max-height: 100vh;
   padding: 0 28px;
+}
+
+.dialog-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin: 0 -28px;
+  padding: 0 28px;
+  overflow-y: auto;
 }
 
 .forwarded-banner {
@@ -655,7 +816,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius);
   background: var(--color-danger-background);
   color: var(--color-danger-text);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.45;
 }
 
@@ -753,15 +914,15 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--color-warning-background);
   color: var(--color-warning);
-  font-size: 11px;
+  font-size: var(--font-size-11);
   font-weight: 600;
   letter-spacing: 0.01em;
 }
 
 h1 {
   margin: 0;
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--font-size-15);
+  font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
@@ -769,7 +930,7 @@ h1 {
 .subtitle {
   margin: 4px 0 0;
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-13);
   overflow-wrap: anywhere;
 }
 
@@ -793,7 +954,7 @@ h1 {
   max-width: 100%;
   margin: 6px 0 0;
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .agent-line .icon {
@@ -812,7 +973,7 @@ h1 {
   align-items: flex-start;
   gap: 3px;
   margin: 8px 0 0;
-  font-size: 11px;
+  font-size: var(--font-size-11);
   color: var(--color-text-muted);
 }
 
@@ -844,7 +1005,7 @@ h1 {
   border-radius: var(--radius);
   background: var(--color-danger-background);
   color: var(--color-danger-text);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.45;
 }
 
@@ -872,7 +1033,7 @@ h1 {
 .detail-line {
   overflow: hidden;
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.5;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -899,7 +1060,7 @@ h1 {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-background);
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .launcher-allowance ul {
@@ -926,7 +1087,7 @@ h1 {
 
 .launcher-allowance p {
   margin: 8px 0 0 22px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .secret-list {
@@ -935,7 +1096,7 @@ h1 {
 
 .secret-heading {
   margin: 0 0 6px 2px;
-  font-size: 11px;
+  font-size: var(--font-size-11);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -956,7 +1117,7 @@ h1 {
   align-items: center;
   gap: 7px;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-size-13);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -971,7 +1132,7 @@ h1 {
   border-radius: var(--radius);
   background: var(--color-warning-background);
   color: var(--color-warning);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.45;
 }
 
@@ -989,7 +1150,7 @@ h1 {
   align-items: center;
   gap: 9px;
   margin: 20px 0 0 2px;
-  font-size: 13px;
+  font-size: var(--font-size-13);
   font-weight: 400;
   color: var(--color-text);
 }
@@ -1005,7 +1166,7 @@ h1 {
   align-items: center;
   gap: 6px;
   margin: 12px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 
@@ -1018,7 +1179,7 @@ h1 {
   flex-direction: column;
   gap: 6px;
   margin: 20px 0 0 2px;
-  font-size: 13px;
+  font-size: var(--font-size-13);
   color: var(--color-text);
 }
 
@@ -1038,21 +1199,21 @@ h1 {
 
 .grant-duration p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .login-choice {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .login-option {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 9px;
   margin: 0 0 0 2px;
-  font-size: 13px;
+  font-size: var(--font-size-13);
   font-weight: 400;
   color: var(--color-text);
 }
@@ -1060,19 +1221,29 @@ h1 {
 .login-option input {
   width: auto;
   flex: none;
-  margin: 0;
+  margin: 2px 0 0;
 }
 
 .login-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.login-username {
+  font-weight: 500;
+}
+
+.login-item {
+  font-size: var(--font-size-12);
+  color: var(--color-text-muted);
 }
 
 .sign-in-note {
   margin: 8px 0 0 2px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .password-row {
@@ -1087,7 +1258,7 @@ h1 {
 
 .note {
   margin: 12px 0 0;
-  font-size: 11px;
+  font-size: var(--font-size-11);
 }
 
 .footer-bar {
@@ -1117,12 +1288,12 @@ h1 {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .touch-id-text .link,
 .touch-id.manual .link {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-muted);
 }
 
@@ -1146,12 +1317,12 @@ h1 {
 }
 
 .phone-note {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-muted);
 }
 
-.waiting {
-  font-size: 12px;
+.request-text > .phone-note {
+  margin: 6px 0 0;
 }
 
 .compact-card {
@@ -1177,12 +1348,12 @@ h1 {
 }
 
 .compact-title {
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .compact-subtitle {
   margin-top: 1px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 
@@ -1198,18 +1369,18 @@ h1 {
   align-items: center;
   gap: 8px;
   margin-right: auto;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 
 .compact-actions .link {
   margin-right: auto;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .compact-deny {
   padding: 4px 12px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .no-request {

@@ -4,7 +4,8 @@ import { api, getErrorMessage } from "../api";
 import AppIcon from "./AppIcon.vue";
 import StrengthMeter from "./StrengthMeter.vue";
 
-const emit = defineEmits<{ use: [password: string]; close: [] }>();
+withDefaults(defineProps<{ presentation?: "editor" | "standalone" }>(), { presentation: "editor" });
+const emit = defineEmits<{ use: [password: string]; copy: [password: string]; close: [] }>();
 
 const length = ref(24);
 const includeDigits = ref(true);
@@ -30,11 +31,12 @@ watch([length, includeDigits, includeSymbols], generatePassword);
 </script>
 
 <template>
-  <div class="generator">
+  <div class="generator" :class="{ standalone: presentation === 'standalone' }">
     <div class="generated-row">
       <p class="generated monospace" data-testid="generated-password">{{ generatedPassword }}</p>
-      <button type="button" class="ghost icon-button" aria-label="Regenerate" title="Regenerate" @click="generatePassword">
+      <button type="button" class="ghost" :class="{ 'icon-button': presentation === 'editor' }" aria-label="Regenerate" title="Regenerate" @click="generatePassword">
         <AppIcon name="refresh" />
+        <span v-if="presentation === 'standalone'">Regenerate</span>
       </button>
     </div>
     <StrengthMeter :password="generatedPassword" />
@@ -42,7 +44,7 @@ watch([length, includeDigits, includeSymbols], generatePassword);
     <div class="options">
       <label class="length">
         <span>Length</span>
-        <input v-model.number="length" name="length" type="range" min="12" max="64" />
+        <input v-model.number="length" name="length" type="range" min="8" max="64" />
         <span class="length-value">{{ length }}</span>
       </label>
       <label class="toggle"><input v-model="includeDigits" name="digits" type="checkbox" /> <span>Digits</span></label>
@@ -50,8 +52,11 @@ watch([length, includeDigits, includeSymbols], generatePassword);
     </div>
     <div class="row actions">
       <div class="spacer"></div>
-      <button type="button" class="ghost" @click="emit('close')">Cancel</button>
-      <button type="button" class="primary" :disabled="!generatedPassword" @click="emit('use', generatedPassword)">
+      <button type="button" class="ghost" @click="emit('close')">{{ presentation === "standalone" ? "Close" : "Cancel" }}</button>
+      <button v-if="presentation === 'standalone'" type="button" class="primary" :disabled="!generatedPassword" @click="emit('copy', generatedPassword)">
+        <AppIcon name="copy" /> Copy
+      </button>
+      <button v-else type="button" class="primary" :disabled="!generatedPassword" @click="emit('use', generatedPassword)">
         <AppIcon name="check" /> Use password
       </button>
     </div>
@@ -67,6 +72,10 @@ watch([length, includeDigits, includeSymbols], generatePassword);
   background: var(--color-surface);
 }
 
+.generator.standalone {
+  margin: 0;
+}
+
 .generated-row {
   display: flex;
   align-items: center;
@@ -76,7 +85,7 @@ watch([length, includeDigits, includeSymbols], generatePassword);
 .generated {
   flex: 1;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-size-15);
   overflow-wrap: anywhere;
   user-select: text;
   -webkit-user-select: text;
@@ -117,7 +126,7 @@ watch([length, includeDigits, includeSymbols], generatePassword);
 
 .toggle span {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 400;
   color: var(--color-text-secondary);
 }

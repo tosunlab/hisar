@@ -5,17 +5,27 @@ struct ItemEditorView: View {
     var originalItem: ItemDetail?
     /// The category of a new item; an existing item keeps its own.
     var newCategory: String = ItemDetail.categoryLogin
-    var finish: (ItemDetail?) -> Void
+    /// The saved item, or nil after a deletion, and the vault it is in.
+    var finish: (ItemDetail?, _ vaultID: String) -> Void
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ItemDetail()
     @State private var allURLText: [String] = [""]
+    /// A new item's vault: the one the editor opened from, until the user picks another.
+    @State private var chosenVaultID = ""
+    /// The draft as loaded, so Cancel and a swipe down know whether there is anything to discard.
+    @State private var loadedItem = ItemDetail()
+    @State private var isDiscardConfirmationShown = false
     @State private var isPasswordRevealed = false
+    @State private var isSetupKeyRevealed = false
+    @State private var revealedCustomFields = Set<Int>()
     @State private var isGeneratorShown = false
     @State private var isIconPickerShown = false
     @State private var isDeleteConfirmationShown = false
     @State private var hasLoadedDraft = false
+    @State private var editorAccount: ItemEditorAccount?
+    @State private var openedLockCount = 0
     @State private var newTagText = ""
     @State private var isCardSecretRevealed = false
     @State private var cardDescription = CardDescription()
@@ -27,8 +37,25 @@ struct ItemEditorView: View {
     @State private var isOldAddressShown = false
     /// The brand of the number last checked: the type follows it until the user picks a different one.
     @State private var numberBrand = ""
+    @State private var isUnnamedFieldShown = false
+    @FocusState private var focusedFieldNameIndex: Int?
+    @State private var saveError: String?
+    @State private var saveFailureCount = 0
+    private enum SaveErrorFocus: Hashable { case summary, oneTimeCode }
+    @AccessibilityFocusState private var focusedSaveError: SaveErrorFocus?
+
+    private var oneTimeCodeError: String? {
+        saveError == "The one-time code is not a valid secret or otpauth:// link" ? saveError : nil
+    }
 
     private var isNew: Bool { originalItem == nil }
+
+    private var hasChanges: Bool {
+        hasLoadedDraft && (buildIconPreviewItem() != loadedItem || !newTagText.isEmpty || chosenVaultID != vaultID)
+    }
+
+    private var allWritableVault: [VaultSummary] { model.allVault.filter(AppModel.isWritableVault) }
+    private var destinationGroups: [VaultDestinationGroup] { OrganizationLogic.destinationGroups(allWritableVault, organizations: model.allOrganization) }
 
     private var credentialExpiryWarning: String {
         ItemAPICredential.describeEditedExpiry(draft.apiCredential?.expiry ?? "", saved: originalItem?.apiCredential)
@@ -36,10 +63,13 @@ struct ItemEditorView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
-                if let errorMessage = model.errorMessage {
+                if let errorMessage = saveError ?? model.errorMessage {
                     Section {
                         ErrorBanner(message: errorMessage)
+                            .id("editor-save-error")
+                            .accessibilityFocused($focusedSaveError, equals: .summary)
                     }
                 }
                 Section {
@@ -54,19 +84,43 @@ struct ItemEditorView: View {
                                         .foregroundStyle(.themeSecondary, .background)
                                         .offset(x: 4, y: 4)
                                 }
+                                .iconButtonHitArea()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Change icon")
                         .accessibilityIdentifier("editor-icon")
                         TextField("Title", text: $draft.title)
                             .accessibilityIdentifier("editor-title")
+                            .editorFieldLabel("Title")
+                    }
+                    if isNew {
+                        Picker("Vault", selection: $chosenVaultID) {
+                            ForEach(destinationGroups) { group in
+                                Section(group.name) {
+                                    ForEach(group.destinations) { destination in
+                                        Text(destination.label).tag(destination.id)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("editor-vault")
+                        if let destination = destinationGroups.flatMap(\.destinations).first(where: { $0.id == chosenVaultID }) {
+                            Text(destination.context)
+                                .font(.footnote)
+                                .foregroundStyle(.themeSecondary)
+                                .accessibilityIdentifier("editor-vault-context")
+                        }
                     }
                 }
                 if draft.isSecureNote {
-                    Section("Note") {
+                    Section {
                         TextField("Recovery codes, door codes, account details…", text: $draft.notes, axis: .vertical)
                             .lineLimit(8...30)
                             .accessibilityIdentifier("editor-notes")
+                            .editorFieldLabel("Note")
+                    } header: {
+                        Text("Note")
+                            .foregroundStyle(.themeSecondary)
                     }
                     buildFieldSection()
                 } else if draft.isCreditCard {
@@ -91,7 +145,7 @@ struct ItemEditorView: View {
                     if draft.isDatabase {
                         buildDatabaseSection()
                     }
-                    Section("Login") {
+                    Section {
                         TextField("Username or email", text: $draft.username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -99,6 +153,7 @@ struct ItemEditorView: View {
                             // editor closes, offers to save them in Apple's Passwords. A one-time code type on both opts out.
                             .textContentType(.oneTimeCode)
                             .accessibilityIdentifier("editor-username")
+                            .editorFieldLabel("Username or email")
                         HStack {
                             Group {
                                 if isPasswordRevealed {
@@ -112,10 +167,12 @@ struct ItemEditorView: View {
                             .autocorrectionDisabled()
                             .textContentType(.oneTimeCode)
                             .accessibilityIdentifier("editor-password")
+                            .editorFieldLabel("Password")
                             Button {
                                 isPasswordRevealed.toggle()
                             } label: {
                                 Image(systemName: isPasswordRevealed ? "eye.slash" : "eye")
+                                    .iconButtonHitArea()
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.themeSecondary)
@@ -124,32 +181,64 @@ struct ItemEditorView: View {
                                 isGeneratorShown = true
                             } label: {
                                 Image(systemName: "wand.and.stars")
+                                    .iconButtonHitArea()
                             }
                             .buttonStyle(.borderless)
                             .foregroundStyle(.themeSecondary)
                             .accessibilityLabel("Generate password")
                             .accessibilityIdentifier("editor-generate-password")
                         }
+                        ItemPasswordStrengthMeter(password: draft.password)
+                    } header: {
+                        Text("Login")
+                            .foregroundStyle(.themeSecondary)
                     }
                     if !draft.isDatabase {
                         Section {
-                            TextField("Setup key or otpauth:// link", text: $draft.oneTimePassword)
+                            HStack {
+                                Group {
+                                    if isSetupKeyRevealed {
+                                        TextField("Setup key or otpauth:// link", text: $draft.oneTimePassword)
+                                    } else {
+                                        SecureField("Setup key or otpauth:// link", text: $draft.oneTimePassword)
+                                    }
+                                }
                                 .font(.system(.body, design: .monospaced))
+                                .textContentType(.oneTimeCode)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .accessibilityIdentifier("editor-one-time-password")
+                                .accessibilityHint(oneTimeCodeError ?? "")
+                                .editorFieldLabel("Setup key or otpauth:// link")
+                                Button {
+                                    isSetupKeyRevealed.toggle()
+                                } label: {
+                                    Image(systemName: isSetupKeyRevealed ? "eye.slash" : "eye")
+                                        .iconButtonHitArea()
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.themeSecondary)
+                                .accessibilityLabel(isSetupKeyRevealed ? "Hide setup key" : "Reveal setup key")
+                            }
+                            if let oneTimeCodeError {
+                                Text(oneTimeCodeError)
+                                    .foregroundStyle(.red)
+                                    .id("editor-one-time-code-error")
+                                    .accessibilityIdentifier("editor-one-time-code-error")
+                                    .accessibilityFocused($focusedSaveError, equals: .oneTimeCode)
+                            }
                         } header: {
-                            Text("One-time password")
-                        } footer: {
-                            Text("The setup key or link from the site's two-factor setup. Hisar then shows the current code.")
+                            Text("One-time code")
+                                .foregroundStyle(.themeSecondary)
                         }
-                        Section(draft.isServer ? "Admin console" : "Websites") {
+                        Section {
                             ForEach(allURLText.indices, id: \.self) { index in
                                 TextField(draft.isServer ? "Admin console URL" : "Website", text: $allURLText[index], prompt: Text(verbatim: draft.isServer ? "https://console.example.com" : "https://example.com"))
                                     .keyboardType(.URL)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     .accessibilityIdentifier("editor-website-\(index)")
+                                    .editorFieldLabel(draft.isServer ? "Admin console URL" : "Website")
                             }
                             .onDelete { allURLText.remove(atOffsets: $0) }
                             Button {
@@ -157,15 +246,22 @@ struct ItemEditorView: View {
                             } label: {
                                 Label("Add website", systemImage: "plus")
                             }
+                        } header: {
+                            Text(draft.isServer ? "Admin console" : "Websites")
+                                .foregroundStyle(.themeSecondary)
                         }
                     }
                     buildFieldSection()
                 }
                 if !draft.isSecureNote {
-                    Section("Notes") {
+                    Section {
                         TextField("Notes", text: $draft.notes, axis: .vertical)
                             .lineLimit(3...10)
                             .accessibilityIdentifier("editor-notes")
+                            .editorFieldLabel("Notes")
+                    } header: {
+                        Text("Notes")
+                            .foregroundStyle(.themeSecondary)
                     }
                 }
                 buildTagSection()
@@ -183,26 +279,31 @@ struct ItemEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        model.clearError()
-                        dismiss()
-                    }
+                    Button("Cancel", action: cancel)
+                        .accessibilityIdentifier("editor-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.isBusy {
                         ProgressView()
                     } else {
-                        Button("Save", action: save)
+                        Button("Save") { save(scrollingWith: proxy) }
                             .disabled(draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
                             .accessibilityIdentifier("editor-save")
                     }
                 }
             }
             .confirmationDialog("Delete “\(draft.title)”?", isPresented: $isDeleteConfirmationShown, titleVisibility: .visible) {
-                Button("Delete", role: .destructive, action: delete)
+                Button("Delete item", role: .destructive, action: delete)
             } message: {
-                Text("It is deleted on every device that can see this vault.")
+                Text(VaultSummary.itemDeletionMessage(model.findVault(vaultID: vaultID)))
             }
+            .confirmationDialog("Discard changes?", isPresented: $isDiscardConfirmationShown, titleVisibility: .visible) {
+                Button("Discard", role: .destructive, action: close)
+                    .accessibilityIdentifier("editor-discard")
+                Button("Keep editing", role: .cancel) {}
+                    .accessibilityIdentifier("editor-keep-editing")
+            }
+            .background(SheetDismissAttemptObserver { isDiscardConfirmationShown = true })
             .sheet(isPresented: $isGeneratorShown) {
                 PasswordGeneratorSheet { password in
                     draft.password = password
@@ -215,15 +316,58 @@ struct ItemEditorView: View {
             .sheet(isPresented: $isIconPickerShown) {
                 IconPickerView(icon: $draft.icon, item: buildIconPreviewItem())
             }
+            .onChange(of: saveFailureCount) { _, _ in
+                withAnimation { proxy.scrollTo(oneTimeCodeError == nil ? "editor-save-error" : "editor-one-time-code-error", anchor: .center) }
+                focusedSaveError = oneTimeCodeError == nil ? .summary : .oneTimeCode
+            }
+            }
         }
-        .interactiveDismissDisabled(model.isBusy)
+        .interactiveDismissDisabled(model.isBusy || hasChanges)
         .onAppear(perform: loadDraft)
+        .onChange(of: draft) { _, _ in retainDraft() }
+        .onChange(of: allURLText) { _, _ in retainDraft() }
+        .onChange(of: chosenVaultID) { _, _ in retainDraft() }
+        .onChange(of: newTagText) { _, _ in retainDraft() }
+        .onDisappear {
+            if model.status.isUnlocked && model.lockCount == openedLockCount { model.discardEditor() }
+        }
+    }
+
+    private func cancel() {
+        if hasChanges {
+            isDiscardConfirmationShown = true
+        } else {
+            close()
+        }
+    }
+
+    private func close() {
+        hasLoadedDraft = false
+        model.discardEditor()
+        model.clearError()
+        dismiss()
     }
 
     private func loadDraft() {
         guard !hasLoadedDraft else { return }
+        editorAccount = ItemEditorAccount(model.status)
+        openedLockCount = model.lockCount
         hasLoadedDraft = true
         model.clearError()
+        if let kept = model.retainedEditor, kept.sourceVaultID == vaultID, kept.originalItem?.id == originalItem?.id {
+            draft = kept.item
+            allURLText = kept.allURLText
+            chosenVaultID = kept.chosenVaultID
+            newTagText = kept.newTagText
+            loadedItem = kept.loadedItem
+            isOldAddressShown = kept.isOldAddressShown
+            numberBrand = kept.numberBrand
+            if let card = draft.card {
+                cardDescription = CardDescription(brand: card.brand, last4: card.last4, numberWarning: card.numberWarning, expiryWarning: card.expiryWarning)
+            }
+            return
+        }
+        chosenVaultID = vaultID
         if let originalItem {
             draft = originalItem
             allURLText = originalItem.allURL.isEmpty ? [""] : originalItem.allURL
@@ -255,6 +399,18 @@ struct ItemEditorView: View {
             cardDescription = CardDescription(brand: card.brand, last4: card.last4, numberWarning: card.numberWarning, expiryWarning: card.expiryWarning)
             numberBrand = card.brand
         }
+        loadedItem = buildIconPreviewItem()
+        retainDraft()
+    }
+
+    private func retainDraft() {
+        guard hasLoadedDraft, let editorAccount else { return }
+        model.retainEditor(ItemEditorSession(
+            account: editorAccount,
+            sourceVaultID: vaultID, originalItem: originalItem, item: draft,
+            allURLText: allURLText, chosenVaultID: chosenVaultID, newTagText: newTagText,
+            loadedItem: loadedItem, isOldAddressShown: isOldAddressShown, numberBrand: numberBrand
+        ))
     }
 
     /// The types the picker offers: the known brands, plus a type saved from elsewhere that is not one of them.
@@ -301,6 +457,7 @@ struct ItemEditorView: View {
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .accessibilityIdentifier(identifier)
+        .editorFieldLabel(title)
     }
 
     @ViewBuilder
@@ -309,6 +466,7 @@ struct ItemEditorView: View {
             TextField("Name on the card", text: bindCard(\.cardholder))
                 .textContentType(.name)
                 .accessibilityIdentifier("editor-cardholder")
+                .editorFieldLabel("Name on the card")
             buildCardField("Card number", \.number, identifier: "editor-card-number", isSecret: true)
             Picker("Type", selection: bindCard(\.type)) {
                 Text("Not set").tag("")
@@ -320,6 +478,7 @@ struct ItemEditorView: View {
             TextField("Expiry (MM/YY)", text: bindCard(\.expiry))
                 .keyboardType(.numberPad)
                 .accessibilityIdentifier("editor-card-expiry")
+                .editorFieldLabel("Expiry (MM/YY)")
             buildCardField("Security code", \.securityCode, identifier: "editor-card-security-code", isSecret: true)
             buildCardField("PIN", \.pin, identifier: "editor-card-pin", isSecret: true)
             Button {
@@ -329,11 +488,12 @@ struct ItemEditorView: View {
             }
         } header: {
             Text("Card")
+                .foregroundStyle(.themeSecondary)
         } footer: {
             let allWarning = [cardDescription.numberWarning, cardTypeMismatch, cardDescription.expiryWarning].filter { !$0.isEmpty }
             if !allWarning.isEmpty {
                 Text(allWarning.joined(separator: "\n"))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.themeWarning)
                     .accessibilityIdentifier("editor-card-warning")
             }
         }
@@ -402,6 +562,7 @@ struct ItemEditorView: View {
                     value.wrappedValue = ""
                 } label: {
                     Image(systemName: "minus.circle")
+                        .iconButtonHitArea()
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Remove \(title.lowercased())")
@@ -409,6 +570,7 @@ struct ItemEditorView: View {
         } else {
             TextField(title, text: value)
                 .accessibilityIdentifier(identifier)
+                .editorFieldLabel(title)
         }
     }
 
@@ -428,22 +590,29 @@ struct ItemEditorView: View {
         .textInputAutocapitalization(.characters)
         .autocorrectionDisabled()
         .accessibilityIdentifier(identifier)
+        .editorFieldLabel(title)
     }
 
     @ViewBuilder
     private func buildIdentitySections() -> some View {
-        Section("Name") {
+        Section {
             TextField("First name", text: bindIdentity(\.firstName))
                 .textContentType(.givenName)
                 .accessibilityIdentifier("editor-identity-first-name")
+                .editorFieldLabel("First name")
             TextField("Middle name", text: bindIdentity(\.middleName))
                 .textContentType(.middleName)
                 .accessibilityIdentifier("editor-identity-middle-name")
+                .editorFieldLabel("Middle name")
             TextField("Last name", text: bindIdentity(\.lastName))
                 .textContentType(.familyName)
                 .accessibilityIdentifier("editor-identity-last-name")
+                .editorFieldLabel("Last name")
+        } header: {
+            Text("Name")
+                .foregroundStyle(.themeSecondary)
         }
-        Section("Details") {
+        Section {
             buildDateRow("Birth date", bindIdentity(\.birthDate), identifier: "editor-identity-birth-date", isFutureAllowed: false)
             TextField("Email", text: bindIdentity(\.email))
                 .keyboardType(.emailAddress)
@@ -451,13 +620,18 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-identity-email")
+                .editorFieldLabel("Email")
             TextField("Phone", text: bindIdentity(\.phone))
                 .keyboardType(.phonePad)
                 .textContentType(.telephoneNumber)
                 .accessibilityIdentifier("editor-identity-phone")
+                .editorFieldLabel("Phone")
+        } header: {
+            Text("Details")
+                .foregroundStyle(.themeSecondary)
         }
         buildAddressSection("Address", { bindIdentity((\ItemIdentity.postalAddress).appending(path: $0)) }, oldText: bindIdentity(\.address))
-        Section("Documents") {
+        Section {
             buildDocumentField("Passport number", \.passportNumber, identifier: "editor-identity-passport-number")
             buildDocumentField("Driver's license number", \.driversLicenseNumber, identifier: "editor-identity-drivers-license-number")
             buildDocumentField("National ID number", \.nationalIDNumber, identifier: "editor-identity-national-id-number")
@@ -466,6 +640,9 @@ struct ItemEditorView: View {
             } label: {
                 Label(isDocumentNumberRevealed ? "Hide document numbers" : "Show document numbers", systemImage: isDocumentNumberRevealed ? "eye.slash" : "eye")
             }
+        } header: {
+            Text("Documents")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
@@ -486,24 +663,29 @@ struct ItemEditorView: View {
     /// button that moves it into the street.
     @ViewBuilder
     private func buildAddressSection(_ title: String, _ bind: @escaping (WritableKeyPath<ItemAddress, String>) -> Binding<String>, oldText: Binding<String>? = nil) -> some View {
-        Section(title) {
+        Section {
             TextField("Street", text: bind(\.street), axis: .vertical)
                 .lineLimit(1...4)
                 .textContentType(.fullStreetAddress)
                 .accessibilityIdentifier("editor-address-street")
+                .editorFieldLabel("Street")
             TextField("City", text: bind(\.city))
                 .textContentType(.addressCity)
                 .accessibilityIdentifier("editor-address-city")
+                .editorFieldLabel("City")
             TextField("Region", text: bind(\.region), prompt: Text("State or province").foregroundStyle(.themeSecondary))
                 .textContentType(.addressState)
                 .accessibilityIdentifier("editor-address-region")
+                .editorFieldLabel("Region")
             TextField("Postal code", text: bind(\.postalCode))
                 .textContentType(.postalCode)
                 .textInputAutocapitalization(.characters)
                 .accessibilityIdentifier("editor-address-postal-code")
+                .editorFieldLabel("Postal code")
             TextField("Country", text: bind(\.country))
                 .textContentType(.countryName)
                 .accessibilityIdentifier("editor-address-country")
+                .editorFieldLabel("Country")
             if let oldText, isOldAddressShown {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(title) (old format)")
@@ -525,6 +707,9 @@ struct ItemEditorView: View {
                     .accessibilityIdentifier("editor-use-as-street")
                 }
             }
+        } header: {
+            Text(title)
+                .foregroundStyle(.themeSecondary)
         }
     }
 
@@ -545,11 +730,13 @@ struct ItemEditorView: View {
         Section {
             TextField("Service", text: bindAPICredential(\.service))
                 .accessibilityIdentifier("editor-api-credential-service")
+                .editorFieldLabel("Service")
             TextField("Key ID", text: bindAPICredential(\.keyID))
                 .font(.system(.body, design: .monospaced))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-api-credential-key-id")
+                .editorFieldLabel("Key ID")
             HStack {
                 Group {
                     if isCredentialSecretRevealed {
@@ -564,10 +751,12 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-api-credential-secret")
+                .editorFieldLabel("Secret")
                 Button {
                     isCredentialSecretRevealed.toggle()
                 } label: {
                     Image(systemName: isCredentialSecretRevealed ? "eye.slash" : "eye")
+                        .iconButtonHitArea()
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.themeSecondary)
@@ -578,13 +767,15 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-api-credential-host")
+                .editorFieldLabel("Host")
             buildDateRow("Expiry", bindAPICredential(\.expiry), identifier: "editor-api-credential-expiry", isFutureAllowed: true)
         } header: {
             Text("Credential")
+                .foregroundStyle(.themeSecondary)
         } footer: {
             if !credentialExpiryWarning.isEmpty {
                 Text(credentialExpiryWarning)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.themeWarning)
                     .accessibilityIdentifier("editor-api-credential-warning")
             }
         }
@@ -604,7 +795,7 @@ struct ItemEditorView: View {
 
     /// The SSH keys a server may use: its vault's, so everyone who sees the server can use the key.
     private var allVaultSSHKey: [ItemDetail] {
-        model.listAllItemReference(vaultID: vaultID).map(\.item).filter(\.isSSHKey)
+        model.listAllItemReference(vaultID: chosenVaultID).map(\.item).filter(\.isSSHKey)
     }
 
     @ViewBuilder
@@ -617,9 +808,11 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-server-host")
+                .editorFieldLabel("Host")
             TextField("Port", text: bindServer(\.port), prompt: Text(verbatim: "22"))
                 .keyboardType(.numberPad)
                 .accessibilityIdentifier("editor-server-port")
+                .editorFieldLabel("Port")
             Picker("SSH key", selection: bindServer(\.sshKeyID)) {
                 Text("None").tag("")
                 if !sshKeyID.isEmpty && !allVaultSSHKey.contains(where: { $0.id == sshKeyID }) {
@@ -632,10 +825,11 @@ struct ItemEditorView: View {
             .accessibilityIdentifier("editor-server-ssh-key")
         } header: {
             Text("Server")
+                .foregroundStyle(.themeSecondary)
         } footer: {
             if !portWarning.isEmpty {
                 Text(portWarning)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.themeWarning)
                     .accessibilityIdentifier("editor-server-port-warning")
             }
         }
@@ -688,33 +882,40 @@ struct ItemEditorView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("editor-database-other-engine")
+                    .editorFieldLabel("Other engine")
             }
             TextField("Host", text: bindDatabase(\.host), prompt: Text(verbatim: "db.example.com"))
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-database-host")
+                .editorFieldLabel("Host")
             TextField("Port", text: bindDatabase(\.port), prompt: Text(verbatim: "5432"))
                 .keyboardType(.numberPad)
                 .accessibilityIdentifier("editor-database-port")
+                .editorFieldLabel("Port")
             TextField("Database", text: bindDatabase(\.name), prompt: Text(verbatim: "app"))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-database-name")
+                .editorFieldLabel("Database")
             TextField("Options", text: bindDatabase(\.options), prompt: Text(verbatim: "sslmode=require"))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-database-options")
+                .editorFieldLabel("Options")
         } header: {
             Text("Database")
+                .foregroundStyle(.themeSecondary)
         } footer: {
             if !portWarning.isEmpty {
                 Text(portWarning)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.themeWarning)
                     .accessibilityIdentifier("editor-database-port-warning")
             }
             if isOtherEngine {
                 Text("Hisar builds connection strings only for the engines listed.")
+                    .foregroundStyle(.themeSecondary)
             }
         }
     }
@@ -733,13 +934,15 @@ struct ItemEditorView: View {
 
     @ViewBuilder
     private func buildSoftwareLicenseSection() -> some View {
-        Section("License") {
+        Section {
             TextField("Product", text: bindSoftwareLicense(\.product))
                 .accessibilityIdentifier("editor-license-product")
+                .editorFieldLabel("Product")
             TextField("Version", text: bindSoftwareLicense(\.version))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-license-version")
+                .editorFieldLabel("Version")
             HStack {
                 Group {
                     if isLicenseKeyRevealed {
@@ -754,10 +957,12 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-license-key")
+                .editorFieldLabel("License key")
                 Button {
                     isLicenseKeyRevealed.toggle()
                 } label: {
                     Image(systemName: isLicenseKeyRevealed ? "eye.slash" : "eye")
+                        .iconButtonHitArea()
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.themeSecondary)
@@ -766,12 +971,14 @@ struct ItemEditorView: View {
             TextField("Licensed to", text: bindSoftwareLicense(\.licensedTo))
                 .textContentType(.name)
                 .accessibilityIdentifier("editor-license-licensed-to")
+                .editorFieldLabel("Licensed to")
             TextField("Email", text: bindSoftwareLicense(\.email))
                 .keyboardType(.emailAddress)
                 .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-license-email")
+                .editorFieldLabel("Email")
             buildDateRow("Purchase date", bindSoftwareLicense(\.purchaseDate), identifier: "editor-license-purchase-date", isFutureAllowed: false)
             TextField("Download URL", text: bindSoftwareLicense(\.downloadURL), prompt: Text(verbatim: "https://example.com/download"))
                 .keyboardType(.URL)
@@ -779,31 +986,78 @@ struct ItemEditorView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("editor-license-download-url")
+                .editorFieldLabel("Download URL")
+        } header: {
+            Text("License")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
     private func buildFieldSection() -> some View {
-        Section("Other fields") {
+        Section {
             ForEach(draft.allField.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("Name", text: $draft.allField[index].name)
-                        .font(.caption)
-                    if draft.allField[index].concealed {
-                        SecureField("Value", text: $draft.allField[index].value)
-                    } else {
-                        TextField("Value", text: $draft.allField[index].value)
+                        .focused($focusedFieldNameIndex, equals: index)
+                        .accessibilityIdentifier("editor-field-\(index)-name")
+                        .editorFieldLabel("Name")
+                    if isUnnamedFieldShown && draft.allField[index].isNameMissing {
+                        Text("Enter a name for this field.")
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("editor-field-name-error")
+                    }
+                    let nameWarning = ItemField.nameWarning(draft.allField, index: index)
+                    if !nameWarning.isEmpty {
+                        Text(nameWarning)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .accessibilityIdentifier("editor-field-\(index)-name-warning")
+                    }
+                    HStack {
+                        if draft.allField[index].concealed && !revealedCustomFields.contains(index) {
+                            SecureField("Value", text: $draft.allField[index].value)
+                                .accessibilityLabel(draft.allField[index].name.isEmpty ? "Value" : draft.allField[index].name)
+                                .accessibilityIdentifier("editor-field-\(index)-value")
+                                .editorFieldLabel("Value")
+                        } else {
+                            TextField("Value", text: $draft.allField[index].value)
+                                .accessibilityLabel(draft.allField[index].name.isEmpty ? "Value" : draft.allField[index].name)
+                                .accessibilityIdentifier("editor-field-\(index)-value")
+                                .editorFieldLabel("Value")
+                        }
+                        if draft.allField[index].concealed {
+                            Button {
+                                if revealedCustomFields.contains(index) { revealedCustomFields.remove(index) }
+                                else { revealedCustomFields.insert(index) }
+                            } label: {
+                                Image(systemName: revealedCustomFields.contains(index) ? "eye.slash" : "eye")
+                                    .iconButtonHitArea()
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.themeSecondary)
+                            .accessibilityLabel("\(revealedCustomFields.contains(index) ? "Hide" : "Show") \(draft.allField[index].name.isEmpty ? "value" : draft.allField[index].name)")
+                            .accessibilityIdentifier("editor-field-\(index)-reveal")
+                        }
                     }
                     Toggle("Secret", isOn: $draft.allField[index].concealed)
-                        .font(.caption)
-                        .foregroundStyle(.themeSecondary)
+                        .accessibilityLabel("Secret \(draft.allField[index].name)")
+                        .accessibilityIdentifier("editor-field-\(index)-secret")
                 }
+                .id(fieldRowID(index))
             }
-            .onDelete { draft.allField.remove(atOffsets: $0) }
+            .onDelete { offsets in
+                draft.allField.remove(atOffsets: offsets)
+                revealedCustomFields = Set(revealedCustomFields.filter { !offsets.contains($0) }.map { row in row - offsets.filter { $0 < row }.count })
+            }
             Button {
                 draft.allField.append(ItemField(name: "", value: "", concealed: false))
             } label: {
                 Label("Add field", systemImage: "plus")
             }
+        } header: {
+            Text("Other fields")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
@@ -821,11 +1075,14 @@ struct ItemEditorView: View {
                 .submitLabel(.done)
                 .onSubmit(addTags)
                 .accessibilityIdentifier("editor-new-tag")
+                .editorFieldLabel("Add a tag")
         } header: {
             Text("Tags")
+                .foregroundStyle(.themeSecondary)
         } footer: {
             if draft.allTag.isEmpty {
-                Text("Tags group items across vaults; the Vaults screen lists them.")
+                Text("Tags group items across vaults; open Tags on the Vaults screen to browse them.")
+                    .foregroundStyle(.themeSecondary)
             }
         }
     }
@@ -844,14 +1101,33 @@ struct ItemEditorView: View {
         return item
     }
 
-    private func save() {
+    private func fieldRowID(_ index: Int) -> String {
+        "field-\(index)"
+    }
+
+    /// List creates offscreen rows lazily, so focus follows the scroll on the next main-loop turn.
+    private func save(scrollingWith proxy: ScrollViewProxy) {
         addTags()
+        if let unnamedIndex = draft.allField.firstIndex(where: \.isNameMissing) {
+            isUnnamedFieldShown = true
+            proxy.scrollTo(fieldRowID(unnamedIndex), anchor: .center)
+            DispatchQueue.main.async { focusedFieldNameIndex = unnamedIndex }
+            return
+        }
         var item = draft
         item.allURL = allURLText.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let vaultID = chosenVaultID
         Task {
             if let savedItem = await model.saveItem(vaultID: vaultID, item: item) {
-                finish(savedItem)
+                hasLoadedDraft = false
+                model.discardEditor()
+                loadedItem = buildIconPreviewItem()
+                finish(savedItem, vaultID)
                 dismiss()
+            }
+            else {
+                saveError = model.errorMessage
+                saveFailureCount += 1
             }
         }
     }
@@ -860,9 +1136,80 @@ struct ItemEditorView: View {
         guard let originalItem else { return }
         Task {
             if await model.deleteItem(vaultID: vaultID, itemID: originalItem.id) {
+                hasLoadedDraft = false
+                model.discardEditor()
+                loadedItem = buildIconPreviewItem()
                 dismiss()
-                finish(nil)
+                finish(nil, vaultID)
             }
+        }
+    }
+}
+
+struct EditorFieldLabel: ViewModifier {
+    var title: String
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.themeSecondary)
+                .accessibilityHidden(true)
+            content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func editorFieldLabel(_ title: String) -> some View {
+        modifier(EditorFieldLabel(title: title))
+    }
+}
+
+/// Calls back when a swipe down is blocked by interactiveDismissDisabled, which SwiftUI itself does not report: the sheet's
+/// presentation controller gets a delegate that answers that one question and forwards the rest to SwiftUI's.
+private struct SheetDismissAttemptObserver: UIViewControllerRepresentable {
+    var onAttempt: () -> Void
+
+    func makeUIViewController(context: Context) -> ObserverController {
+        ObserverController()
+    }
+
+    func updateUIViewController(_ controller: ObserverController, context: Context) {
+        controller.onAttempt = onAttempt
+        controller.install()
+    }
+
+    final class ObserverController: UIViewController, UIAdaptivePresentationControllerDelegate {
+        var onAttempt: () -> Void = {}
+        private weak var originalDelegate: UIAdaptivePresentationControllerDelegate?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            install()
+        }
+
+        func install() {
+            var sheet: UIViewController = self
+            while let parent = sheet.parent {
+                sheet = parent
+            }
+            guard let presentation = sheet.presentationController, presentation.delegate !== self else { return }
+            originalDelegate = presentation.delegate
+            presentation.delegate = self
+        }
+
+        func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+            onAttempt()
+        }
+
+        override func responds(to aSelector: Selector!) -> Bool {
+            super.responds(to: aSelector) || originalDelegate?.responds(to: aSelector) == true
+        }
+
+        override func forwardingTarget(for aSelector: Selector!) -> Any? {
+            originalDelegate?.responds(to: aSelector) == true ? originalDelegate : super.forwardingTarget(for: aSelector)
         }
     }
 }

@@ -8,6 +8,8 @@ struct ApprovalsView: View {
             ApprovalList(
                 allApproval: model.allPendingApproval,
                 isMacApprovalAllowed: model.isMacApprovalAllowed,
+                listState: model.approvalListState,
+                retry: { Task { await model.refreshPendingApproval() } },
                 review: { model.reviewApproval($0) },
                 deny: { approval in Task { await model.deny(approval) } },
                 allowMacApproval: { Task { await model.setMacApprovalAllowed(true) } }
@@ -21,12 +23,21 @@ struct ApprovalsView: View {
 struct ApprovalList: View {
     var allApproval: [PhoneApproval]
     var isMacApprovalAllowed: Bool
+    var listState: AppModel.ApprovalListState
+    var retry: () -> Void
     var review: (PhoneApproval) -> Void
     var deny: (PhoneApproval) -> Void
     var allowMacApproval: () -> Void
 
     var body: some View {
         List {
+            if isMacApprovalAllowed, listState == .failed {
+                Section {
+                    Text("Could not check for Mac requests. Check your connection and try again.")
+                    Button("Retry", action: retry)
+                        .accessibilityIdentifier("approvals-retry")
+                }
+            }
             if !allApproval.isEmpty {
                 Section {
                     ForEach(allApproval) { approval in
@@ -44,9 +55,11 @@ struct ApprovalList: View {
                     }
                 } header: {
                     Text(allApproval.count == 1 ? "1 request waiting" : "\(allApproval.count) requests waiting")
+                        .foregroundStyle(.themeSecondary)
                         .accessibilityIdentifier("approvals-header")
                 } footer: {
-                    Text("Tap a request to see what it asks for. Approving answers that one request; it never unlocks Hisar on your Mac.")
+                    Text("Tap a request to see what it asks for.")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
         }
@@ -55,20 +68,27 @@ struct ApprovalList: View {
             if !isMacApprovalAllowed {
                 ContentUnavailableView {
                     Label("Approving Mac requests is off", systemImage: "laptopcomputer.slash")
+                        .accessibilityIdentifier("approvals-off")
                 } description: {
                     Text("Your Mac decides on its own: Touch ID or the master password there.")
                 } actions: {
-                    Button("Allow Approving Mac Requests", action: allowMacApproval)
+                    Button("Approve requests from my Mac", action: allowMacApproval)
                         .buttonStyle(.glass)
                         .accessibilityIdentifier("approvals-allow")
                 }
-                .accessibilityIdentifier("approvals-off")
-            } else if allApproval.isEmpty {
+            } else if allApproval.isEmpty, listState == .unchecked || listState == .loading {
+                ProgressView("Checking for Mac requests…")
+            } else if allApproval.isEmpty, listState == .loaded {
                 ContentUnavailableView {
                     Label("No requests waiting", systemImage: "laptopcomputer.and.iphone")
                 } description: {
-                    Text("When Hisar on your Mac asks to use an SSH key or the command-line tool, or to let an app like Raycast use Hisar, the request appears here while Hisar is open and unlocked on this iPhone.")
+                    Text("Requests from Hisar on your Mac appear here while this iPhone is unlocked.")
+                } actions: {
+                    NavigationLink("Set up Mac approvals") { MacApprovalsView() }
+                        .buttonStyle(.glass)
+                        .accessibilityIdentifier("approvals-setup")
                 }
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("approvals-empty")
             }
         }

@@ -122,21 +122,25 @@ func (s *Store) GetInviteByHash(ctx context.Context, tokenHash []byte) (*Invite,
 	return &invite, nil
 }
 
+// InviteWithInviter is a usable invite as the invite page shows it. Source is "organization" or "share" for a sign-up
+// link an organization or a vault share invitation sent, and empty for any other invite.
 type InviteWithInviter struct {
 	Email        string
 	ExpiresAt    time.Time
 	InviterName  string
 	InviterEmail string
+	Source       string
 }
 
 // GetInviteWithInviter returns a usable invite; unknown, used and expired invites are all ErrNotFound.
 func (s *Store) GetInviteWithInviter(ctx context.Context, tokenHash []byte) (*InviteWithInviter, error) {
 	var invite InviteWithInviter
 	err := s.pool.QueryRow(ctx, `
-		SELECT i.email, i.expires_at, coalesce(a.name, ''), coalesce(a.email, '')
+		SELECT i.email, i.expires_at, coalesce(a.name, ''), coalesce(a.email, ''),
+			CASE WHEN i.organization_invitation_id IS NOT NULL THEN 'organization' WHEN i.share_invitation_id IS NOT NULL THEN 'share' ELSE '' END
 		FROM invites i LEFT JOIN accounts a ON a.id = i.created_by
 		WHERE i.token_hash = $1 AND i.used_at IS NULL AND i.expires_at > now() AND `+isWithinCreatorAuthority,
-		tokenHash).Scan(&invite.Email, &invite.ExpiresAt, &invite.InviterName, &invite.InviterEmail)
+		tokenHash).Scan(&invite.Email, &invite.ExpiresAt, &invite.InviterName, &invite.InviterEmail, &invite.Source)
 	if err != nil {
 		return nil, convertNoRowsToNotFound(err)
 	}
@@ -176,14 +180,7 @@ func (s *Store) RedeemInvite(ctx context.Context, tokenHash []byte, account *Acc
 			return ErrNotFound
 		}
 		account.Role = role
-		_, err = transaction.Exec(ctx,
-			`INSERT INTO accounts (id, email, name, role, argon2_params, salt, opaque_record, enc_keyset, kem_pub, sign_pub, kem_sig)
-			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-			account.ID, account.Email, account.Name, account.Role, account.Argon2Params, account.Salt, account.OpaqueRecord, account.EncKeyset, account.KEMPub, account.SignPub, account.KEMSig)
-		if isUniqueViolation(err) {
-			return ErrExists
-		}
-		if err != nil {
+		if err := insertAccount(ctx, transaction, account); err != nil {
 			return err
 		}
 		if _, err := transaction.Exec(ctx, `UPDATE invites SET used_at = now() WHERE token_hash = $1`, tokenHash); err != nil {
@@ -191,6 +188,28 @@ func (s *Store) RedeemInvite(ctx context.Context, tokenHash []byte, account *Acc
 		}
 		return insertDeviceSession(ctx, transaction, device, session)
 	})
+}
+
+// CreateAccount creates an account that signed up without an invite, with account.Role, its first device and a
+// session. It fails with ErrExists when the ID or email is taken.
+func (s *Store) CreateAccount(ctx context.Context, account *Account, device *Device, session *Session) error {
+	return s.runInTransaction(ctx, func(transaction pgx.Tx) error {
+		if err := insertAccount(ctx, transaction, account); err != nil {
+			return err
+		}
+		return insertDeviceSession(ctx, transaction, device, session)
+	})
+}
+
+func insertAccount(ctx context.Context, transaction pgx.Tx, account *Account) error {
+	_, err := transaction.Exec(ctx,
+		`INSERT INTO accounts (id, email, name, role, argon2_params, salt, opaque_record, enc_keyset, kem_pub, sign_pub, kem_sig)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+		account.ID, account.Email, account.Name, account.Role, account.Argon2Params, account.Salt, account.OpaqueRecord, account.EncKeyset, account.KEMPub, account.SignPub, account.KEMSig)
+	if isUniqueViolation(err) {
+		return ErrExists
+	}
+	return err
 }
 
 // CreateDeviceSession signs a device in with a login proven against the OPAQUE record whose hash is provenRecordHash. It

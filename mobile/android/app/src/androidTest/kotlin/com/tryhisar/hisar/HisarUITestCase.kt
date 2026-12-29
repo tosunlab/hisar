@@ -1,7 +1,6 @@
 package com.tryhisar.hisar
 
 import android.graphics.Bitmap
-import android.os.Process
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,11 +25,17 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
+import java.util.regex.Pattern
 import org.junit.After
 import org.junit.Rule
 
@@ -52,6 +57,16 @@ abstract class HisarUITestCase {
 
     fun launch() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
+    }
+
+    /** Recreates the activity, as a configuration change does: what the screens keep comes back from their saved state. */
+    fun recreate() {
+        checkNotNull(scenario) { "the app is not launched" }.recreate()
+    }
+
+    /** Runs [action] on the app's activity, on its main thread. */
+    fun withActivity(action: (MainActivity) -> Unit) {
+        checkNotNull(scenario) { "the app is not launched" }.onActivity(action)
     }
 
     fun readArgument(name: String): String {
@@ -84,7 +99,14 @@ abstract class HisarUITestCase {
         composeRule.waitUntil("$tag goes", timeoutMillis) { !exists(hasTestTag(tag)) }
     }
 
-    fun exists(matcher: SemanticsMatcher): Boolean = composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+    fun dismissNotice() {
+        if (!exists(hasTestTag("notice"))) return
+        composeRule.onNode(hasTestTag("notice")).performTouchInput { swipeLeft() }
+        waitForGone("notice")
+    }
+
+    fun exists(matcher: SemanticsMatcher): Boolean = composeRule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() ||
+        composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     fun tap(tag: String) {
         scrollTo(tag)
@@ -100,7 +122,9 @@ abstract class HisarUITestCase {
 
     fun readText(tag: String): String {
         waitFor(tag)
-        return composeRule.onNode(hasTestTag(tag)).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("")
+        val node = composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().singleOrNull()
+            ?: composeRule.onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode()
+        return node.config[SemanticsProperties.Text].joinToString("")
     }
 
     fun goBack() {
@@ -127,7 +151,7 @@ abstract class HisarUITestCase {
 
     fun choose(item: String, menu: String) {
         tap(menu)
-        waitFor(item)
+        scrollTo(item)
         composeRule.onNode(hasTestTag(item)).performClick()
         composeRule.waitUntil("the $menu menu closes after choosing $item", 10_000) { !exists(hasTestTag(item)) }
     }
@@ -141,7 +165,7 @@ abstract class HisarUITestCase {
         composeRule.waitUntil("$tag appears", 30_000) { exists(node) || isScrolledInto(node) }
         if (exists(node and hasAnyAncestor(hasScrollAction()))) {
             composeRule.onNode(node).performScrollTo()
-            scrollClearOfTabBar(node)
+            scrollClearOfFloatingControls(node)
         }
     }
 
@@ -156,18 +180,22 @@ abstract class HisarUITestCase {
     }
 
     /**
-     * performScrollTo stops with the node at the list's bottom edge, which lies under the floating tab bar, where a tap
-     * lands on the bar. As XCUITest makes an element hittable, the list scrolls on until the node clears the bar.
+     * performScrollTo stops at the scroll viewport's edge, beneath the floating tab bar and New button. Scroll farther
+     * so taps and swipes reach the row instead of those controls.
      */
-    private fun scrollClearOfTabBar(node: SemanticsMatcher) {
+    private fun scrollClearOfFloatingControls(node: SemanticsMatcher) {
         val tabBar = hasTestTag("tab-vaults")
         if (!exists(tabBar)) return
-        val barTop = composeRule.onNode(tabBar).fetchSemanticsNode().boundsInRoot.top
+        var controlTop = composeRule.onNode(tabBar).fetchSemanticsNode().boundsInRoot.top
+        val newButton = hasTestTag("new-menu")
+        if (exists(newButton)) {
+            controlTop = minOf(controlTop, composeRule.onNode(newButton).fetchSemanticsNode().boundsInRoot.top)
+        }
         val nodeBottom = composeRule.onNode(node).fetchSemanticsNode().boundsInRoot.bottom
-        val overlap = nodeBottom - barTop
+        val overlap = nodeBottom - controlTop
         if (overlap > 0) {
             composeRule.onAllNodes(hasScrollAction() and hasAnyDescendant(node)).onLast()
-                .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, overlap + TAB_BAR_CLEARANCE) }
+                .performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> scrollBy(0f, overlap + FLOATING_CONTROL_CLEARANCE) }
         }
     }
 
@@ -184,18 +212,28 @@ abstract class HisarUITestCase {
 
     /** With [isBiometricOfferExpected], it stops at the biometric offer after the Secret Key; otherwise it declines any offer. */
     fun signUp(inviteLink: String, email: String, name: String, isBiometricOfferExpected: Boolean = false): String {
-        waitFor("sign-in-mode", APP_START_TIMEOUT)
+        waitFor(hasTestTag("sign-in-mode") or hasTestTag("welcome-create-account"), APP_START_TIMEOUT)
         saveScreenshot("sign-in")
-        composeRule.onNode(hasText("Create account") and hasAnyAncestor(hasTestTag("sign-in-mode"))).performClick()
+        if (exists(hasTestTag("welcome-create-account"))) tap("welcome-create-account")
+        else composeRule.onNode(hasText("Create account") and hasAnyAncestor(hasTestTag("sign-in-mode"))).performClick()
+        val invitation = requireNotNull(com.tryhisar.hisar.model.InviteLink.parseInvitation(inviteLink, com.tryhisar.hisar.app.SignInModel.DEFAULT_SERVER))
+        if (exists(hasTestTag("sign-up-use-different-server"))) tap("sign-up-use-different-server")
+        scrollTo("sign-up-server")
+        composeRule.onNode(hasTestTag("sign-up-server")).performTextReplacement(invitation.server)
+        Espresso.closeSoftKeyboard()
         type(inviteLink, "sign-up-invite-link")
         type(email, "sign-up-email")
         type(name, "sign-up-name")
         type(MASTER_PASSWORD, "sign-up-password")
         type(MASTER_PASSWORD, "sign-up-repeated-password")
-        scrollTo("create-account-note")
+        scrollTo("sign-in-submit")
         saveScreenshot("create-account")
         tap("sign-in-submit")
-        val secretKey = finishPendingRecovery(email, MASTER_PASSWORD)
+        waitFor("new-secret-key", ACCOUNT_KEY_TIMEOUT)
+        val secretKey = readText("new-secret-key")
+        saveScreenshot("new-secret-key")
+        saveEmergencyKit("new-secret-key-save-kit")
+        tapWhenEnabled("new-secret-key-done")
         if (isBiometricOfferExpected) {
             waitFor("biometric-offer-not-now", 10_000)
             return secretKey
@@ -210,55 +248,32 @@ abstract class HisarUITestCase {
         return secretKey
     }
 
-    data class PendingRecoveryKit(val recordTag: String, val secretKey: String, val phase: String, val processID: Int)
-
-    fun preparePendingRecoveryKit(email: String, password: String): PendingRecoveryKit {
-        val record = SemanticsMatcher("a pending recovery record") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("pending-recovery-") == true
-        }
-        val account = record and hasText(email, substring = true) and !hasText("manual-unlock", substring = true)
-        waitFor(account, ACCOUNT_KEY_TIMEOUT)
-        val row = composeRule.onAllNodes(account).onLast()
-        val recordTag = row.fetchSemanticsNode().config[SemanticsProperties.TestTag]
-        row.performClick()
-        val phase = readText("pending-recovery-phase")
-        type(password, "pending-recovery-password")
-        tapWhenEnabled("pending-recovery-export")
-        waitFor("pending-recovery-secret-key", ACCOUNT_KEY_TIMEOUT)
-        val secretKey = readText("pending-recovery-secret-key")
-        saveScreenshot("pending-recovery-kit")
-        return PendingRecoveryKit(recordTag, secretKey, phase, Process.myPid())
-    }
-
-    fun finishPendingRecovery(email: String, password: String, preparedKit: PendingRecoveryKit? = null): String {
-        val kit = preparedKit ?: preparePendingRecoveryKit(email, password)
-        if (preparedKit != null) {
-            check(Process.myPid() != kit.processID) { "recovery must resume in a different app process" }
-            waitFor(hasTestTag(kit.recordTag) and hasText(email, substring = true), ACCOUNT_KEY_TIMEOUT)
-            tap(kit.recordTag)
-            check(readText("pending-recovery-phase") == kit.phase) { "the prepared recovery changed across process restart" }
-        }
-        type(password, "pending-recovery-password")
-        tapWhenEnabled("pending-recovery-acknowledge")
-        if (kit.phase == "awaiting-kit") {
-            waitFor(hasTestTag("pending-recovery-phase") and hasText("prepared"), ACCOUNT_KEY_TIMEOUT)
-            type(kit.secretKey, "pending-recovery-input-secret-key")
-            type(password, "pending-recovery-password")
-            tapWhenEnabled("pending-recovery-resume")
-            waitFor(hasTestTag("pending-recovery-phase") and hasText("delivery-pending"), ACCOUNT_KEY_TIMEOUT)
-            type(password, "pending-recovery-password")
-            tapWhenEnabled("pending-recovery-acknowledge")
-        }
-        composeRule.waitUntil("recovery delivery is acknowledged", ACCOUNT_KEY_TIMEOUT) {
-            !exists(hasTestTag("pending-recovery-phase")) || exists(hasTestTag("pending-recovery-phase") and hasText("manual-unlock"))
-        }
-        if (exists(hasTestTag("pending-recovery-phase"))) tap("pending-recovery-later")
-        return kit.secretKey
+    /**
+     * Writes the Emergency Kit to a location chosen in the system file creator, then swipes away its "Emergency Kit saved"
+     * notice, which the test clock keeps up and which covers the bottom rows of every later screen.
+     */
+    fun saveEmergencyKit(saveTag: String) {
+        waitFor(saveTag, ACCOUNT_KEY_TIMEOUT)
+        tap(saveTag)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val documents = By.pkg(Pattern.compile("com\\.android\\.documentsui|com\\.google\\.android\\.documentsui"))
+        composeRule.waitUntil("the file creator opens", 10_000) { device.hasObject(documents) }
+        requireNotNull(device.wait(androidx.test.uiautomator.Until.findObject(By.desc("Show roots")), 10_000)).click()
+        val downloads = device.findObject(UiSelector().resourceId("android:id/title").text("Downloads"))
+        check(downloads.waitForExists(10_000)) { "Downloads appears in the file creator" }
+        check(downloads.click()) { "Downloads opens in the file creator" }
+        requireNotNull(device.wait(androidx.test.uiautomator.Until.findObject(By.clazz("android.widget.EditText")), 10_000)).text = "Hisar-test-${System.nanoTime()}.pdf"
+        requireNotNull(device.wait(androidx.test.uiautomator.Until.findObject(By.res(Pattern.compile(".*:id/button1")).enabled(true)), 10_000)).click()
+        composeRule.waitUntil("the file creator closes", 10_000) { !device.hasObject(documents) }
+        waitFor(hasText("Emergency Kit saved") and hasAnyAncestor(hasTestTag("notice")), 10_000)
+        dismissNotice()
     }
 
     /** Signs in to the harness server with an account another device created. */
     fun signIn(email: String, secretKey: String, password: String) {
-        waitFor("sign-in-use-different-server", APP_START_TIMEOUT)
+        waitFor(hasTestTag("sign-in-use-different-server") or hasTestTag("welcome-sign-in"), APP_START_TIMEOUT)
+        if (exists(hasTestTag("welcome-sign-in"))) tap("welcome-sign-in")
+        waitFor("sign-in-use-different-server")
         tap("sign-in-use-different-server")
         composeRule.onNode(hasTestTag("sign-in-server")).performTextReplacement(readArgument("HISAR_UI_TEST_SERVER"))
         type(email, "sign-in-email")
@@ -270,7 +285,7 @@ abstract class HisarUITestCase {
 
     fun addLogin(title: String, username: String, password: String, website: String, oneTimePassword: String = "") {
         tap("vault-Personal")
-        choose("add-login", "add-item")
+        choose("new-login", "new-menu")
         type(title, "editor-title")
         type(username, "editor-username")
         type(password, "editor-password")
@@ -284,7 +299,7 @@ abstract class HisarUITestCase {
     }
 
     companion object {
-        const val MASTER_PASSWORD = "ui test master password"
+        const val MASTER_PASSWORD = "ui test orange cactus harbor"
 
         /** From launching the app to its first screen, while the process and the Go backend start; over 30 seconds when loaded. */
         const val APP_START_TIMEOUT = 60_000L
@@ -296,7 +311,7 @@ abstract class HisarUITestCase {
          */
         const val ACCOUNT_KEY_TIMEOUT = 130_000L
 
-        /** How far above the tab bar, in pixels, a tapped node ends up. */
-        private const val TAB_BAR_CLEARANCE = 48f
+        /** How far above floating controls, in pixels, a tapped node ends up. */
+        private const val FLOATING_CONTROL_CLEARANCE = 48f
     }
 }

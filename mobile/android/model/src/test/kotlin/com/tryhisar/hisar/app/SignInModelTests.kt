@@ -1,14 +1,18 @@
 package com.tryhisar.hisar.app
 
+import com.tryhisar.hisar.model.BackendError
 import com.tryhisar.hisar.model.BackendEvent
 import com.tryhisar.hisar.model.FakeBackend
 import com.tryhisar.hisar.model.InviteLink
 import com.tryhisar.hisar.model.SignInLink
 import com.tryhisar.hisar.model.VaultLogic
 import com.tryhisar.hisar.model.VaultStatus
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runCurrent
@@ -32,9 +36,96 @@ class SignInModelTests {
         val model = AppModelHarness(this).startModel()
         val isSignedUp = model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
         assertTrue(isSignedUp)
-        assertEquals(NewAccountStep.SaveSecretKey(FakeBackend.SECRET_KEY), model.signIn.newAccountStep.value)
+        assertEquals(NewAccountStep.SaveSecretKey, model.signIn.newAccountStep.value)
         assertEquals(Screen.Unlocked, model.screen.value)
+        assertFalse(model.pendingRecovery.isShown.value, "account recovery covered Save your Secret Key")
+        assertEquals(FakeBackend.NEW_ACCOUNT_OPERATION_ID, model.status.value.emergencyKit?.operationId)
         model.signIn.dismissNewSecretKey()
+        assertNull(model.signIn.newAccountStep.value)
+    }
+
+    @Test
+    fun testNewAccountKitRetryKeepsTheKeyAndUsesAFreshDirectory() = runTest {
+        val harness = AppModelHarness(this)
+        val model = harness.startModel()
+        model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        harness.backend.newAccountEmergencyKitError = BackendError("Temporary storage is unavailable.")
+        val secretKey = model.signIn.revealNewAccountSecretKey()
+        val failed = model.signIn.exportNewAccountEmergencyKit()
+        assertEquals(FakeBackend.SECRET_KEY, secretKey)
+        assertNull(failed)
+        assertNotNull(model.errorMessage.value)
+        assertEquals(NewAccountStep.SaveSecretKey, model.signIn.newAccountStep.value)
+        harness.backend.newAccountEmergencyKitError = null
+        val export = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        try {
+            assertNotEquals(harness.backend.allNewAccountEmergencyKitDirectory[0], harness.backend.allNewAccountEmergencyKitDirectory[1])
+            assertEquals(FakeBackend.SECRET_KEY, export.secretKey)
+            assertNull(model.errorMessage.value)
+        } finally {
+            File(export.emergencyKitPath).parentFile?.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testSecretKeyScreenAcknowledgesTheSignUpOnlyAfterASavedKit() = runTest {
+        val harness = AppModelHarness(this)
+        harness.backend.isBiometricAvailable = false
+        val model = harness.startModel()
+        model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        assertFalse(model.signIn.finishNewSecretKey())
+        assertEquals(NewAccountStep.SaveSecretKey, model.signIn.newAccountStep.value)
+        assertEquals("finish setup and save the Emergency Kit before acknowledging delivery", model.errorMessage.value)
+        val kit = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        try {
+            assertFalse(model.signIn.finishNewSecretKey(), "a temporary export is not delivery")
+            assertTrue(model.signIn.recordEmergencyKitDelivery(kit, "file"))
+            assertTrue(model.signIn.finishNewSecretKey())
+            assertNull(model.signIn.newAccountStep.value)
+            assertEquals(emptyList(), model.pendingRecovery.allRecovery.value)
+            assertFalse("acknowledgePendingRecovery" in harness.backend.allCallName, "no master password asked again")
+        } finally {
+            File(kit.emergencyKitPath).parentFile?.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testFinishLaterKeepsTheSignUpRecordWithoutOpeningRecovery() = runTest {
+        val harness = AppModelHarness(this)
+        val model = harness.startModel()
+        model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        model.signIn.postponeNewSecretKey()
+        runCurrent()
+        assertEquals(NewAccountStep.BiometricOffer, model.signIn.newAccountStep.value)
+        assertFalse(model.pendingRecovery.isShown.value)
+        assertEquals(FakeBackend.NEW_ACCOUNT_OPERATION_ID, model.status.value.emergencyKit?.operationId)
+        assertTrue(harness.backend.isNewAccountSecretKeyKept)
+        assertFalse("acknowledgeNewAccountRecovery" in harness.backend.allCallName)
+    }
+
+    @Test
+    fun testSignUpWithoutInviteAsksTheServerAndShowsNewSecretKey() = runTest {
+        val harness = AppModelHarness(this)
+        val model = harness.startModel()
+        val isSignedUp = model.signIn.signUpWithoutInvite(" https://hisar.example.com ", "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        assertTrue(isSignedUp)
+        assertEquals("https://hisar.example.com", harness.backend.signUpWithoutInviteServer)
+        assertFalse("signUp" in harness.backend.allCallName, "no invite was used")
+        assertEquals(NewAccountStep.SaveSecretKey, model.signIn.newAccountStep.value)
+        assertEquals(Screen.Unlocked, model.screen.value)
+        assertEquals("https://hisar.example.com", model.status.value.server)
+        assertEquals("bob@example.com", model.status.value.email)
+        assertNull(model.errorMessage.value)
+    }
+
+    @Test
+    fun testSignUpWithoutInviteOnAClosedServerShowsTheServersSentence() = runTest {
+        val harness = AppModelHarness(this)
+        val model = harness.startModel()
+        harness.backend.signUpWithoutInviteErrorMessage = "Sign-ups are not open on this server. Ask an admin for an invitation."
+        assertFalse(model.signIn.signUpWithoutInvite("https://hisar.example.com", "bob@example.com", "Bob", FakeBackend.PASSWORD))
+        assertEquals("Sign-ups on hisar.example.com need an invitation now. Ask someone with an account there to invite you.", model.errorMessage.value)
+        assertEquals(Screen.SignedOut, model.screen.value)
         assertNull(model.signIn.newAccountStep.value)
     }
 
@@ -48,10 +139,24 @@ class SignInModelTests {
     }
 
     @Test
+    fun testLockOnTheSecretKeyScreenLeavesTheKitReminderAfterUnlock() = runTest {
+        val model = AppModelHarness(this).startModel()
+        model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        model.lock()
+        assertNull(model.signIn.newAccountStep.value)
+        assertTrue(model.lock.unlock(FakeBackend.PASSWORD))
+        assertEquals(NewAccountStep.SaveSecretKey, model.signIn.newAccountStep.value)
+        assertTrue(model.status.value.emergencyKit?.isAuthorized == true)
+        assertFalse(model.pendingRecovery.isShown.value)
+    }
+
+    @Test
     fun testAutoLockHidesTheBiometricOffer() = runTest {
         val harness = AppModelHarness(this)
         val model = harness.startModel()
         model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        val export = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        assertTrue(model.signIn.recordEmergencyKitDelivery(export, "file"))
         model.signIn.finishNewSecretKey()
         assertEquals(NewAccountStep.BiometricOffer, model.signIn.newAccountStep.value)
         harness.backend.lock()
@@ -66,13 +171,15 @@ class SignInModelTests {
         val harness = AppModelHarness(this)
         val model = harness.startModel()
         model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        val export = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        assertTrue(model.signIn.recordEmergencyKitDelivery(export, "file"))
         model.signIn.finishNewSecretKey()
         assertEquals(NewAccountStep.BiometricOffer, model.signIn.newAccountStep.value, "the cover stays up for the offer")
         val isTurnedOn = model.signIn.turnOnBiometricUnlockFromOffer()
         assertTrue(isTurnedOn)
         assertTrue(model.status.value.biometricEnabled)
         assertNull(model.signIn.newAccountStep.value)
-        assertEquals("Biometric unlock is on", model.notice.value)
+        assertEquals("Biometric unlock is on", model.notice.value?.message)
         assertFalse("enableBiometricUnlock" in harness.backend.allCallName, "no master password asked again")
         runCurrent()
         assertTrue("forgetNewAccountSecretKey" in harness.backend.allCallName)
@@ -83,6 +190,8 @@ class SignInModelTests {
         val harness = AppModelHarness(this)
         val model = harness.startModel()
         model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        val export = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        assertTrue(model.signIn.recordEmergencyKitDelivery(export, "file"))
         model.signIn.finishNewSecretKey()
         harness.backend.isBiometricSucceeding = false
         val isTurnedOn = model.signIn.turnOnBiometricUnlockFromOffer()
@@ -102,6 +211,8 @@ class SignInModelTests {
         harness.backend.isBiometricAvailable = false
         val model = harness.startModel()
         model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD)
+        val export = assertNotNull(model.signIn.exportNewAccountEmergencyKit())
+        assertTrue(model.signIn.recordEmergencyKitDelivery(export, "file"))
         model.signIn.finishNewSecretKey()
         assertNull(model.signIn.newAccountStep.value)
         runCurrent()
@@ -186,15 +297,20 @@ class SignInModelTests {
     @Test
     fun testInviteLinkFromInvitePage() {
         val expectedByLink = mapOf(
-            "hisar://invite/abc_DEF-123" to "abc_DEF-123",
-            " hisar://invite/abc_DEF-123?server=https%3A%2F%2Feu.tryhisar.com " to "abc_DEF-123",
-            "HISAR://INVITE/abc?server=https%3A%2F%2Fhisar.example.com" to "https://hisar.example.com/invite/abc",
-            "hisar://invite/abc?server=http%3A%2F%2F127.0.0.1%3A19400" to "http://127.0.0.1:19400/invite/abc",
-            "hisar://invite/abc?server=hisar.example.com" to "https://hisar.example.com/invite/abc",
-            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com%2F&other=yes" to "https://hisar.example.com/invite/abc",
+            "hisar://invite/abc_DEF-123" to InviteLink("abc_DEF-123"),
+            " hisar://invite/abc_DEF-123?server=https%3A%2F%2Feu.tryhisar.com " to InviteLink("abc_DEF-123"),
+            "HISAR://INVITE/abc?server=https%3A%2F%2Fhisar.example.com" to InviteLink("https://hisar.example.com/invite/abc", "https://hisar.example.com"),
+            "hisar://invite/abc?server=http%3A%2F%2F127.0.0.1%3A19400" to InviteLink("http://127.0.0.1:19400/invite/abc", "http://127.0.0.1:19400"),
+            "hisar://invite/abc?server=hisar.example.com" to InviteLink("https://hisar.example.com/invite/abc", "https://hisar.example.com"),
+            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com%2F&other=yes" to InviteLink("https://hisar.example.com/invite/abc", "https://hisar.example.com"),
+            // An organization or vault share invitation carries the kind and the address it is for; the email is lower-cased.
+            "hisar://invite/abc?invitation=organization&email=Alice%40Example.com" to InviteLink("abc", invitation = "organization", email = "alice@example.com"),
+            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com&invitation=share&email=bob%40example.com" to
+                InviteLink("https://hisar.example.com/invite/abc", "https://hisar.example.com", "share", "bob@example.com"),
+            "hisar://invite/abc?invitation=team&email=carol%40example.com" to InviteLink("abc", email = "carol@example.com"),
         )
         for ((link, expected) in expectedByLink) {
-            assertEquals(InviteLink(expected), InviteLink.parse(link), link)
+            assertEquals(expected, InviteLink.parse(link), link)
         }
         val allInvalid = listOf(
             "", "hisar://invite/", "hisar://invite/a/b", "hisar://sign-in?server=x", "https://eu.tryhisar.com/invite/abc",
@@ -209,7 +325,7 @@ class SignInModelTests {
     @Test
     fun testInviteLinkPreservesInternationalServerOrigin() {
         val link = InviteLink.parse("hisar://invite/abc?server=https%3A%2F%2F%E4%BE%8B%E3%81%88.test%3A8443")
-        assertEquals(InviteLink("https://例え.test:8443/invite/abc"), link)
+        assertEquals(InviteLink("https://例え.test:8443/invite/abc", "https://例え.test:8443"), link)
         assertEquals("https://例え.test:8443/invite/abc", VaultLogic.convertToOpenableURL(link!!.invite)?.toString())
         val expectedByServer = mapOf(
             "例え.test" to "https://例え.test/invite/abc",
@@ -222,7 +338,7 @@ class SignInModelTests {
         )
         fun appLink(server: String) = "hisar://invite/abc?server=" + java.net.URLEncoder.encode(server, Charsets.UTF_8).replace("+", "%20")
         for ((server, expected) in expectedByServer) {
-            assertEquals(InviteLink(expected), InviteLink.parse(appLink(server)), server)
+            assertEquals(InviteLink(expected, expected.removeSuffix("/invite/abc")), InviteLink.parse(appLink(server)), server)
         }
         for (invalid in listOf("https://例え..test", "https://-例え.test", "https://例え-.test", "https://\u200D.test", "https://例え.test:port", "https://例え.test:８０", "https://例え.test/%zz", "ftp://例え.test")) {
             assertNull(InviteLink.parse(appLink(invalid)), invalid)
@@ -252,11 +368,16 @@ class SignInModelTests {
         val model = AppModelHarness(this).startModel()
         model.signIn.isScannerShown.value = true
         model.signIn.openScannedEmergencyKit("hisar://invite/abc")
-        assertFalse(model.signIn.isScannerShown.value, "the first code closes the scanner")
+        assertTrue(model.signIn.isScannerShown.value, "an invalid code keeps the scanner open")
         assertNull(model.signIn.pendingInviteLink.value, "an invite is no Emergency Kit")
         assertEquals("This QR code is not from a Hisar Emergency Kit.", model.signIn.scannerMessage.value)
+        model.signIn.openScannedEmergencyKit("hisar://sign-in?email=ignored")
+        assertNull(model.signIn.pendingSignInLink.value, "scanning stays paused until Try again")
+        model.signIn.scannerMessage.value = null
         model.signIn.openScannedEmergencyKit("hisar://sign-in?server=https%3A%2F%2Fhisar.example.com&email=alice%40example.com&secretKey=H1-ABC123")
         assertEquals(SignInLink(server = "https://hisar.example.com", email = "alice@example.com", secretKey = "H1-ABC123"), model.signIn.pendingSignInLink.value)
+        assertFalse(model.signIn.isScannerShown.value, "a valid kit closes the scanner")
+        assertNull(model.signIn.scannerMessage.value)
     }
 
     @Test
@@ -269,8 +390,13 @@ class SignInModelTests {
         }
         assertFalse(model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD))
         assertEquals(SignInModel.PLAIN_HTTP_INVITE_REFUSAL, model.errorMessage.value)
+        assertFalse(model.signIn.signUpWithoutInvite("http://127.0.0.1:18080", "bob@example.com", "Bob", FakeBackend.PASSWORD))
+        assertEquals(SignInModel.PLAIN_HTTP_SERVER_REFUSAL, model.errorMessage.value)
         assertEquals(Screen.SignedOut, model.screen.value)
-        assertFalse("signIn" in harness.backend.allCallName || "signUp" in harness.backend.allCallName, "the backend never saw an http:// address")
+        assertFalse(
+            harness.backend.allCallName.any { it in setOf("signIn", "signUp", "signUpWithoutInvite") },
+            "the backend never saw an http:// address",
+        )
 
         assertTrue(model.signIn.signUp("https://hisar.example.com/invite/abc", "bob@example.com", "Bob", FakeBackend.PASSWORD))
         assertEquals(Screen.Unlocked, model.screen.value)
@@ -289,6 +415,8 @@ class SignInModelTests {
     fun testDebugBuildSignsInAndSignsUpOverPlainHttp() = runTest {
         val model = AppModelHarness(this, isPlainHttpAllowed = true).startModel()
         assertTrue(model.signIn.signUp(inviteLink, "bob@example.com", "Bob", FakeBackend.PASSWORD))
+        val openServerModel = AppModelHarness(this, isPlainHttpAllowed = true).startModel()
+        assertTrue(openServerModel.signIn.signUpWithoutInvite("http://127.0.0.1:18080", "bob@example.com", "Bob", FakeBackend.PASSWORD))
         val otherModel = AppModelHarness(this, isPlainHttpAllowed = true).startModel()
         assertTrue(otherModel.signIn.signIn("http://127.0.0.1:18080", "alice@example.com", FakeBackend.SECRET_KEY, FakeBackend.PASSWORD))
         assertNull(otherModel.errorMessage.value)
@@ -302,6 +430,57 @@ class SignInModelTests {
         assertNull(model.signIn.pendingInviteLink.value)
         assertEquals("You're signed in as alice@example.com. Sign out to create an account with this invite.", model.signIn.inviteLinkMessage.value)
         assertEquals(Screen.Unlocked, model.screen.value)
+    }
+
+    @Test
+    fun testAnOrganizationInviteLinkOpensItsInvitationInSettings() = runTest {
+        val model = AppModelHarness(this).startUnlockedModel()
+        model.signIn.openInviteLink(InviteLink("abc", "http://127.0.0.1:18080", "organization", "alice@example.com"))
+        assertNull(model.signIn.inviteLinkMessage.value)
+        assertNull(model.signIn.pendingInviteLink.value)
+        assertEquals(Tab.SETTINGS, model.selectedTab.value)
+        assertEquals(SettingsDestination.ORGANIZATIONS, model.requestedSettings.value)
+
+        model.requestedSettings.value = null
+        model.selectedTab.value = Tab.VAULTS
+        model.signIn.openInviteLink(InviteLink("abc", "http://127.0.0.1:18080", "share", "alice@example.com"))
+        assertEquals(Tab.SETTINGS, model.selectedTab.value)
+        assertEquals(SettingsDestination.PEOPLE, model.requestedSettings.value)
+    }
+
+    @Test
+    fun testAnInviteLinkForAnotherAccountSaysWhoItIsFor() = runTest {
+        val model = AppModelHarness(this).startUnlockedModel()
+        model.signIn.openInviteLink(InviteLink("abc", "http://127.0.0.1:18080", "organization", "carol@example.com"))
+        assertEquals(
+            "This invitation is for carol@example.com on http://127.0.0.1:18080. You're signed in as alice@example.com.",
+            model.signIn.inviteLinkMessage.value,
+        )
+        assertEquals(Tab.VAULTS, model.selectedTab.value)
+        assertNull(model.requestedSettings.value)
+
+        model.signIn.inviteLinkMessage.value = null
+        model.signIn.openInviteLink(InviteLink("abc", "https://other.example.com", "share", "alice@example.com"))
+        assertEquals(
+            "This invitation is for alice@example.com on other.example.com. You're signed in as alice@example.com.",
+            model.signIn.inviteLinkMessage.value,
+        )
+        assertNull(model.requestedSettings.value)
+    }
+
+    @Test
+    fun testAnInvitationLinkOpensAfterTheUnlock() = runTest {
+        val model = AppModelHarness(this).startUnlockedModel()
+        model.lock()
+        assertEquals(Screen.Locked, model.screen.value)
+        model.signIn.openInviteLink(InviteLink("abc", "http://127.0.0.1:18080", "organization", "alice@example.com"))
+        assertEquals("Unlock Hisar to see the invitation.", model.notice.value?.message)
+        assertNull(model.requestedSettings.value)
+        assertEquals(Tab.VAULTS, model.selectedTab.value)
+
+        assertTrue(model.lock.unlock(FakeBackend.PASSWORD))
+        assertEquals(Tab.SETTINGS, model.selectedTab.value)
+        assertEquals(SettingsDestination.ORGANIZATIONS, model.requestedSettings.value)
     }
 
     @Test

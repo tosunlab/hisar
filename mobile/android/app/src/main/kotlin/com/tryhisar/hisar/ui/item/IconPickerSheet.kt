@@ -6,7 +6,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,12 +39,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,7 +77,7 @@ private const val COLUMN_COUNT = 6
 fun IconPickerSheet(model: AppModel, item: ItemDetail, onIconChange: (ChosenIcon?) -> Unit, onDismiss: () -> Unit) {
     val icon = item.icon
     val errorMessage by model.errorMessage.collectAsStateWithLifecycle()
-    var color by remember { mutableStateOf(icon?.color.orEmpty()) }
+    val color = icon?.color.orEmpty()
     var isPreparing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -101,7 +103,7 @@ fun IconPickerSheet(model: AppModel, item: ItemDetail, onIconChange: (ChosenIcon
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = HisarTheme.colors.groupedBackground,
-        dragHandle = null,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
     ) {
         Box(
             Modifier
@@ -120,12 +122,13 @@ fun IconPickerSheet(model: AppModel, item: ItemDetail, onIconChange: (ChosenIcon
                 .padding(bottom = 32.dp),
         ) {
             errorMessage?.let { message -> FormSection { ErrorBanner(message) } }
+            Column(Modifier.selectableGroup().testTag("icon-source-group")) {
             FormSection {
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .clickable(role = Role.Button) {
+                        .selectable(selected = icon == null, role = Role.RadioButton) {
                             model.itemEditor.clearError()
                             onIconChange(null)
                         }
@@ -163,13 +166,12 @@ fun IconPickerSheet(model: AppModel, item: ItemDetail, onIconChange: (ChosenIcon
                                 Box(
                                     Modifier
                                         .border(2.dp, if (isChosen) HisarTheme.colors.tint else Color.Transparent, RoundedCornerShape(13.dp))
-                                        .clickable(role = Role.Button) {
+                                        .selectable(selected = isChosen, role = Role.RadioButton) {
                                             model.itemEditor.clearError()
                                             onIconChange(ChosenIcon(preset = preset, color = color))
                                         }
                                         .semantics {
                                             contentDescription = preset.replaceFirstChar { it.uppercase() }
-                                            selected = isChosen
                                         }
                                         .testTag("icon-preset-$preset")
                                         .padding(3.dp),
@@ -181,29 +183,34 @@ fun IconPickerSheet(model: AppModel, item: ItemDetail, onIconChange: (ChosenIcon
                     }
                 }
             }
-            FormSection(header = "Color") {
+            }
+            val isPhoto = icon?.image != null
+            FormSection(header = "Color", footer = if (isPhoto) ({ Text("Choose an icon to color it.") }) else null) {
                 Row(
                     Modifier
+                        .selectableGroup()
+                        .testTag("icon-color-group")
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .alpha(if (isPhoto) 0.4f else 1f),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     for (hue in listOf("") + ChosenIcon.allColor) {
-                        val isChosen = color == hue
+                        val isChosen = !isPhoto && color == hue
                         Box(
                             Modifier
-                                .size(28.dp)
-                                .background(ItemIconStyle.getColor(hue, HisarTheme.colors.isDark) ?: HisarTheme.colors.fill, CircleShape)
-                                .border(2.5.dp, if (isChosen) HisarTheme.colors.tint else Color.Transparent, CircleShape)
-                                .clickable(role = Role.Button) {
-                                    color = hue
-                                    if (icon != null && icon.image == null && icon.preset.isNotEmpty()) onIconChange(ChosenIcon(preset = icon.preset, color = hue))
+                                .size(48.dp)
+                                .selectable(selected = isChosen, enabled = !isPhoto, role = Role.RadioButton) {
+                                    val colored = ChosenIcon.applyColor(icon, hue, item.category)
+                                    if (colored != icon) onIconChange(colored)
                                 }
                                 .semantics {
                                     contentDescription = if (hue.isEmpty()) "No color" else hue.replaceFirstChar { it.uppercase() }
-                                    selected = isChosen
                                 }
-                                .testTag("icon-color-${hue.ifEmpty { "none" }}"),
+                                .testTag("icon-color-${hue.ifEmpty { "none" }}")
+                                .padding(10.dp)
+                                .background(ItemIconStyle.getColor(hue, HisarTheme.colors.isDark) ?: HisarTheme.colors.fill, CircleShape)
+                                .border(2.5.dp, if (isChosen) HisarTheme.colors.tint else Color.Transparent, CircleShape),
                         )
                     }
                 }

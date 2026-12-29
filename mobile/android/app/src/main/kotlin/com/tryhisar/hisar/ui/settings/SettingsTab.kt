@@ -3,11 +3,6 @@ package com.tryhisar.hisar.ui.settings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +16,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
@@ -56,9 +50,11 @@ import com.tryhisar.hisar.app.AppModel
 import com.tryhisar.hisar.app.SettingsDestination
 import com.tryhisar.hisar.autofill.AutoFillSettingsSections
 import com.tryhisar.hisar.autofill.isAutoFillEnabled
+import com.tryhisar.hisar.model.AccountLifecycleLogic
 import com.tryhisar.hisar.model.VaultLogic
 import com.tryhisar.hisar.model.VaultStatus
 import com.tryhisar.hisar.ui.components.FormSection
+import com.tryhisar.hisar.ui.components.NavigationTransition
 import com.tryhisar.hisar.ui.components.RowDivider
 import com.tryhisar.hisar.ui.components.TabScaffold
 import com.tryhisar.hisar.ui.item.StandalonePasswordGeneratorScreen
@@ -80,7 +76,6 @@ fun SettingsTab(model: AppModel) {
     var stack by rememberSaveable(stateSaver = stackSaver) { mutableStateOf(emptyList<SettingsDestination>()) }
     val push: (SettingsDestination) -> Unit = { stack = stack + it }
     val pop: () -> Unit = { stack = stack.dropLast(1) }
-    BackHandler(enabled = stack.isNotEmpty() && stack.last() != SettingsDestination.REPLACE_SECRET_KEY, onBack = pop)
     val requestedSettings by model.requestedSettings.collectAsStateWithLifecycle()
     LaunchedEffect(requestedSettings) {
         val destination = requestedSettings ?: return@LaunchedEffect
@@ -89,23 +84,17 @@ fun SettingsTab(model: AppModel) {
         if (stack.lastOrNull() != SettingsDestination.REPLACE_SECRET_KEY) stack = listOf(destination)
     }
 
-    AnimatedContent(
-        targetState = stack,
-        transitionSpec = {
-            if (targetState.size >= initialState.size) {
-                slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 3 }
-            } else {
-                slideInHorizontally { -it / 3 } togetherWith slideOutHorizontally { it }
-            }
-        },
+    NavigationTransition(
+        stack,
+        onPop = pop,
+        isBackEnabled = stack.isNotEmpty() && stack.last() != SettingsDestination.REPLACE_SECRET_KEY,
         contentKey = { it.lastOrNull() },
-        label = "settings stack",
     ) { shownStack ->
         when (shownStack.lastOrNull()) {
             null -> SettingsRoot(model, push)
             SettingsDestination.ACCOUNT -> AccountScreen(model, push, pop)
             SettingsDestination.SECRET_KEY -> SecretKeyScreen(model, pop)
-            SettingsDestination.SECURITY -> SecurityScreen(model, push, pop)
+            SettingsDestination.SECURITY -> SecurityScreen(model, pop)
             SettingsDestination.APPEARANCE -> AppearanceScreen(model, pop)
             SettingsDestination.MAC_APPROVALS -> MacApprovalsScreen(model, pop)
             SettingsDestination.NOTIFICATIONS -> NotificationsScreen(model, pop)
@@ -116,7 +105,7 @@ fun SettingsTab(model: AppModel) {
             SettingsDestination.REPLACE_SECRET_KEY -> ReplaceSecretKeyScreen(model, pop)
             SettingsDestination.DELETE_ACCOUNT -> DeleteAccountScreen(model, pop)
             SettingsDestination.EXPORT_DATA -> ExportDataScreen(model, pop)
-            SettingsDestination.AUTOFILL -> SettingsScreen("AutoFill", onBack = pop) { AutoFillSettingsSections() }
+            SettingsDestination.AUTOFILL -> SettingsScreen("AutoFill", onBack = pop) { AutoFillSettingsSections(model) }
             SettingsDestination.PASSWORD_GENERATOR -> StandalonePasswordGeneratorScreen(model, pop)
             SettingsDestination.PEOPLE -> PeopleScreen(model, pop)
             SettingsDestination.ORGANIZATIONS -> OrganizationsScreen(model, pop)
@@ -153,8 +142,6 @@ private fun SettingsRoot(model: AppModel, push: (SettingsDestination) -> Unit) {
             )
             RowDivider()
             NavigationRow("Notifications", "open-notifications", { push(SettingsDestination.NOTIFICATIONS) }, Icons.Outlined.Notifications)
-            RowDivider()
-            NavigationRow("Secret Key and Emergency Kit", "open-secret-key", { push(SettingsDestination.SECRET_KEY) }, Icons.Outlined.Description)
         }
         FormSection {
             NavigationRow(
@@ -165,7 +152,7 @@ private fun SettingsRoot(model: AppModel, push: (SettingsDestination) -> Unit) {
         FormSection {
             NavigationRow(
                 "People", "open-people", { push(SettingsDestination.PEOPLE) }, Icons.Outlined.Group,
-                value = data.allReceivedInvitation.size.takeIf { it > 0 }?.toString(),
+                value = data.peopleInvitationCount.takeIf { it > 0 }?.toString(),
             )
             RowDivider()
             NavigationRow(
@@ -187,19 +174,36 @@ private fun SettingsRoot(model: AppModel, push: (SettingsDestination) -> Unit) {
             NavigationRow("Help", "open-help", { push(SettingsDestination.HELP) }, Icons.AutoMirrored.Outlined.HelpOutline)
             RowDivider()
             NavigationRow("About Hisar", "open-about", { push(SettingsDestination.ABOUT) }, Icons.Outlined.Info, value = appVersionText(context))
-            RowDivider()
+        }
+        FormSection {
             DestructiveRow("Sign out", { isSignOutConfirmationShown = true }, testTag = "sign-out")
         }
     }
 
     if (isSignOutConfirmationShown) {
-        ConfirmationDialog(
-            title = "Sign out of Hisar on this device?",
-            message = "You will need your Secret Key and master password to sign in again.",
-            confirmLabel = "Sign out",
-            confirmTestTag = "confirm-sign-out",
-            onConfirm = { scope.launch { model.lock.signOut() } },
-            onDismiss = { isSignOutConfirmationShown = false },
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { isSignOutConfirmationShown = false },
+            title = { Text(AccountLifecycleLogic.SIGN_OUT_TITLE) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(AccountLifecycleLogic.signOutMessage(status.emergencyKit, isLocked = false))
+                    if (status.emergencyKit != null) {
+                        com.tryhisar.hisar.ui.components.PlainButton("Save Emergency Kit", {
+                            isSignOutConfirmationShown = false
+                            model.signIn.openEmergencyKit()
+                        }, testTag = "sign-out-save-emergency-kit")
+                    }
+                }
+            },
+            confirmButton = {
+                com.tryhisar.hisar.ui.components.PlainButton("Sign out", {
+                    isSignOutConfirmationShown = false
+                    scope.launch { model.lock.signOut() }
+                }, testTag = "confirm-sign-out", color = HisarTheme.colors.destructiveText)
+            },
+            dismissButton = {
+                com.tryhisar.hisar.ui.components.PlainButton("Cancel", { isSignOutConfirmationShown = false }, testTag = "cancel-sign-out")
+            },
         )
     }
 }

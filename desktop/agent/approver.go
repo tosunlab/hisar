@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"runtime"
 	"sync"
 	"time"
 
@@ -30,7 +31,7 @@ const (
 )
 
 var (
-	errTouchIDFailed    = errors.New("Touch ID did not confirm it's you. Try again, or deny.")
+	errTouchIDFailed    = errors.New(describeBiometricFailure(runtime.GOOS))
 	errPasswordRequired = errors.New("Enter your master password to unlock Hisar.")
 	// errPresenceRequired refuses a bare Approve for an agent on a Mac without Touch ID: a computer-use agent can click it.
 	errPresenceRequired = errors.New("Enter your master password to approve.")
@@ -38,6 +39,15 @@ var (
 	// Locking closes the session a passkey ceremony belongs to, so its approval cannot unlock Hisar instead.
 	errPasskeyCeremonyEnded = errors.New("Hisar locked, so this passkey request has ended. Try again in your browser.")
 )
+
+// describeBiometricFailure is the failed check as the approval window shows it: Touch ID on the Mac, fprintd's
+// fingerprint check on Linux.
+func describeBiometricFailure(system string) string {
+	if system == "linux" {
+		return "Fingerprint check did not confirm it's you. Try again, or deny."
+	}
+	return "Touch ID did not confirm it's you. Try again, or deny."
+}
 
 type Biometric interface {
 	IsAvailable() bool
@@ -61,7 +71,7 @@ type Unlocker interface {
 // approval.ErrSealedTooLarge for a request too long for a phone.
 type PhoneApprover interface {
 	IsPhoneApprovalAvailable() bool
-	StartPhoneApproval(description approval.Description, expiresAt time.Time, decide func(answer approval.AcceptedAnswer)) (finish func(), err error)
+	StartPhoneApproval(description approval.Description, expiresAt time.Time, posted func(isSent bool), decide func(answer approval.AcceptedAnswer)) (finish func(), err error)
 }
 
 // ApprovalEvent is what the approval window shows; AppName and AppIconURL describe the app responsible for the request,
@@ -98,13 +108,19 @@ type ApprovalEvent struct {
 	IsCompact              bool           `json:"isCompact"`
 	IsTouchIDApproval      bool           `json:"isTouchIDApproval"`
 	TimeoutAt              string         `json:"timeoutAt"`
+	TimeoutMilliseconds    int64          `json:"timeoutMilliseconds"`
 	TerminalName           string         `json:"terminalName"`
 	// Coverage is what approving a command-line or launcher request covers: clisocket's terminal-session, app or
-	// connection.
-	Coverage         string `json:"coverage"`
-	IsUnlockRequired bool   `json:"isUnlockRequired"`
-	IsPasswordUnlock bool   `json:"isPasswordUnlock"`
-	IsPhoneApproval  bool   `json:"isPhoneApproval"`
+	// connection. Allowance is what approving it lets the requester do, which the dialog and the phones show after
+	// "Allows". Lifetime is how long a command-line approval of it lasts, "until 10 minutes after …", which they show
+	// after "Lasts".
+	Coverage           string `json:"coverage"`
+	Allowance          string `json:"allowance,omitempty"`
+	Lifetime           string `json:"lifetime"`
+	IsUnlockRequired   bool   `json:"isUnlockRequired"`
+	IsPasswordUnlock   bool   `json:"isPasswordUnlock"`
+	IsPhoneApproval    bool   `json:"isPhoneApproval"`
+	PhoneApprovalState string `json:"phoneApprovalState"`
 	// IsTooLongForPhone is set instead of IsPhoneApproval when a phone could answer but the request is too long to send.
 	IsTooLongForPhone bool `json:"isTooLongForPhone"`
 	// SecretNames lists the first secrets of a secrets.resolve request; MoreSecretCount counts the rest.
@@ -116,13 +132,15 @@ type ApprovalEvent struct {
 	// HarnessName is the agent harness the request comes from inside, such as omp, and AgentNameSource says how Hisar
 	// knows AgentName (AgentNameSignature, AgentNameProcess or AgentNameGiven). ProjectName is the folder the harness
 	// works in, the last part of ProjectPath.
-	HarnessName           string `json:"harnessName"`
-	AgentNameSource       string `json:"agentNameSource"`
-	ProjectName           string `json:"projectName"`
-	ProjectPath           string `json:"projectPath"`
-	WorkingDirectory      string `json:"workingDirectory"`
-	RememberLabel         string `json:"rememberLabel"`
-	IsRememberedByDefault bool   `json:"isRememberedByDefault"`
+	HarnessName              string `json:"harnessName"`
+	AgentNameSource          string `json:"agentNameSource"`
+	HarnessProgramPath       string `json:"harnessProgramPath"`
+	HarnessProgramEntrypoint string `json:"harnessProgramEntrypoint"`
+	ProjectName              string `json:"projectName"`
+	ProjectPath              string `json:"projectPath"`
+	WorkingDirectory         string `json:"workingDirectory"`
+	RememberLabel            string `json:"rememberLabel"`
+	IsRememberedByDefault    bool   `json:"isRememberedByDefault"`
 	// RememberPeriod says how long a remembered SSH approval lasts, as the checkbox ends: "for 1 hour" or "until Hisar locks".
 	RememberPeriod       string `json:"rememberPeriod"`
 	IsConnectionApproval bool   `json:"isConnectionApproval"`
@@ -133,9 +151,10 @@ type ApprovalEvent struct {
 	// GrantDurations are how long the user may let the agent keep what it asks for (clisocket.AgentGrantDuration),
 	// "once" first, and GrantDuration the one chosen; none for a connection. GrantScope says what a longer choice
 	// covers: exactly what the request names, such as the one field a reveal reads.
-	GrantDurations []string `json:"allGrantDuration"`
-	GrantDuration  string   `json:"grantDuration"`
-	GrantScope     string   `json:"grantScope"`
+	GrantDurations   []string `json:"allGrantDuration"`
+	GrantDuration    string   `json:"grantDuration"`
+	GrantScope       string   `json:"grantScope"`
+	GrantHolderScope string   `json:"grantHolderScope"`
 	// Website and BrowserName are where an agent sign-in goes, as Hisar observed it; Logins are the logins saved for
 	// Website, and LoginIndex the one chosen.
 	Website     string          `json:"website"`
@@ -230,6 +249,7 @@ type Approver struct {
 	authorizing     sync.WaitGroup
 	mutex           sync.Mutex
 	pendingRequests []*pendingApproval
+	openNotices     int
 	presenter       presenter
 	// signing is guarded by mutex.
 	signing rememberedSigning

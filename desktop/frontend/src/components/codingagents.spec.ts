@@ -46,27 +46,71 @@ beforeEach(() => {
     isBusy: false,
     allVault,
     allAgentVaultID: [],
+    organizations: { organizations: [{ id: "acme", name: "Acme" }, { id: "northwind", name: "Northwind" }], invitations: [] },
     allAgentSession: [],
     allAgentHost: [],
     allAgentGrant: [],
     agentSignIn: { isAvailable: false, isEnabled: false, hasAccessibility: false },
-    agentErrorMessage: "",
+    agentErrors: { vaults: "", signIn: "", grants: "", sessions: "", hosts: "", alwaysWhileLocked: "" },
+    alwaysAgentAccessWhileLocked: { isAvailable: false, isEnabled: false },
   });
   api.listAllAgentVaultID.mockResolvedValue([]);
   api.listAllAgentGrant.mockResolvedValue([]);
   api.getAgentSignIn.mockResolvedValue({ isAvailable: true, isEnabled: false, hasAccessibility: false });
+  api.getAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: true, isEnabled: false });
   api.listAllAgentSession.mockResolvedValue([]);
   api.listAllAgentHost.mockResolvedValue([]);
 });
 
 describe("CodingAgentsSection", () => {
+  it("groups same-named vaults by organization and distinguishes duplicates inside a group", async () => {
+    store.allVault = [
+      ...allVault,
+      { id: "acme-vault-1", organizationId: "acme", name: "Production", type: "organization", role: "editor", itemCount: 12 },
+      { id: "acme-vault-2", organizationId: "acme", name: "Production", type: "organization", role: "editor", itemCount: 12 },
+      { id: "northwind-vault", organizationId: "northwind", name: "Production", type: "organization", role: "editor", itemCount: 12 },
+    ];
+    const wrapper = mount(CodingAgentsSection);
+    await flushPromises();
+    const groups = wrapper.findAll('[data-testid="agent-vault-group"]');
+    expect(groups.map((group) => group.get("h3").text())).toEqual(["Vaults", "Acme", "Northwind"]);
+    expect(groups[0].text()).toContain("Personal");
+    expect(groups[1].get('[data-testid="agent-vault-acme-vault-1"] strong').text()).toBe("Production · acme-vault-1");
+    expect(groups[1].get('[data-testid="agent-vault-acme-vault-2"] strong').text()).toBe("Production · acme-vault-2");
+    expect(getSwitch(wrapper, "acme-vault-1").getAttribute("aria-label")).toBe("Available to agents: Acme, Production · acme-vault-1");
+    expect(getSwitch(wrapper, "acme-vault-2").getAttribute("aria-label")).toBe("Available to agents: Acme, Production · acme-vault-2");
+    expect(getSwitch(wrapper, "northwind-vault").getAttribute("aria-label")).toBe("Available to agents: Northwind, Production");
+    expect(getSwitch(wrapper, "personal").getAttribute("aria-label")).toBe("Available to agents: Vaults, Personal");
+  });
+
+  it("keeps locked Always access off by default and saves the switch", async () => {
+    const wrapper = mount(CodingAgentsSection);
+    await flushPromises();
+    const toggle = wrapper.get('[data-testid="always-agent-access-while-locked-switch"]');
+    expect((toggle.element as HTMLInputElement).checked).toBe(false);
+    expect(wrapper.get('[data-testid="always-agent-access-while-locked"] p').text()).toBe("Hisar keeps the secrets you allowed Always in memory when it locks, so agents can use them without asking until Hisar quits.");
+    api.setAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: true, isEnabled: true });
+    await toggle.setValue(true);
+    await flushPromises();
+    expect(api.setAlwaysAgentAccessWhileLocked).toHaveBeenCalledWith(true);
+    expect((toggle.element as HTMLInputElement).checked).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("hides locked Always access without a usable grant store", async () => {
+    api.getAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: false, isEnabled: false });
+    const wrapper = mount(CodingAgentsSection);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="always-agent-access-while-locked-switch"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("lists every vault as invisible to agents by default", async () => {
     const wrapper = mount(CodingAgentsSection);
     await flushPromises();
     expect(api.listAllAgentVaultID).toHaveBeenCalledTimes(1);
-    expect(wrapper.find('[data-testid="coding-agents-explanation"]').text()).toBe(
-      "Agents can find items in these vaults and use their secrets after you approve; other vaults stay invisible to them.",
-    );
+    expect(wrapper.find('[data-testid="coding-agents-explanation"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain("Agents pass references to commands after you approve access here. Commands receive real secrets; masking only reduces accidental disclosure.");
     expect(getSwitch(wrapper, "personal").checked).toBe(false);
     expect(getSwitch(wrapper, "work").checked).toBe(false);
     expect(wrapper.find('[data-testid="agent-vault-personal"]').text()).toContain("12 items · Invisible to agents");
@@ -181,7 +225,7 @@ describe("CodingAgentsSection sessions and hosts", () => {
     api.revokeAgentSession.mockRejectedValue(new Error("the Hisar app could not revoke it"));
     await wrapper.find('[data-testid="revoke-agent-session-1226"]').trigger("click");
     await flushPromises();
-    expect(wrapper.find('[data-testid="coding-agents-error"]').text()).toBe("the Hisar app could not revoke it");
+    expect(wrapper.find('[data-testid="agent-sessions-error"]').text()).toBe("the Hisar app could not revoke it");
     expect(wrapper.find('[data-testid="agent-session"]').exists()).toBe(true);
   });
 });
@@ -210,12 +254,31 @@ describe("CodingAgentsSection website sign-in", () => {
     wrapper.unmount();
   });
 
-  it("cannot be turned on outside Hisar for Mac", async () => {
+  it("cannot be turned on outside Hisar for Mac and Linux", async () => {
     api.getAgentSignIn.mockResolvedValue({ isAvailable: false, isEnabled: false, hasAccessibility: false });
     const wrapper = mount(CodingAgentsSection);
     await flushPromises();
     expect((wrapper.find('[data-testid="agent-sign-in-switch"]').element as HTMLInputElement).disabled).toBe(true);
-    expect(wrapper.find('[data-testid="agent-sign-in-note"]').text()).toBe("Only Hisar for Mac signs agents in to websites.");
+    expect(wrapper.find('[data-testid="agent-sign-in-note"]').text()).toBe("Only Hisar for Mac and Linux signs agents in to websites.");
+  });
+
+  it("asks Linux for X11 and a browser started with accessibility, not a permission", async () => {
+    Object.defineProperty(navigator, "platform", { configurable: true, value: "Linux x86_64" });
+    try {
+      api.getAgentSignIn.mockResolvedValue({ isAvailable: true, isEnabled: true, hasAccessibility: false });
+      const wrapper = mount(CodingAgentsSection);
+      await flushPromises();
+      expect(wrapper.find('[data-testid="agent-sign-in-accessibility"]').text()).toContain("This session has no X11 display with the XTest and X-Resource extensions, or no accessibility bus.");
+      expect(wrapper.find('[data-testid="open-accessibility-settings"]').exists()).toBe(false);
+
+      api.getAgentSignIn.mockResolvedValue({ isAvailable: true, isEnabled: true, hasAccessibility: true });
+      window.dispatchEvent(new Event("focus"));
+      await flushPromises();
+      expect(wrapper.find('[data-testid="agent-sign-in-ready"]').text()).toContain("ACCESSIBILITY_ENABLED=1 google-chrome --force-renderer-accessibility");
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(navigator, "platform", { configurable: true, value: "MacIntel" });
+    }
   });
 });
 

@@ -1,10 +1,13 @@
 import { Browser } from "@wailsio/runtime";
-import { ApprovalTouchIDService, TouchIDPromptService } from "../bindings/github.com/tryhisar/hisar/desktop";
+import { isMacPlatform } from "./util";
+import { ApprovalTouchIDService, SettingsWindowService, TouchIDPromptService } from "../bindings/github.com/tryhisar/hisar/desktop";
 import { Service as AgentService } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { ApprovalEvent, Status as SSHAgentStatus } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
+import type { MissingAgentKey } from "../bindings/github.com/tryhisar/hisar/core/sshagent";
 import { BrowserBridge, InviteLinkService, Service, UpdateService } from "../bindings/github.com/tryhisar/hisar/core/app";
 import type { BrowserInstallation } from "../bindings/github.com/tryhisar/hisar/core/browserprotocol";
 import { Service as CommandLineService } from "../bindings/github.com/tryhisar/hisar/desktop/commandline";
+import type { MasterPasswordFeedback, PasswordStrength } from "../bindings/github.com/tryhisar/hisar/core/item";
 import type {
   Installation as CommandLineInstallation,
   LauncherApp,
@@ -14,6 +17,8 @@ import { Service as HarnessService } from "../bindings/github.com/tryhisar/hisar
 import type { Agent as BoundCodingAgent } from "../bindings/github.com/tryhisar/hisar/desktop/harness";
 import { Service as LoginItemService } from "../bindings/github.com/tryhisar/hisar/desktop/loginitem";
 import type { Status as LoginItemStatus } from "../bindings/github.com/tryhisar/hisar/desktop/loginitem";
+import { Service as EmergencyKitReader } from "../bindings/github.com/tryhisar/hisar/desktop/kitreader";
+import type { AccountFields } from "../bindings/github.com/tryhisar/hisar/desktop/kitreader";
 import type {
   AccountDeletionPreview as BoundAccountDeletionPreview,
   AgentGrant,
@@ -35,6 +40,7 @@ import type {
   ImportPreview as BoundImportPreview,
   ImportProgress as BoundImportProgress,
   ImportSkippedEntry,
+  InviteLink,
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
@@ -54,9 +60,11 @@ import type {
   OrganizationMember,
   Organizations as BoundOrganizations,
   OrganizationSummary,
+  EmergencyKitStatus,
   PendingRecoverySummary,
   PasswordConfig,
   ReceivedShareInvitation,
+  RevealedSecretKey,
   SentOrganizationInvitation,
   SentShareInvitation,
   ShareAwaitingUnlock,
@@ -72,6 +80,7 @@ import type {
   ShareLink as BoundShareLink,
   ShareLinkField,
   ShareLinkRequest,
+  SignUpPolicy,
   SignUpResult,
   Status,
   Team as BoundTeam,
@@ -92,6 +101,7 @@ export type {
   AgentHost,
   AgentSignIn,
   ApprovalEvent,
+  MissingAgentKey,
   RememberedAgentSecret,
   CardDescription,
   CredentialChangeResult,
@@ -108,6 +118,7 @@ export type {
   ImportDuplicate,
   ImportFormat,
   ImportSkippedEntry,
+  InviteLink,
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
@@ -127,7 +138,10 @@ export type {
   OrganizationSummary,
   PasswordConfig,
   ReceivedShareInvitation,
+  RevealedSecretKey,
   PendingRecoverySummary,
+  EmergencyKitStatus,
+  SignUpPolicy,
   SentOrganizationInvitation,
   SentShareInvitation,
   ShareAwaitingUnlock,
@@ -150,6 +164,9 @@ export type {
 export type SSHKeyType = "ed25519" | "rsa";
 export type VaultRole = "owner" | "editor" | "reader";
 export type OrganizationRole = "admin" | "member";
+// MainWindowAction is what a Settings action leads to in the main window, which owns the vaults, the sharing panel and
+// pending recovery.
+export type MainWindowAction = "import" | "sharing" | "recovery" | "commit-signing";
 
 // ShareInvitations: waiting lists the shares this user accepted that the owner's app has not finished yet.
 export interface ShareInvitations {
@@ -222,7 +239,7 @@ function normalizeFavoriteItem(boundFavorite: BoundFavoriteItem): FavoriteItem {
   return { ...boundFavorite, item: normalizeItem(boundFavorite.item) };
 }
 
-export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, PairedBrowser };
+export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, MasterPasswordFeedback, PairedBrowser, PasswordStrength };
 
 export interface CommandLineStatus extends Omit<BoundCommandLineStatus, "allInstallation"> {
   allInstallation: CommandLineInstallation[];
@@ -261,12 +278,14 @@ function normalizeImportPreview(boundPreview: BoundImportPreview): ImportPreview
   return { ...boundPreview, groups: boundPreview.groups ?? [], allSkipped: boundPreview.allSkipped ?? [], allDuplicate: boundPreview.allDuplicate ?? [] };
 }
 
-export interface ImportProgress extends Omit<BoundImportProgress, "allFailed"> {
+export interface ImportProgress extends Omit<BoundImportProgress, "allFailed" | "allSkipped" | "allDuplicateOutcomes"> {
   allFailed: ImportSkippedEntry[];
+  allSkipped: ImportSkippedEntry[];
+  allDuplicateOutcomes: ImportSkippedEntry[];
 }
 
 function normalizeImportProgress(boundProgress: BoundImportProgress): ImportProgress {
-  return { ...boundProgress, allFailed: boundProgress.allFailed ?? [] };
+  return { ...boundProgress, allFailed: boundProgress.allFailed ?? [], allSkipped: boundProgress.allSkipped ?? [], allDuplicateOutcomes: boundProgress.allDuplicateOutcomes ?? [] };
 }
 
 export interface AccountDeletionPreview extends Omit<BoundAccountDeletionPreview, "ownedVaults" | "memberVaults" | "organizations"> {
@@ -287,10 +306,11 @@ function normalizeAccountDeletionPreview(boundPreview: BoundAccountDeletionPrevi
 export interface Organizations {
   organizations: OrganizationSummary[];
   invitations: OrganizationInvitation[];
+  isCached?: boolean;
 }
 
 function normalizeOrganizations(boundOrganizations: BoundOrganizations): Organizations {
-  return { organizations: boundOrganizations.organizations ?? [], invitations: boundOrganizations.invitations ?? [] };
+  return { organizations: boundOrganizations.organizations ?? [], invitations: boundOrganizations.invitations ?? [], isCached: boundOrganizations.isCached ?? false };
 }
 
 export interface Team extends Omit<BoundTeam, "members" | "vaults"> {
@@ -332,10 +352,14 @@ const wailsApi = {
   setAutoLock: (seconds: number): Promise<Status> => Service.SetAutoLock(seconds),
   getTheme: (): Promise<Theme> => Service.GetTheme(),
   setTheme: (appearance: string, color: string): Promise<Theme> => Service.SetTheme(appearance, color),
+  openEmergencyKit: (): Promise<AccountFields | null> => EmergencyKitReader.Open(),
   signIn: (server: string, email: string, secretKey: string, password: string): Promise<Status> =>
     Service.SignIn(server, email, secretKey, password),
   signUp: (invite: string, email: string, name: string, password: string): Promise<SignUpResult> =>
     Service.SignUp(invite, email, name, password),
+  signUpWithoutInvite: (server: string, email: string, name: string, password: string): Promise<SignUpResult> =>
+    Service.SignUpWithoutInvite(server, email, name, password),
+  getSignUpPolicy: (server: string): Promise<SignUpPolicy> => Service.GetSignUpPolicy(server),
   unlock: (password: string): Promise<Status> => Service.Unlock(password),
   lock: (): Promise<Status> => Service.Lock(),
   signOut: (): Promise<Status> => Service.SignOut(),
@@ -374,6 +398,7 @@ const wailsApi = {
   deletePasskey: async (vaultID: string, itemID: string, credentialID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.DeletePasskey(vaultID, itemID, credentialID)),
   generatePassword: (config: PasswordConfig): Promise<string> => Service.GeneratePassword(config),
+  ratePassword: (password: string): Promise<PasswordStrength> => Service.RatePassword(password),
   generateSSHKey: async (vaultID: string, title: string, keyType: SSHKeyType): Promise<ItemDetail> =>
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),
   importSSHKey: async (vaultID: string, title: string, privateKeyText: string, passphrase: string): Promise<ItemDetail> =>
@@ -432,6 +457,7 @@ const wailsApi = {
   respondSSHApproval: (requestID: string, isAuthorized: boolean, isRemembered: boolean): Promise<void> =>
     AgentService.RespondSSHApproval(requestID, isAuthorized, isRemembered),
   listAllPendingSSHApproval: async (): Promise<ApprovalEvent[]> => (await AgentService.ListPendingSSHApprovals()) ?? [],
+  listMissingAgentKeys: async (): Promise<MissingAgentKey[]> => (await AgentService.ListMissingAgentKeys()) ?? [],
   respondApprovalWithPassword: (requestID: string, password: string, isRemembered: boolean): Promise<void> =>
     AgentService.RespondApprovalWithPassword(requestID, password, isRemembered),
   setSSHApprovalRemembered: (requestID: string, isRemembered: boolean): Promise<void> => AgentService.SetSSHApprovalRemembered(requestID, isRemembered),
@@ -446,6 +472,17 @@ const wailsApi = {
     ApprovalTouchIDService.SetApprovalPromptFrame(x, y, width, height),
   clearApprovalTouchIDFrame: (): Promise<void> => ApprovalTouchIDService.ClearApprovalPromptFrame(),
   cancelApprovalTouchID: (): Promise<void> => ApprovalTouchIDService.CancelApprovalPrompt(),
+  // showSettingsWindow opens Settings in its own window and reports false where there is none (the preview), so Settings
+  // opens as an overlay instead. While Hisar is locked the window opens after the unlock.
+  showSettingsWindow: (sectionID: string): Promise<boolean> => SettingsWindowService.Show(sectionID),
+  hideSettingsWindow: (): Promise<void> => SettingsWindowService.Hide(),
+  // takeSettingsWindowRequest returns the section the Settings window was asked to open at ("" for its last), once, or null.
+  takeSettingsWindowRequest: async (): Promise<string | null> => {
+    const [sectionID, isRequested] = await SettingsWindowService.TakeOpenRequest();
+    return isRequested ? sectionID : null;
+  },
+  // openInMainWindow closes the Settings window and has the main window open what a Settings action leads to.
+  openInMainWindow: (action: MainWindowAction): Promise<void> => SettingsWindowService.OpenInMainWindow(action),
   getOneTimeCode: (vaultID: string, itemID: string): Promise<OneTimeCode> => Service.GetOneTimeCode(vaultID, itemID),
   copyField: (vaultID: string, itemID: string, fieldName: string): Promise<void> =>
     Service.CopyField(vaultID, itemID, fieldName),
@@ -462,15 +499,23 @@ const wailsApi = {
   clearTouchIDPromptFrame: (): Promise<void> => TouchIDPromptService.ClearPromptFrame(),
   cancelTouchIDPrompt: (): Promise<void> => TouchIDPromptService.CancelPrompt(),
   // hasNativeTouchIDView is true when macOS draws the Touch ID glyph over the prompt slot.
-  hasNativeTouchIDView: true,
+  hasNativeTouchIDView: isMacPlatform(),
   saveNewAccountEmergencyKit: (): Promise<string> => Service.SaveNewAccountEmergencyKit(),
   saveEmergencyKit: (password: string): Promise<string> => Service.SaveEmergencyKit(password),
+  revealSecretKey: (password: string): Promise<RevealedSecretKey> => Service.RevealSecretKey(password),
   forgetNewAccountSecretKey: (): Promise<void> => Service.ForgetNewAccountSecretKey(),
+  acknowledgeNewAccountRecovery: (): Promise<void> => Service.AcknowledgeNewAccountRecovery(),
+  authorizeNewAccountEmergencyKit: (password: string): Promise<void> => Service.AuthorizeNewAccountEmergencyKit(password),
+  authorizeNewAccountEmergencyKitWithBiometric: (): Promise<void> => Service.AuthorizeNewAccountEmergencyKitWithBiometric(),
+  revealNewAccountSecretKey: (): Promise<RevealedSecretKey> => Service.RevealNewAccountSecretKey(),
+  postponeNewAccountEmergencyKit: (): Promise<void> => Service.PostponeNewAccountEmergencyKit(),
+  hideEmergencyKitReminder: (): Promise<void> => Service.HideEmergencyKitReminder(),
   listPendingRecovery: async (): Promise<PendingRecoverySummary[]> => (await Service.ListPendingRecovery()) ?? [],
   resumePendingRecovery: (operationID: string, password: string, secretKey = "", priorSecretKey = ""): Promise<SignUpResult> => Service.ResumePendingRecoveryWithSecretKey(operationID, password, secretKey, priorSecretKey),
   savePendingRecoveryEmergencyKit: (operationID: string, password: string): Promise<string> => Service.SavePendingRecoveryEmergencyKit(operationID, password),
   acknowledgePendingRecovery: (operationID: string, password: string): Promise<void> => Service.AcknowledgePendingRecovery(operationID, password),
   discardPreparedRecovery: (operationID: string, password: string): Promise<void> => Service.DiscardPreparedRecovery(operationID, password),
+  checkMasterPassword: (password: string): Promise<MasterPasswordFeedback> => Service.CheckMasterPassword(password),
   changeMasterPassword: (currentPassword: string, newPassword: string): Promise<CredentialChangeResult> =>
     Service.ChangeMasterPassword(currentPassword, newPassword),
   replaceSecretKey: (password: string): Promise<CredentialChangeResult> => Service.ReplaceSecretKey(password),
@@ -484,9 +529,10 @@ const wailsApi = {
     normalizeBrowserStatus(await BrowserBridge.SetExactHostMatch(isExactHostMatch)),
   cancelBrowserPairing: (): Promise<void> => BrowserBridge.CancelBrowserPairing(),
   checkMinimumVersion: (): Promise<Status> => Service.CheckMinimumVersion(),
-  takePendingInvite: (): Promise<string> => InviteLinkService.TakePendingInvite(),
+  takePendingInvite: (): Promise<InviteLink | null> => InviteLinkService.TakePendingInvite(),
   getUpdateStatus: (): Promise<UpdateStatus> => UpdateService.GetUpdateStatus(),
   checkForUpdates: (): Promise<UpdateStatus> => UpdateService.CheckForUpdates(),
+  installUpdate: (): Promise<UpdateStatus> => UpdateService.InstallUpdate(),
   setAutomaticUpdateCheck: (isEnabled: boolean): Promise<UpdateStatus> => UpdateService.SetAutomaticUpdateCheck(isEnabled),
   getLoginItemStatus: (): Promise<LoginItemStatus> => LoginItemService.GetLoginItemStatus(),
   setOpenAtLogin: (isEnabled: boolean): Promise<LoginItemStatus> => LoginItemService.SetOpenAtLogin(isEnabled),
@@ -511,6 +557,8 @@ const wailsApi = {
   revokeAgentGrant: async (id: string): Promise<AgentGrant[]> => (await Service.RevokeAgentGrant(id)) ?? [],
   getAgentSignIn: (): Promise<AgentSignIn> => Service.GetAgentSignIn(),
   setAgentSignInEnabled: (isEnabled: boolean): Promise<AgentSignIn> => Service.SetAgentSignInEnabled(isEnabled),
+  getAlwaysAgentAccessWhileLocked: () => Service.GetAlwaysAgentAccessWhileLocked(),
+  setAlwaysAgentAccessWhileLocked: (isEnabled: boolean) => Service.SetAlwaysAgentAccessWhileLocked(isEnabled),
   listAllAgentHost: async (): Promise<AgentHost[]> => (await Service.ListAgentHosts()) ?? [],
   forgetAgentHost: async (path: string, teamID: string): Promise<AgentHost[]> => (await Service.ForgetAgentHost(path, teamID)) ?? [],
   listAllImportFormat: async (): Promise<ImportFormat[]> => (await Service.ListImportFormats()) ?? [],
@@ -530,13 +578,9 @@ const wailsApi = {
 export const api: typeof wailsApi = { ...wailsApi };
 
 export function getErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  if (typeof error === "string" && error) {
-    return error;
-  }
-  return "Something went wrong";
+  const message = (error instanceof Error ? error.message : typeof error === "string" ? error : "").trim() || "Something went wrong";
+  const sentence = message[0].toUpperCase() + message.slice(1);
+  return /[.?!]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
 export function createEmptyAddress(): ItemAddress {

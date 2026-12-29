@@ -74,12 +74,21 @@ export interface AgentSession {
 
 /**
  * AgentSignIn is Settings → Coding agents → Website sign-in. IsAvailable: this app can fill browser windows (Hisar for
- * Mac). HasAccessibility: the system lets it.
+ * Mac and Linux). HasAccessibility: the system lets it (Mac: the Accessibility permission; Linux: an X11 display and the
+ * accessibility bus).
  */
 export interface AgentSignIn {
     "isAvailable": boolean;
     "isEnabled": boolean;
     "hasAccessibility": boolean;
+}
+
+/**
+ * AlwaysAgentAccessWhileLocked reports whether this device can keep Always permissions active while locked.
+ */
+export interface AlwaysAgentAccessWhileLocked {
+    "isAvailable": boolean;
+    "isEnabled": boolean;
 }
 
 export interface BrowserPairingRequest {
@@ -154,6 +163,45 @@ export interface Device {
     "createdAt": string;
     "lastSeenAt": string;
     "isCurrent": boolean;
+}
+
+/**
+ * EmergencyKitStatus is the Emergency Kit this device still owes for the installed account: the account's own sign-up or
+ * Secret Key replacement, kept in protected storage, whose kit delivery is not acknowledged yet.
+ */
+export interface EmergencyKitStatus {
+    "operationId": string;
+
+    /**
+     * Kind is "signup" or "replace-secret-key".
+     */
+    "kind": string;
+
+    /**
+     * SavedBy is how the platform confirmed a delivery: "file", "print" or "share"; "" before one.
+     */
+    "savedBy": string;
+
+    /**
+     * PostponedAt is when the kit was first left unsaved, RFC 3339 in UTC: the first Save later, or the first unlock that
+     * found it still owed; "" before either.
+     */
+    "postponedAt": string;
+
+    /**
+     * Reminder is "new", "3-days" or "14-days" after PostponedAt.
+     */
+    "reminder": string;
+
+    /**
+     * IsAuthorized: this unlock may show the Secret Key, save the kit and acknowledge it without asking again.
+     */
+    "isAuthorized": boolean;
+
+    /**
+     * IsReminderHidden: Not now hid the reminder until the next lock.
+     */
+    "isReminderHidden": boolean;
 }
 
 /**
@@ -284,6 +332,8 @@ export interface ImportProgress {
     "leftBehindCount": number;
     "isDone": boolean;
     "allFailed": ImportSkippedEntry[] | null;
+    "allSkipped": ImportSkippedEntry[] | null;
+    "allDuplicateOutcomes": ImportSkippedEntry[] | null;
 
     /**
      * IsSourceKept: the file is not offered for deletion, see ImportPreview.
@@ -304,6 +354,19 @@ export interface ImportSourceGroup {
     "vaultId": string;
     "vaultName": string;
     "members": VaultMember[] | null;
+}
+
+/**
+ * InviteLink is a hisar://invite link. Invite is what Create account accepts: the invite link on its server, or the
+ * bare code for the default server. Server is that server's origin. Invitation is InviteForOrganization or
+ * InviteForShare when an organization or a vault share invitation sent the link, and Email is then the address it is
+ * for: an app signed in to that account on that server shows the invitation instead.
+ */
+export interface InviteLink {
+    "invite": string;
+    "server": string;
+    "invitation": string;
+    "email": string;
 }
 
 /**
@@ -615,6 +678,11 @@ export interface OrganizationSummary {
 export interface Organizations {
     "organizations": OrganizationSummary[] | null;
     "invitations": OrganizationInvitation[] | null;
+
+    /**
+     * IsCached means only saved organization IDs and names are available, not live membership or invitations.
+     */
+    "isCached"?: boolean;
 }
 
 export interface PairedBrowser {
@@ -631,7 +699,9 @@ export interface PasswordConfig {
 }
 
 /**
- * PendingRecoverySummary contains no recovery factor or bearer. It is safe to show while signed out.
+ * PendingRecoverySummary contains no recovery factor or bearer. It is safe to show while signed out. KitSaved is kept for
+ * older apps; SavedBy ("file", "print" or "share") is the delivery a platform confirmed, and only it counts. PostponedAt is
+ * when the installed account's kit was first left unsaved, RFC 3339 in UTC.
  */
 export interface PendingRecoverySummary {
     "operationId": string;
@@ -642,6 +712,8 @@ export interface PendingRecoverySummary {
     "name": string;
     "phase": string;
     "kitSaved": boolean;
+    "savedBy"?: string;
+    "postponedAt"?: string;
     "problems": string[] | null;
     "manualUnlock": boolean;
     "keychainProtected": boolean;
@@ -707,6 +779,12 @@ export interface RemovedVaultNotice {
     "id": string;
     "name": string;
     "message": string;
+}
+
+export interface RevealedSecretKey {
+    "secretKey": string;
+    "qrPayload": string;
+    "qrCode": string;
 }
 
 /**
@@ -799,6 +877,26 @@ export interface ShareLinkRequest {
     "passphrase": string;
 }
 
+/**
+ * SignUpPolicy is who may create an account on a server without an invitation.
+ */
+export interface SignUpPolicy {
+    /**
+     * Server is the canonical server address, with its path prefix, e.g. http://127.0.0.1:19400/sub.
+     */
+    "server": string;
+
+    /**
+     * Host is the server as the forms show it, without https://.
+     */
+    "host": string;
+
+    /**
+     * Mode is "open", "invite", "setup" or "unknown" (a server without the policy route, or a mode this app does not know).
+     */
+    "mode": string;
+}
+
 export interface SignUpResult {
     "status": Status;
     "secretKey": string;
@@ -822,6 +920,12 @@ export interface Status {
     "biometricSetupError"?: string;
 
     /**
+     * BiometricUnavailableReason says why biometric unlock is unavailable when the platform can tell ("No fingerprint is
+     * enrolled…"); empty when it is available or the platform cannot say.
+     */
+    "biometricUnavailableReason"?: string;
+
+    /**
      * IsOffline: the server could not be reached, so vaults and items come from this device's encrypted cache.
      */
     "isOffline": boolean;
@@ -840,6 +944,17 @@ export interface Status {
      * UpdateRequired is set once the server refused this version; nothing works until Hisar updates.
      */
     "updateRequired": UpdateRequirement | null;
+
+    /**
+     * EmergencyKit is the Emergency Kit this device still owes for the installed account; nil when none is owed.
+     */
+    "emergencyKit"?: EmergencyKitStatus | null;
+
+    /**
+     * BiometricOfferAvailable: the optional biometric offer after a new account's kit screen can turn biometric unlock on
+     * without the master password, because this unlock still holds the account unlock key and biometric unlock is off.
+     */
+    "biometricOfferAvailable"?: boolean;
 }
 
 export interface Team {
@@ -899,6 +1014,13 @@ export interface UpdateStatus {
     "hasChecked": boolean;
     "availableVersion": string;
     "downloadURL": string;
+
+    /**
+     * InstallKind is how InstallUpdate installs AvailableVersion: "appimage" replaces Hisar and starts it again;
+     * "deb", "rpm" and "flatpak" open the verified package in the system's software installer. Empty: the user
+     * downloads it from DownloadURL.
+     */
+    "installKind": string;
 }
 
 /**

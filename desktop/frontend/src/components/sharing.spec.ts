@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import type { VaultSummary } from "../api";
+import ShareRecipientConfirmation from "./ShareRecipientConfirmation.vue";
 import {
   createApiMock,
   createDevice,
@@ -45,6 +46,7 @@ function resetStore(familyRole = "owner"): void {
     status: createStatus("unlocked"),
     allVault: createVaultList(familyRole),
     selectedVaultID: "family",
+    listVaultID: "family",
     allItem: [createItem()],
     selectedItem: null,
     editorMode: "view",
@@ -58,6 +60,7 @@ function resetStore(familyRole = "owner"): void {
     allPerson: [],
     shareInvitations: { received: [], sent: [], completionError: "" },
     allDevice: [],
+    sharingErrors: {},
   });
 }
 
@@ -84,12 +87,87 @@ beforeEach(() => {
 });
 
 describe("Vault sharing panel", () => {
+  it("resends the pending row's vault, email and role and keeps failures at that row", async () => {
+    api.shareVault.mockRejectedValueOnce(new Error("Send failed"));
+    const wrapper = await openSharingPanel();
+    const row = wrapper.find('[data-testid="vault-invitation-invitation-to-dave"]');
+    expect(row.text()).toContain("Expires in");
+    expect(row.find('.member-email').attributes("title")).toBeTruthy();
+    await row.find('[data-testid="resend-invitation-invitation-to-dave"]').trigger("click");
+    await flushPromises();
+    expect(api.shareVault).toHaveBeenCalledWith("family", "dave@example.com", "reader");
+    expect(row.find('[role="alert"]').text()).toContain("Send failed");
+    expect(store.errorMessage).toBe("");
+    wrapper.unmount();
+  });
+
+  it("keeps invitation failures beside the form without an alert behind the panel", async () => {
+    api.shareVault.mockRejectedValueOnce(new Error("The invitation could not be sent."));
+    const wrapper = await openSharingPanel();
+    await wrapper.find('[data-testid="new-member-email"]').setValue("carol@example.com");
+    await wrapper.find('[data-testid="add-member"]').trigger("submit");
+    await flushPromises();
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="add-member"] [role="alert"]').text()).toContain("The invitation could not be sent.");
+    expect(store.errorMessage).toBe("");
+    await wrapper.find('[aria-label="Dismiss invitation error"]').trigger("click");
+    expect(wrapper.findAll('[role="alert"]')).toHaveLength(0);
+    store.sharingErrors.invite = "Another failure";
+    await wrapper.find('[aria-label="Close sharing"]').trigger("click");
+    expect(store.sharingErrors).toEqual({});
+    expect(store.errorMessage).toBe("");
+    wrapper.unmount();
+  });
+
+  it("keeps role failures at the affected member", async () => {
+    api.changeVaultMemberRole.mockRejectedValueOnce(new Error("Cannot change this role."));
+    const wrapper = await openSharingPanel();
+    await wrapper.find('[data-testid="role-select-BOB222"]').setValue("reader");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="vault-member-BOB222"] [role="alert"]').text()).toContain("Cannot change this role.");
+    expect(store.errorMessage).toBe("");
+    wrapper.unmount();
+  });
+
+  it("does not report zero members while loading sharing", async () => {
+    api.listAllVaultMember.mockReturnValue(new Promise(() => undefined));
+    const wrapper = mount(MainView, { attachTo: document.body });
+    await wrapper.find('[data-testid="share-vault"]').trigger("click");
+    const panel = wrapper.find('[data-testid="vault-sharing-panel"]');
+    expect(panel.text()).toContain("Loading members…");
+    expect(panel.find('[data-testid="sharing-member-count"]').exists()).toBe(false);
+    wrapper.unmount();
+    store.isBusy = false;
+  });
+
+  it("contains a nested recipient review and returns to the still-open sharing panel", async () => {
+    api.listAllShareInvitation.mockResolvedValue({ received: [], sent: [createSentShareInvitation({ id: "reviewed", requiresConfirmation: true, state: "accepted" })], completionError: "" });
+    const wrapper = await openSharingPanel();
+    const review = wrapper.find('[data-testid="review-share-reviewed"]');
+    (review.element as HTMLElement).focus();
+    await review.trigger("click");
+    await flushPromises();
+    const confirmation = wrapper.find('[data-testid="share-recipient-confirmation"]');
+    const all = confirmation.findAll("button").map((button) => button.element);
+    expect(all.map((button) => button.textContent)).toEqual(["Cancel", "Codes don't match", "Give access"]);
+    expect(document.activeElement).toBe(all[0]);
+    for (const shiftKey of [false, false, true, true]) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true }));
+      expect(all).toContain(document.activeElement);
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="share-recipient-confirmation"]').exists()).toBe(false);
+    expect(store.isSharingOpen).toBe(true);
+    expect(document.activeElement).toBe(review.element);
+    wrapper.unmount();
+  });
   it("lists the members with initials, role and a you tag", async () => {
     const wrapper = await openSharingPanel();
     expect(api.listAllVaultMember).toHaveBeenCalledWith("family");
     const panel = wrapper.find('[data-testid="vault-sharing-panel"]');
     expect(panel.text()).toContain("Share “Family”");
-    expect(panel.text()).toContain("2 members");
+    expect(panel.find('[data-testid="sharing-member-count"]').text()).toBe("2 members");
 
     const own = panel.find('[data-testid="vault-member-ALICE1"]');
     expect(own.text()).toContain("you");
@@ -102,6 +180,31 @@ describe("Vault sharing panel", () => {
     expect(bob.text()).toContain("bob@example.com");
     expect(bob.text()).not.toContain("you");
     expect((bob.find('[data-testid="role-select-BOB222"]').element as HTMLSelectElement).value).toBe("editor");
+    for (const role of panel.findAll("select.role-select")) {
+      expect(role.attributes("aria-describedby")).toBe("sharing-role-legend");
+    }
+    expect(panel.get("#sharing-role-legend").text()).toBe("Readers view items, editors also change them, owners also share, rename and delete the vault.");
+    expect(panel.findAll("#sharing-role-legend")).toHaveLength(1);
+    expect(panel.text()).not.toContain("Editors can add and change items");
+    store.allVaultMember = [store.allVaultMember[0]!];
+    await flushPromises();
+    expect(panel.find('[data-testid="sharing-member-count"]').text()).toBe("1 member");
+    wrapper.unmount();
+  });
+
+  it("announces a changed key before the security code is expanded", async () => {
+    api.listAllVaultMember.mockResolvedValue([createVaultMember(), createVaultMember({ ...testBob, isKeyChanged: true })]);
+    const wrapper = await openSharingPanel();
+    const member = wrapper.get('[data-testid="vault-member-BOB222"]');
+    const warning = member.get("#member-key-warning-BOB222");
+    expect(warning.text()).toBe("Key changed. Hisar stopped sharing with them.");
+    const toggle = member.get('[data-testid="security-code-toggle-BOB222"]');
+    expect(toggle.attributes("aria-describedby")).toBe(warning.attributes("id"));
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(member.find('[data-testid="security-code-detail"]').exists()).toBe(false);
+    await toggle.trigger("click");
+    expect(member.findAll("#member-key-warning-BOB222")).toHaveLength(1);
+    expect(member.text()).not.toContain("until you compare");
     wrapper.unmount();
   });
 
@@ -112,9 +215,9 @@ describe("Vault sharing panel", () => {
     expect(api.listAllPerson).not.toHaveBeenCalled();
     const sendButton = wrapper.find('[data-testid="send-share-invitation"]');
     expect(sendButton.attributes("disabled")).toBeDefined();
-    expect(sendButton.text()).toBe("Share");
+    expect(sendButton.text()).toBe("Send invitation");
     expect(wrapper.find('[data-testid="add-member"]').text()).toContain("Invite by email");
-    expect(wrapper.find('[data-testid="add-member"]').text()).toContain("Shares this vault.");
+    expect(wrapper.find('[data-testid="add-member"] .hint').text()).toBe("They get an email and accept in Hisar; without an account they create one first.");
 
     await wrapper.find('[data-testid="new-member-email"]').setValue("carol@example.com");
     await wrapper.find('[data-testid="new-member-role"]').setValue("reader");
@@ -146,6 +249,31 @@ describe("Vault sharing panel", () => {
     wrapper.unmount();
   });
 
+  it("stages Owner changes, cancels without a request and keeps a refusal visible", async () => {
+    const wrapper = await openSharingPanel();
+    const select = wrapper.find('[data-testid="role-select-BOB222"]');
+    await select.setValue("owner");
+    expect(api.changeVaultMemberRole).not.toHaveBeenCalled();
+    expect((select.element as HTMLSelectElement).value).toBe("editor");
+    expect(wrapper.find('[data-testid="role-confirmation"]').text()).toContain("rename and delete this vault");
+    await wrapper.find('[data-testid="role-confirmation"] .ghost').trigger("click");
+    expect(wrapper.find('[data-testid="role-confirmation"]').exists()).toBe(false);
+    expect(api.changeVaultMemberRole).not.toHaveBeenCalled();
+    await select.setValue("owner");
+    api.changeVaultMemberRole.mockRejectedValueOnce(new Error("Sharing stopped"));
+    await wrapper.find('[data-testid="confirm-role-change"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="role-confirmation"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Sharing stopped");
+    expect((select.element as HTMLSelectElement).value).toBe("editor");
+    api.changeVaultMemberRole.mockResolvedValue(undefined);
+    await wrapper.find('[data-testid="confirm-role-change"]').trigger("click");
+    await flushPromises();
+    expect(api.changeVaultMemberRole).toHaveBeenLastCalledWith("family", "BOB222", "owner");
+    expect(wrapper.find('[data-testid="role-confirmation"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("changes a member's role", async () => {
     api.changeVaultMemberRole.mockResolvedValue(undefined);
     const wrapper = await openSharingPanel();
@@ -162,7 +290,8 @@ describe("Vault sharing panel", () => {
     const wrapper = await openSharingPanel();
     await wrapper.find('[data-testid="remove-member-BOB222"]').trigger("click");
     const confirmation = wrapper.find('[data-testid="remove-confirmation"]');
-    expect(confirmation.text()).toContain("Removing Bob re-encrypts this vault with a new key");
+    expect(confirmation.text()).toContain(`${testBob.name} is removed from “Family”`);
+    expect(confirmation.text()).toContain(`${testBob.name} can still read copies their devices already downloaded`);
     expect(api.removeVaultMember).not.toHaveBeenCalled();
 
     await confirmation.find("button.ghost").trigger("click");
@@ -196,7 +325,7 @@ describe("Vault sharing panel", () => {
     await toggle.trigger("click");
     const detail = wrapper.find('[data-testid="security-code-detail"]');
     expect(detail.find('[data-testid="security-code"]').text()).toBe("C0FF EE12 3456 789A");
-    expect(detail.text()).toContain("Compare this code with Bob in person or over a channel you trust");
+    expect(detail.text()).toContain(`Ask ${testBob.name} for the security code Hisar shows for their own account (Settings → People, the row marked you)`);
     expect(toggle.attributes("aria-expanded")).toBe("true");
     await toggle.trigger("click");
     expect(wrapper.find('[data-testid="security-code-detail"]').exists()).toBe(false);
@@ -220,6 +349,7 @@ describe("Vault sharing panel", () => {
 
   it("explains that personal vaults are private instead of offering to share", async () => {
     store.selectedVaultID = "personal";
+    store.listVaultID = "personal";
     const wrapper = mount(MainView, { attachTo: document.body });
     expect(wrapper.find('[data-testid="share-vault"]').exists()).toBe(false);
     const privateBadge = wrapper.find('[data-testid="personal-vault-private"]');
@@ -240,12 +370,76 @@ describe("Vault sharing panel", () => {
   });
 });
 
-describe("Share invitation banner", () => {
-  it("reviews the concrete recipient and sends only that displayed authorization", async () => {
+describe("Recipient review", () => {
+  const invitation = createSentShareInvitation({ id: "reviewed", state: "accepted", requiresConfirmation: true, recipientId: "NEW123", securityCode: "1111 2222 3333 4444", reviewToken: "exact-reviewed-context", email: "new@example.com", role: "reader" });
+
+  async function review() {
+    const wrapper = mount(ShareRecipientConfirmation, { props: { invitation }, attachTo: document.body });
+    await wrapper.find('[data-testid="review-share-reviewed"]').trigger("click");
+    return wrapper;
+  }
+
+  it("cancels a mismatched invitation without confirming its recipient", async () => {
+    api.cancelShareInvitation.mockResolvedValue(undefined);
+    const wrapper = await review();
+    expect(wrapper.find('[data-testid="review-security-code"]').text()).toBe(invitation.securityCode);
+    await wrapper.find('[data-testid="share-recipient-mismatch"]').trigger("click");
+    await flushPromises();
+    expect(api.cancelShareInvitation).toHaveBeenCalledWith(invitation.id);
+    expect(api.confirmShareRecipient).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="share-recipient-confirmation"]').exists()).toBe(false);
+    expect(store.noticeMessage).toBe("Cancelled the invitation to new@example.com.");
+    wrapper.unmount();
+  });
+
+  it("keeps a failed mismatch cancellation in the review without granting access", async () => {
+    api.cancelShareInvitation.mockRejectedValueOnce(new Error("Couldn't cancel while offline"));
+    const wrapper = await review();
+    await wrapper.find('[data-testid="share-recipient-mismatch"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="share-recipient-confirmation"] [role="alert"]').text()).toContain("Couldn't cancel while offline");
+    expect(api.confirmShareRecipient).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("dismisses without changing the invitation", async () => {
+    const wrapper = await review();
+    await wrapper.find(".actions .ghost").trigger("click");
+    expect(wrapper.find('[data-testid="share-recipient-confirmation"]').exists()).toBe(false);
+    expect(api.cancelShareInvitation).not.toHaveBeenCalled();
+    expect(api.confirmShareRecipient).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("keeps a stale-token refusal visible and sends only the displayed token", async () => {
+    api.confirmShareRecipient.mockRejectedValueOnce(new Error("Review this recipient again"));
+    const wrapper = await review();
+    await wrapper.find('[data-testid="confirm-share-recipient"]').trigger("click");
+    await flushPromises();
+    expect(api.confirmShareRecipient).toHaveBeenCalledWith(invitation.id, invitation.reviewToken);
+    expect(wrapper.find('[data-testid="share-recipient-confirmation"] [role="alert"]').text()).toContain("Review this recipient again");
+    expect(api.cancelShareInvitation).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
+
+describe("Inbox", () => {
+  async function openInbox(wrapper: VueWrapper): Promise<void> {
+    await wrapper.find('[data-testid="open-inbox"]').trigger("click");
+    await flushPromises();
+  }
+
+  it("reviews the concrete recipient from the Inbox and sends only that displayed authorization", async () => {
     const invitation = createSentShareInvitation({ id: "new-recipient", state: "accepted", requiresConfirmation: true, recipientId: "NEW123", securityCode: "1111 2222 3333 4444", reviewToken: "exact-reviewed-context", email: "new@example.com", role: "reader" });
     store.shareInvitations = { received: [], sent: [invitation], completionError: "" };
+    api.listAllShareInvitation.mockResolvedValue({ received: [], sent: [invitation], completionError: "" });
     api.confirmShareRecipient.mockResolvedValue(undefined);
     const wrapper = mount(MainView, { attachTo: document.body });
+    expect(wrapper.find('[data-testid="inbox-count"]').text()).toBe("1");
+    expect(wrapper.find('[data-testid="review-share-new-recipient"]').exists()).toBe(false);
+    await openInbox(wrapper);
+    expect(wrapper.find('[data-testid="settings-page-people"]').isVisible()).toBe(true);
+    expect(wrapper.find('[data-testid="people-invitation-badge"]').text()).toBe("1");
     expect(api.confirmShareRecipient).not.toHaveBeenCalled();
     await wrapper.find('[data-testid="review-share-new-recipient"]').trigger("click");
     const dialog = wrapper.find('[data-testid="share-recipient-confirmation"]');
@@ -258,41 +452,47 @@ describe("Share invitation banner", () => {
     await wrapper.find('[data-testid="confirm-share-recipient"]').trigger("click");
     await flushPromises();
     expect(api.confirmShareRecipient).toHaveBeenCalledWith("new-recipient", "exact-reviewed-context");
+    expect(wrapper.find('[data-testid="people-invitation-badge"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="open-inbox"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it("shows received invitations above the vaults and accepts or declines them", async () => {
-    store.shareInvitations = { received: [createReceivedShareInvitation(), createReceivedShareInvitation({ id: "from-dave", invitedByName: "", invitedByEmail: "dave@example.com", role: "reader" })], sent: [], completionError: "" };
+  it("counts received invitations on the Inbox, not above the vaults, and answers them in Settings → People", async () => {
+    const allReceived = [createReceivedShareInvitation(), createReceivedShareInvitation({ id: "from-dave", invitedByName: "", invitedByEmail: "dave@example.com", role: "reader" })];
+    store.shareInvitations = { received: allReceived, sent: [], completionError: "" };
+    api.listAllShareInvitation.mockResolvedValueOnce({ received: allReceived, sent: [], completionError: "" }).mockResolvedValue({ received: [], sent: [], completionError: "" });
     api.acceptShareInvitation.mockResolvedValue(undefined);
     api.declineShareInvitation.mockResolvedValue(undefined);
-    api.listAllShareInvitation.mockResolvedValue({ received: [], sent: [], completionError: "" });
     const wrapper = mount(MainView, { attachTo: document.body });
-    const banner = wrapper.find('[data-testid="share-invitation-banner"]');
-    expect(banner.text()).toContain("Carol shared a vault with you as editor");
-    expect(banner.text()).toContain("dave@example.com shared a vault with you as reader");
+    expect(wrapper.find(".sidebar").text()).not.toContain("shared a vault");
+    expect(wrapper.find('[data-testid="inbox-count"]').text()).toBe("2");
+    expect(wrapper.find('[data-testid="inbox-count"]').attributes("aria-label")).toBe("2 waiting for you");
+    await openInbox(wrapper);
+    expect(wrapper.find('[data-testid="received-invitations"]').text()).toContain("dave@example.com shared a vault with you");
 
-    await wrapper.find('[data-testid="banner-decline-from-dave"]').trigger("click");
+    await wrapper.find('[data-testid="decline-invitation-from-dave"]').trigger("click");
     await flushPromises();
     expect(api.declineShareInvitation).toHaveBeenCalledWith("from-dave");
     store.shareInvitations = { received: [createReceivedShareInvitation()], sent: [], completionError: "" };
     await flushPromises();
-    await wrapper.find('[data-testid="banner-accept-invitation-from-carol"]').trigger("click");
+    expect(wrapper.find('[data-testid="inbox-count"]').text()).toBe("1");
+    await wrapper.find('[data-testid="accept-invitation-invitation-from-carol"]').trigger("click");
     await flushPromises();
     expect(api.acceptShareInvitation).toHaveBeenCalledWith("invitation-from-carol");
-    expect(wrapper.find('[data-testid="share-invitation-banner"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="open-inbox"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it("is hidden without invitations", () => {
+  it("is hidden when nothing is in it", () => {
     const wrapper = mount(MainView, { attachTo: document.body });
-    expect(wrapper.find('[data-testid="share-invitation-banner"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="open-inbox"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it("tells the recipient whose Hisar the share is waiting for and since when", () => {
+  it("tells the recipient whose Hisar the share is waiting for and since when", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-11T10:00:00Z"));
-    store.shareInvitations = {
+    const shareInvitations = {
       received: [],
       sent: [],
       waiting: [
@@ -301,16 +501,22 @@ describe("Share invitation banner", () => {
       ],
       completionError: "",
     };
+    store.shareInvitations = structuredClone(shareInvitations);
+    api.listAllShareInvitation.mockResolvedValue(structuredClone(shareInvitations));
     const wrapper = mount(MainView, { attachTo: document.body });
-    expect(wrapper.find('[data-testid="banner-waiting-from-carol"]').text()).toBe("Waiting for Carol's Hisar to finish sharing · accepted 2 h ago");
-    expect(wrapper.find('[data-testid="banner-waiting-from-dave"]').text()).toContain("Waiting for dave@example.com's Hisar to finish sharing · accepted 5 min ago");
-    expect(wrapper.find('[data-testid="share-invitation-banner"] button').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="inbox-count"]').exists()).toBe(false);
+    await openInbox(wrapper);
+    expect(wrapper.find('[data-testid="waiting-invitation-from-carol"] .title-text').text()).toBe("Waiting for Carol's Hisar to finish sharing");
+    expect(wrapper.find('[data-testid="waiting-invitation-from-carol"]').text()).toContain("Accepted 2 h ago");
+    expect(wrapper.find('[data-testid="waiting-invitation-from-dave"]').text()).toContain("Waiting for dave@example.com's Hisar to finish sharing");
+    expect(wrapper.find('[data-testid="waiting-invitation-from-dave"]').text()).toContain("Accepted 5 min ago");
+    expect(wrapper.find('[data-testid="waiting-invitation-from-dave"] button').exists()).toBe(false);
     wrapper.unmount();
     vi.useRealTimers();
   });
 
-  it("tells the owner when an accepted share could not be finished", () => {
-    store.shareInvitations = {
+  it("tells the owner when an accepted share could not be finished", async () => {
+    const shareInvitations = {
       received: [],
       sent: [
         createSentShareInvitation({ id: "to-erin", email: "erin@example.com", recipientName: "Erin", state: "accepted", vaultName: "Work", acceptedAt: "2026-10-11T08:00:00Z" }),
@@ -319,12 +525,14 @@ describe("Share invitation banner", () => {
       ],
       completionError: "the signing key of erin@example.com changed since you last shared with them",
     };
+    store.shareInvitations = structuredClone(shareInvitations);
+    api.listAllShareInvitation.mockResolvedValue(structuredClone(shareInvitations));
     const wrapper = mount(MainView, { attachTo: document.body });
-    expect(wrapper.find('[data-testid="banner-accepted-to-erin"]').text()).toBe(
-      "Erin accepted your invitation to Work. Hisar couldn't finish sharing: the signing key of erin@example.com changed since you last shared with them",
+    await openInbox(wrapper);
+    expect(wrapper.find('[data-testid="share-completion-error"]').text()).toBe(
+      "Could not finish sharing: the signing key of erin@example.com changed since you last shared with them",
     );
-    expect(wrapper.find('[data-testid="banner-accepted-to-frank"]').text()).toBe("Frank accepted your invitation to Family. Finishing sharing…");
-    expect(wrapper.find('[data-testid="banner-accepted-invitation-to-dave"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="sent-invitation-to-frank"]').text()).toContain("Family · Accepted · Hisar is finishing sharing");
     wrapper.unmount();
   });
 });
@@ -340,8 +548,8 @@ describe("Lock screen", () => {
     await flushPromises();
     const banner = wrapper.find('[data-testid="share-awaiting-unlock"]');
     expect(banner.findAll("li").map((row) => row.text())).toEqual([
-      "Ada accepted your invitation to a vault — unlock to finish sharing",
-      "bo@example.com accepted your invitation to a vault — unlock to finish sharing",
+      "Ada accepted your invitation to a vault. Unlock to finish sharing.",
+      "bo@example.com accepted your invitation to a vault. Unlock to finish sharing.",
     ]);
 
     api.listAllShareAwaitingUnlock.mockResolvedValue([]);
@@ -380,6 +588,32 @@ describe("Lock screen", () => {
 });
 
 describe("Settings people and devices", () => {
+  it("resends from People using the row's vault rather than the selected vault", async () => {
+    api.shareVault.mockResolvedValue(undefined);
+    store.selectedVaultID = "personal";
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    await wrapper.find('[data-testid="resend-invitation-invitation-to-dave"]').trigger("click");
+    await flushPromises();
+    expect(api.shareVault).toHaveBeenCalledWith("family", "dave@example.com", "reader");
+    expect(api.listAllVaultMember).not.toHaveBeenCalledWith("personal");
+    wrapper.unmount();
+  });
+
+  it("labels expired received invitations and prevents acceptance; accepted sent rows cannot resend", async () => {
+    api.listAllShareInvitation.mockResolvedValue({
+      received: [createReceivedShareInvitation({ expiresAt: new Date(Date.now() - 1000).toISOString() })],
+      sent: [createSentShareInvitation({ state: "accepted", requiresConfirmation: true })], completionError: "",
+    });
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    const received = wrapper.find('[data-testid="received-invitation-invitation-from-carol"]');
+    expect(received.text()).toContain("Expired");
+    expect(received.find('[data-testid="accept-invitation-invitation-from-carol"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[data-testid="resend-invitation-invitation-to-dave"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   beforeEach(() => {
     api.listAllDevice.mockResolvedValue([
       createDevice(),
@@ -408,8 +642,34 @@ describe("Settings people and devices", () => {
     api.listAllShareInvitation.mockResolvedValue({ received: [], sent: [], completionError: "" });
     const wrapper = mount(SettingsPanel);
     await flushPromises();
-    expect(wrapper.find('[data-testid="people-empty-hint"]').text()).toContain("People appear here once you share a vault with them");
+    expect(wrapper.find('[data-testid="people-empty-hint"]').text()).toBe("Nobody else yet. Share a vault to see the people you share with here.");
+    expect(wrapper.find('[data-testid="person-ALICE1"] [data-testid="person-security-code"]').text()).toBe(createPerson().securityCode);
     expect(wrapper.find('[data-testid="sent-invitations"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("shows the device's own code beside an accepted first invitation", async () => {
+    api.listAllPerson.mockResolvedValue([createPerson({ securityCode: "1234 5678 9012 3456" })]);
+    api.listAllShareInvitation.mockResolvedValue({
+      received: [], sent: [], completionError: "",
+      waiting: [{ id: "first", role: "editor", invitedByName: "Bob", invitedByEmail: "bob@example.com", acceptedAt: "" }],
+    });
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="waiting-invitation-first"] [data-testid="waiting-security-code"]').text()).toBe("1234 5678 9012 3456");
+    expect(wrapper.find('[data-testid="person-ALICE1"] [data-testid="person-security-code"]').text()).toBe("1234 5678 9012 3456");
+    wrapper.unmount();
+  });
+
+  it("does not replace loading people with the nobody-else hint", async () => {
+    api.listAllPerson.mockReturnValue(new Promise(() => {}));
+    const wrapper = mount(SettingsPanel);
+    await flushPromises();
+    store.isBusy = true;
+    await flushPromises();
+    expect(wrapper.find('[data-testid="people-section"]').text()).toContain("Loading people…");
+    expect(wrapper.find('[data-testid="people-empty-hint"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="person-security-code"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

@@ -1,7 +1,30 @@
 import type { IconName } from "./components/AppIcon.vue";
+import type { EmergencyKitStatus } from "./api";
+
+// biometricConsent is the Security screen's explanation of fingerprint unlock, worded for the platform's biometric.
+export function biometricConsent(): string {
+  return isMacPlatform()
+    ? "Touch ID unlocks Hisar after it locks, so you type your master password less often. Any fingerprint set up for your account on this Mac can unlock Hisar. Hisar still asks for your master password when it starts and at least every 14 days. Changing these fingerprints turns off Touch ID unlock until you turn it on again with your master password. You can change this later in Settings, Security."
+    : "Your fingerprint unlocks Hisar after it locks, so you type your master password less often. Any finger enrolled for your account on this computer can unlock Hisar. Hisar asks for your master password after it starts and at least every 14 days, and keeps the fingerprint key only while it runs.";
+}
 
 // themes.json defines tile0 to tile9 with their text colours for every theme.
 const tileColorCount = 10;
+
+const builtInReferenceNames: Record<string, true> = {
+  username: true, password: true, url: true, notes: true,
+  "one-time code": true, "public key": true, fingerprint: true, "connection string": true,
+};
+
+export function customFieldNameWarning(fields: { name: string }[], index: number): string {
+  const name = fields[index].name.trim().toLowerCase();
+  if (Object.hasOwn(builtInReferenceNames, name)) {
+    return "A secret reference with this name reaches the built-in field.";
+  }
+  return name && fields.some((field, other) => other !== index && field.name.trim().toLowerCase() === name)
+    ? "Secret references need a unique name."
+    : "";
+}
 
 export interface TileColor {
   background: string;
@@ -36,58 +59,6 @@ export function getInitials(text: string): string {
   return (allWord[0][0] + allWord[1][0]).toUpperCase();
 }
 
-export type StrengthLevel = "empty" | "weak" | "fair" | "good" | "strong";
-
-export interface PasswordStrength {
-  level: StrengthLevel;
-  label: string;
-  bits: number;
-}
-
-const allCommonPattern = [
-  /pass(word)?/i,
-  /qwert/i,
-  /admin/i,
-  /welcome/i,
-  /letmein/i,
-  /iloveyou/i,
-  /(spring|summer|autumn|fall|winter)/i,
-  /(19|20)\d\d/,
-  /1234/,
-  /abc/i,
-];
-
-const bitsPerDictionaryWord = 11;
-
-// computePasswordStrength estimates entropy: dictionary-style phrases count per word, common
-// patterns are penalized, otherwise character classes times length, discounting repeats and sequences.
-export const minimumMasterPasswordLength = 10;
-// Below this only clearly guessable passwords are refused; the meter still says Weak up to 40 bits.
-const minimumMasterPasswordBits = 28;
-const masterPasswordAdvice = "A few random words you can remember make a strong master password.";
-
-export interface MasterPasswordFeedback {
-  message: string;
-  isBlocking: boolean;
-}
-
-export function getMasterPasswordFeedback(password: string): MasterPasswordFeedback {
-  if (password === "") {
-    return { message: masterPasswordAdvice, isBlocking: false };
-  }
-  if (password.length < minimumMasterPasswordLength) {
-    return { message: `Use at least ${minimumMasterPasswordLength} characters.`, isBlocking: true };
-  }
-  const strength = computePasswordStrength(password);
-  if (strength.bits < minimumMasterPasswordBits) {
-    return { message: "This password is too easy to guess. Add a few more words or characters.", isBlocking: true };
-  }
-  if (strength.level === "weak") {
-    return { message: "You can use it, but another word or a few more characters make it much harder to guess.", isBlocking: false };
-  }
-  return { message: masterPasswordAdvice, isBlocking: false };
-}
-
 export function describeSignedOutDevices(signedOutDeviceCount: number): string {
   if (signedOutDeviceCount < 0) {
     return "Any other devices were signed out; their count could not be recovered.";
@@ -101,47 +72,136 @@ export function describeSignedOutDevices(signedOutDeviceCount: number): string {
   return `${signedOutDeviceCount} other devices were signed out.`;
 }
 
-export function computePasswordStrength(password: string): PasswordStrength {
-  if (password === "") {
-    return { level: "empty", label: "", bits: 0 };
-  }
-  const penalty = allCommonPattern.filter((pattern) => pattern.test(password)).length * 20;
-  if (/^[a-z]+([-_ .][a-z]+)+$/i.test(password)) {
-    const wordCount = password.split(/[-_ .]/).length;
-    return classifyBits(wordCount * bitsPerDictionaryWord - penalty);
-  }
-  let poolSize = 0;
-  if (/[a-z]/.test(password)) poolSize += 26;
-  if (/[A-Z]/.test(password)) poolSize += 26;
-  if (/[0-9]/.test(password)) poolSize += 10;
-  if (/[^a-zA-Z0-9]/.test(password)) poolSize += 33;
-
-  let effectiveLength = 0;
-  for (let index = 0; index < password.length; index++) {
-    const previous = password.charCodeAt(index - 1);
-    const current = password.charCodeAt(index);
-    const isRepeat = index > 0 && current === previous;
-    const isSequence = index > 0 && Math.abs(current - previous) === 1;
-    effectiveLength += isRepeat || isSequence ? 0.3 : 1;
-  }
-  return classifyBits(Math.round(effectiveLength * Math.log2(Math.max(poolSize, 2))) - penalty);
-}
-
-function classifyBits(estimatedBits: number): PasswordStrength {
-  const bits = Math.max(estimatedBits, 0);
-  if (bits < 40) return { level: "weak", label: "Weak", bits };
-  if (bits < 60) return { level: "fair", label: "Fair", bits };
-  if (bits < 90) return { level: "good", label: "Good", bits };
-  return { level: "strong", label: "Strong", bits };
-}
-
 export function isMacPlatform(): boolean {
   return /Mac/i.test(navigator.platform || navigator.userAgent);
+}
+
+export function isApplicationCommand(event: Pick<KeyboardEvent, "metaKey" | "ctrlKey">): boolean {
+  return isMacPlatform() ? event.metaKey : event.ctrlKey;
+}
+
+// The UI names the platform's biometric unlock in several ways. On the Mac it is "Touch ID"; on Linux it is a fingerprint.
+
+// biometricUnlockObject names what gets turned on: "Touch ID" or "fingerprint unlock".
+export function biometricUnlockObject(): string {
+  return isMacPlatform() ? "Touch ID" : "fingerprint unlock";
+}
+
+// biometricObject is the biometric inside a sentence such as "asks for Touch ID" / "asks for your fingerprint".
+export function biometricObject(): string {
+  return isMacPlatform() ? "Touch ID" : "your fingerprint";
+}
+
+// unlockWithBiometric labels the unlock control and the Security row: "Unlock with Touch ID" / "Unlock with fingerprint".
+export function unlockWithBiometric(): string {
+  return isMacPlatform() ? "Unlock with Touch ID" : "Unlock with fingerprint";
+}
+
+// unlockWithBiometricQuestion is the offer heading: "Unlock with Touch ID?" / "Unlock with your fingerprint?".
+export function unlockWithBiometricQuestion(): string {
+  return isMacPlatform() ? "Unlock with Touch ID?" : "Unlock with your fingerprint?";
+}
+
+// turnOnBiometric is the button and menu label: "Turn on Touch ID" / "Turn on fingerprint unlock".
+export function turnOnBiometric(): string {
+  return `Turn on ${biometricUnlockObject()}`;
+}
+
+// continueWithBiometric labels the Emergency Kit button: "Continue with Touch ID" / "Continue with fingerprint".
+export function continueWithBiometric(): string {
+  return isMacPlatform() ? "Continue with Touch ID" : "Continue with fingerprint";
+}
+
+// waitingForBiometric is the button text while the prompt waits: "Waiting for Touch ID…" / "Waiting for your fingerprint…".
+export function waitingForBiometric(): string {
+  return isMacPlatform() ? "Waiting for Touch ID…" : "Waiting for your fingerprint…";
+}
+
+// biometricUnlockOnNotice and biometricUnlockOffNotice announce the setting: "Touch ID unlock is on/off" / "Fingerprint unlock is on/off".
+export function biometricUnlockOnNotice(): string {
+  return isMacPlatform() ? "Touch ID unlock is on" : "Fingerprint unlock is on";
+}
+
+export function biometricUnlockOffNotice(): string {
+  return isMacPlatform() ? "Touch ID unlock is off" : "Fingerprint unlock is off";
+}
+
+// biometricScanPrefix starts an approval's scan phrase: "Touch ID" / "Scan your finger", followed by " to approve" and so on.
+export function biometricScanPrefix(): string {
+  return isMacPlatform() ? "Touch ID" : "Scan your finger";
+}
+
+// tryBiometricAgain labels the retry button after a failed check: "Try Touch ID again" / "Try fingerprint again".
+export function tryBiometricAgain(): string {
+  return isMacPlatform() ? "Try Touch ID again" : "Try fingerprint again";
+}
+
+// biometricWaitingStatus is the unlock screen's live status while the prompt waits.
+export function biometricWaitingStatus(): string {
+  return isMacPlatform() ? "Touch ID is waiting. Or type your master password." : "Scan your finger, or type your master password.";
+}
+
+// exportWithBiometric labels the export button: "Export with Touch ID…" / "Export with fingerprint…".
+export function exportWithBiometric(): string {
+  return isMacPlatform() ? "Export with Touch ID…" : "Export with fingerprint…";
+}
+
+// useBiometricInstead switches the export form to the biometric: "Use Touch ID instead" / "Use fingerprint instead".
+export function useBiometricInstead(): string {
+  return isMacPlatform() ? "Use Touch ID instead" : "Use fingerprint instead";
+}
+
+// biometricReauthReason is the unlock screen's note when a master password is required again, with the biometric available.
+export function biometricReauthReason(): string {
+  return isMacPlatform()
+    ? "Enter your master password to use Touch ID again. Hisar requires it after starting and at least every 14 days."
+    : "Enter your master password to use your fingerprint again. Hisar requires it after starting and at least every 14 days.";
+}
+
+// biometricUnavailableNow is the unlock screen's note when the biometric is enabled but not available right now.
+export function biometricUnavailableNow(): string {
+  return isMacPlatform()
+    ? "Touch ID isn't available right now. Enter your master password."
+    : "Fingerprint unlock isn't available right now. Enter your master password.";
+}
+
+// biometricUnavailableSetting is the Security row's text when the biometric is unavailable and the backend gives no reason.
+export function biometricUnavailableSetting(): string {
+  return isMacPlatform()
+    ? "Touch ID is not available on this Mac."
+    : "Unlocking with a fingerprint is not available on this computer; Hisar unlocks with your master password.";
+}
+
+// biometricSetupPending is the Security row's text while biometric unlock still needs the master password to set up.
+export function biometricSetupPending(): string {
+  return isMacPlatform()
+    ? "Touch ID protection is pending. Unlock with your master password until setup is complete."
+    : "Fingerprint unlock needs your master password to set up again. Your master password still unlocks Hisar.";
+}
+
+// fingerprintScanPrompt is shown on Linux while a biometric request waits with no system prompt of its own.
+export function fingerprintScanPrompt(): string {
+  return "Scan your finger…";
 }
 
 // thisDevice is how the UI names the computer it runs on: "this Mac", or "this computer" on Linux.
 export function getThisDeviceName(): string {
   return isMacPlatform() ? "this Mac" : "this computer";
+}
+
+export function getSignOutCopy(isLocked: boolean, kit?: EmergencyKitStatus | null): { title: string; message: string } {
+  const device = getThisDeviceName();
+  let message = `Hisar removes ${device}'s saved Secret Key and offline copy of your vaults. To sign in again, you need your master password and the Secret Key from your Emergency Kit or another signed-in device.`;
+  if (kit) {
+    message = `You haven't ${kit.savedBy ? "confirmed" : "saved"} this account's Emergency Kit yet. ${message} The protected unfinished setup stays on ${device}. Don't rely on it as your only recovery copy.`;
+    if (isLocked) message += ` Cancel, unlock Hisar and finish ${kit.savedBy ? "confirming" : "saving"} your Emergency Kit.`;
+  } else if (isLocked) {
+    message += " If you have not saved an Emergency Kit, cancel, unlock Hisar and save one in Settings, Security.";
+  }
+  return {
+    title: `Sign out of Hisar on ${device}?`,
+    message,
+  };
 }
 
 // getTrayName is where Hisar stays while its window is closed.
@@ -175,6 +235,14 @@ const allCategoryIcon: Record<string, CategoryIcon> = {
 // getItemIcon is the tile icon of an item's category; logins show their initials instead.
 export function getItemIcon(category: string): CategoryIcon | undefined {
   return allCategoryIcon[category];
+}
+
+const defaultIconPreset: Record<string, string> = {
+  [creditCardCategory]: "card", [serverCategory]: "server", [databaseCategory]: "database", [sshKeyCategory]: "key",
+};
+
+export function getDefaultIconPreset(category: string): string {
+  return defaultIconPreset[category] ?? "lock";
 }
 
 // The names of a card's custom fields, as core/item stores them; copying and secret references use them.
@@ -488,6 +556,12 @@ export function buildCommitSigningCommandList(publicKey: string): CommitSigningC
     { description: "Check signatures with that file", command: "git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers" },
   ];
 }
+
+export function capitalizeFirstLetter(label: string): string {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+export const vaultRoleDescription = "Readers view items, editors also change them, owners also share, rename and delete the vault.";
 
 export function formatRole(role: string): string {
   return role ? role[0].toUpperCase() + role.slice(1) : "";

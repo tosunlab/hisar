@@ -23,12 +23,14 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// fakePushRelay records the pushes a server sends and answers 410 for the handles in gone.
+// fakePushRelay records the pushes a server sends and answers 410 for the handles in gone. refusesPayload makes it a
+// relay older than payloads, which rejects the field.
 type fakePushRelay struct {
-	mutex   sync.Mutex
-	allPush []apitypes.RelayPushRequest
-	gone    map[string]bool
-	server  *httptest.Server
+	mutex          sync.Mutex
+	allPush        []apitypes.RelayPushRequest
+	gone           map[string]bool
+	refusesPayload bool
+	server         *httptest.Server
 }
 
 func startFakePushRelay(t *testing.T) *fakePushRelay {
@@ -41,13 +43,16 @@ func startFakePushRelay(t *testing.T) *fakePushRelay {
 		}
 		relay.mutex.Lock()
 		relay.allPush = append(relay.allPush, push)
-		isGone := relay.gone[push.Handle]
+		isGone, isRefused := relay.gone[push.Handle], relay.refusesPayload && push.Payload != ""
 		relay.mutex.Unlock()
-		if isGone {
+		switch {
+		case isRefused:
+			writer.WriteHeader(http.StatusBadRequest)
+		case isGone:
 			writer.WriteHeader(http.StatusGone)
-			return
+		default:
+			writer.WriteHeader(http.StatusNoContent)
 		}
-		writer.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(relay.server.Close)
 	return relay
@@ -260,5 +265,227 @@ func TestAndroidPhonesGetAWebPushOnlyTheyCanRead(t *testing.T) {
 	logIn("Fourth laptop")
 	if allPlaintext := endpoint.takeAll(server); len(allPlaintext) != 0 {
 		t.Fatalf("the server kept sending to an endpoint that answered 410: %q", allPlaintext)
+	}
+}
+
+// A sharing push says who invited the account to what, encrypted to each phone: an iPhone's payload key for the relay
+// to pass on unread, an Android phone's Web Push subscription. An iPhone without a key, or behind a relay older than
+// payloads, gets the kind alone.
+func TestAnInvitationPushTellsOnlyThePhoneWhoInvitedItToWhat(t *testing.T) {
+	relay := startFakePushRelay(t)
+	environment := map[string]string{"HISAR_PUSH_RELAY_URL": relay.server.URL}
+	baseURL, server, _ := setupServerWithConfig(t, Config{Config: service.Config{PublicURL: "https://hisar.test"}, Environment: func(name string) string { return environment[name] }})
+	endpoint := startFakeWebPushEndpoint(t)
+	server.service.WebPushClient = endpoint.server.Client()
+	ctx := context.Background()
+	ownerInvite := requireValue[*apitypes.InviteResponse](t)(server.CreateInvite(ctx, "alper@example.com", apitypes.RoleAdmin, nil))
+	owner, _, err := session.SignUp(ctx, apiclient.New(baseURL), ownerInvite.Token, "alper@example.com", "Alper Tosun", []byte("alper password"), testDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberInvite := requireValue[*apitypes.InviteResponse](t)(server.CreateInvite(ctx, "bob@example.com", apitypes.RoleMember, nil))
+	password := []byte("bob password")
+	_, secretKey, err := session.SignUp(ctx, apiclient.New(baseURL), memberInvite.Token, "bob@example.com", "Bob", password, testDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logInPhone := func(name, platform string) *session.Session {
+		phone, err := session.LogIn(ctx, apiclient.New(baseURL), "bob@example.com", password, secretKey, apitypes.DeviceInfo{Name: name, Platform: platform})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return phone
+	}
+	iPhone, oldIPhone, android := logInPhone("iPhone", "ios/mobile"), logInPhone("Old iPhone", "ios/mobile"), logInPhone("Pixel", "android/mobile")
+
+	if config := requireValue[apitypes.PushConfig](t)(iPhone.Client.GetPushConfig(ctx)); !config.AcceptsPayloadKey {
+		t.Fatalf("push config = %+v", config)
+	}
+	payloadKey, _ := ecdh.P256().GenerateKey(rand.Reader)
+	payloadAuth := make([]byte, 16)
+	rand.Read(payloadAuth)
+	key := &apitypes.PushPayloadKey{P256DH: base64.RawURLEncoding.EncodeToString(payloadKey.PublicKey().Bytes()), Auth: base64.RawURLEncoding.EncodeToString(payloadAuth)}
+	sharing := []apitypes.PushKind{apitypes.PushKindSharing}
+	for name, registration := range map[string]apitypes.PushRegistration{
+		"a key with a Web Push subscription": {WebPush: endpoint.subscription(), PayloadKey: key},
+		"a key that is not a point":          {Handle: "iphone-handle", PayloadKey: &apitypes.PushPayloadKey{P256DH: base64.RawURLEncoding.EncodeToString(make([]byte, 65)), Auth: key.Auth}},
+		"a short secret":                     {Handle: "iphone-handle", PayloadKey: &apitypes.PushPayloadKey{P256DH: key.P256DH, Auth: "c2hvcnQ"}},
+	} {
+		registration.AllKind = sharing
+		expectStatus(t, name, iPhone.Client.SetDevicePush(ctx, registration), http.StatusBadRequest)
+	}
+	for phone, registration := range map[*session.Session]apitypes.PushRegistration{
+		iPhone:    {Handle: "iphone-handle", PayloadKey: key, AllKind: sharing},
+		oldIPhone: {Handle: "old-iphone-handle", AllKind: sharing},
+		android:   {WebPush: endpoint.subscription(), AllKind: sharing},
+	} {
+		if err := phone.Client.SetDevicePush(ctx, registration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	relay.takeAll(server)
+	endpoint.takeAll(server)
+
+	inviteToOrganization := func(name string) {
+		organization := requireValue[*apitypes.OrganizationSummary](t)(owner.Client.CreateOrganization(ctx, &apitypes.CreateOrganizationRequest{Name: name}))
+		if _, err := owner.Client.InviteToOrganization(ctx, organization.ID, &apitypes.OrganizationInvitationRequest{Email: "bob@example.com", Role: apitypes.OrganizationRoleMember}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inviteToOrganization("Acme")
+	want := `{"kind":"sharing","invitation":{"type":"organization","inviterName":"Alper Tosun","inviterEmail":"alper@example.com","organizationName":"Acme","role":"member"}}`
+	allPushByHandle := map[string]apitypes.RelayPushRequest{}
+	for _, push := range relay.takeAll(server) {
+		allPushByHandle[push.Handle] = push
+	}
+	if len(allPushByHandle) != 2 || allPushByHandle["old-iphone-handle"] != (apitypes.RelayPushRequest{Handle: "old-iphone-handle", Kind: apitypes.PushKindSharing}) {
+		t.Fatalf("relay pushes = %+v", allPushByHandle)
+	}
+	if push := allPushByHandle["iphone-handle"]; push.Kind != apitypes.PushKindSharing || string(openRelayPayload(t, payloadKey, payloadAuth, push.Payload)) != want {
+		t.Fatalf("the iPhone's push = %+v", push)
+	}
+	if allPlaintext := endpoint.takeAll(server); len(allPlaintext) != 1 || allPlaintext[0] != want {
+		t.Fatalf("the Android phone's message = %q", allPlaintext)
+	}
+
+	vault := requireValue[*session.Vault](t)(owner.CreateVault(ctx, "Deploy keys", apitypes.VaultShared))
+	if err := owner.InviteToVault(ctx, vault, "bob@example.com", apitypes.VaultReader); err != nil {
+		t.Fatal(err)
+	}
+	for _, push := range relay.takeAll(server) {
+		if push.Handle == "iphone-handle" {
+			if plaintext := string(openRelayPayload(t, payloadKey, payloadAuth, push.Payload)); plaintext != `{"kind":"sharing","invitation":{"type":"vault","inviterName":"Alper Tosun","inviterEmail":"alper@example.com","role":"`+apitypes.VaultReader+`"}}` {
+				t.Fatalf("the iPhone's push for a shared vault says %s", plaintext)
+			}
+		}
+	}
+
+	relay.mutex.Lock()
+	relay.refusesPayload = true
+	relay.mutex.Unlock()
+	inviteToOrganization("Globex")
+	var allToIPhone []apitypes.RelayPushRequest
+	for _, push := range relay.takeAll(server) {
+		if push.Handle == "iphone-handle" {
+			allToIPhone = append(allToIPhone, push)
+		}
+	}
+	if len(allToIPhone) != 2 || allToIPhone[0].Payload == "" || allToIPhone[1] != (apitypes.RelayPushRequest{Handle: "iphone-handle", Kind: apitypes.PushKindSharing}) {
+		t.Fatalf("pushes through a relay that refuses payloads = %+v", allToIPhone)
+	}
+}
+
+// openRelayPayload is what the iPhone's notification service extension does with a push's payload.
+func openRelayPayload(t *testing.T, key *ecdh.PrivateKey, authSecret []byte, payload string) []byte {
+	t.Helper()
+	message, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil {
+		t.Fatalf("payload %q: %v", payload, err)
+	}
+	plaintext, err := crypt.DecryptWebPush(key, authSecret, message)
+	if err != nil {
+		t.Fatalf("the phone cannot open the payload: %v", err)
+	}
+	return plaintext
+}
+
+// An approval push carries the preview the Mac encrypted to each phone's key, which the account signed: the server
+// lists only signed keys, sends each phone its own message, and the kind alone to a phone whose key changed since.
+func TestAnApprovalPushCarriesThePreviewTheMacEncryptedForEachPhone(t *testing.T) {
+	relay := startFakePushRelay(t)
+	environment := map[string]string{"HISAR_PUSH_RELAY_URL": relay.server.URL}
+	baseURL, server, _ := setupServerWithConfig(t, Config{Config: service.Config{PublicURL: "https://hisar.test"}, Environment: func(name string) string { return environment[name] }})
+	endpoint := startFakeWebPushEndpoint(t)
+	server.service.WebPushClient = endpoint.server.Client()
+	ctx := context.Background()
+	invite := requireValue[*apitypes.InviteResponse](t)(server.CreateInvite(ctx, "dev@example.com", apitypes.RoleAdmin, nil))
+	password := []byte("dev password")
+	mac, secretKey, err := session.SignUp(ctx, apiclient.New(baseURL), invite.Token, "dev@example.com", "Dev", password, apitypes.DeviceInfo{Name: "MacBook Pro", Platform: "darwin/desktop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logInPhone := func(name, platform string) *session.Session {
+		phone, err := session.LogIn(ctx, apiclient.New(baseURL), "dev@example.com", password, secretKey, apitypes.DeviceInfo{Name: name, Platform: platform})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return phone
+	}
+	iPhone, android := logInPhone("iPhone", "ios/mobile"), logInPhone("Pixel", "android/mobile")
+	iPhoneID, androidID := findOwnDeviceID(t, iPhone), findOwnDeviceID(t, android)
+	if config := requireValue[apitypes.PushConfig](t)(iPhone.Client.GetPushConfig(ctx)); !config.AcceptsKeySignature {
+		t.Fatalf("push config = %+v", config)
+	}
+
+	payloadKey, _ := ecdh.P256().GenerateKey(rand.Reader)
+	payloadAuth := make([]byte, 16)
+	rand.Read(payloadAuth)
+	signKey := func(deviceID string, publicKey, authSecret []byte) string {
+		return base64.RawURLEncoding.EncodeToString(iPhone.Keyset.SignPushKey(iPhone.AccountID, deviceID, publicKey, authSecret))
+	}
+	approvalKind := []apitypes.PushKind{apitypes.PushKindApproval}
+	key := &apitypes.PushPayloadKey{P256DH: base64.RawURLEncoding.EncodeToString(payloadKey.PublicKey().Bytes()), Auth: base64.RawURLEncoding.EncodeToString(payloadAuth)}
+	for name, signature := range map[string]string{
+		"a signature for another device": signKey(androidID, payloadKey.PublicKey().Bytes(), payloadAuth),
+		"a signature that is not base64": "!!",
+	} {
+		expectStatus(t, name, iPhone.Client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: "iphone-handle", PayloadKey: key, KeySignature: signature, AllKind: approvalKind}), http.StatusBadRequest)
+	}
+	if err := iPhone.Client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: "iphone-handle", PayloadKey: key, KeySignature: signKey("", payloadKey.PublicKey().Bytes(), payloadAuth), AllKind: approvalKind}); err != nil {
+		t.Fatalf("a released iPhone's signature over an empty device ID was refused: %v", err)
+	}
+	expectStatus(t, "a signature without a key", iPhone.Client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: "iphone-handle", KeySignature: signKey(iPhoneID, payloadKey.PublicKey().Bytes(), payloadAuth), AllKind: approvalKind}), http.StatusBadRequest)
+	if err := iPhone.Client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: "iphone-handle", PayloadKey: key, KeySignature: signKey(iPhoneID, payloadKey.PublicKey().Bytes(), payloadAuth), AllKind: approvalKind}); err != nil {
+		t.Fatal(err)
+	}
+	subscription := endpoint.subscription()
+	if err := android.Client.SetDevicePush(ctx, apitypes.PushRegistration{WebPush: subscription, KeySignature: signKey(androidID, endpoint.key.PublicKey().Bytes(), endpoint.authSecret), AllKind: approvalKind}); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := requireValue[apitypes.DevicePushKeysResponse](t)(mac.Client.ListPushKeys(ctx))
+	if len(keys.AllKey) != 2 {
+		t.Fatalf("push keys = %+v", keys)
+	}
+	for _, listed := range keys.AllKey {
+		if listed.DeviceID != iPhoneID && listed.DeviceID != androidID {
+			t.Fatalf("an unexpected device's key: %+v", listed)
+		}
+	}
+	if keys := requireValue[apitypes.DevicePushKeysResponse](t)(iPhone.Client.ListPushKeys(ctx)); len(keys.AllKey) != 1 || keys.AllKey[0].DeviceID != androidID {
+		t.Fatalf("a phone's own key was listed to it: %+v", keys)
+	}
+	relay.takeAll(server)
+	endpoint.takeAll(server)
+
+	encryptFor := func(deviceID, p256dh string, publicKey, authSecret []byte, plaintext string) apitypes.ApprovalPushMessage {
+		message, err := crypt.EncryptWebPush(publicKey, authSecret, []byte(plaintext))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apitypes.ApprovalPushMessage{DeviceID: deviceID, P256DH: p256dh, Message: base64.RawURLEncoding.EncodeToString(message)}
+	}
+	staleKey, _ := ecdh.P256().GenerateKey(rand.Reader)
+	createRequest := func(requestID string, allPushMessage []apitypes.ApprovalPushMessage) error {
+		return mac.Client.CreateApproval(ctx, &apitypes.CreateApprovalRequest{RequestID: requestID, SealedRequest: []byte("sealed"), ExpiresAt: time.Now().Add(time.Minute), AllPushMessage: allPushMessage})
+	}
+	tooMany := make([]apitypes.ApprovalPushMessage, apitypes.MaximumApprovalPushMessages+1)
+	for index := range tooMany {
+		tooMany[index] = apitypes.ApprovalPushMessage{DeviceID: iPhoneID, P256DH: key.P256DH, Message: "bWVzc2FnZQ"}
+	}
+	expectStatus(t, "too many push messages", createRequest("00112233445566778899aabbccddeeff", tooMany), http.StatusBadRequest)
+
+	if err := createRequest("ffeeddccbbaa99887766554433221100", []apitypes.ApprovalPushMessage{
+		encryptFor(iPhoneID, key.P256DH, payloadKey.PublicKey().Bytes(), payloadAuth, `{"kind":"approval","approval":{"preview":"p","signature":"s"}}`),
+		encryptFor(androidID, base64.RawURLEncoding.EncodeToString(staleKey.PublicKey().Bytes()), staleKey.PublicKey().Bytes(), endpoint.authSecret, "for an old key"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	allPush := relay.takeAll(server)
+	if len(allPush) != 1 || string(openRelayPayload(t, payloadKey, payloadAuth, allPush[0].Payload)) != `{"kind":"approval","approval":{"preview":"p","signature":"s"}}` {
+		t.Fatalf("the iPhone's push = %+v", allPush)
+	}
+	if allPlaintext := endpoint.takeAll(server); len(allPlaintext) != 1 || allPlaintext[0] != `{"kind":"approval"}` {
+		t.Fatalf("the Android phone, whose key changed, got %q", allPlaintext)
 	}
 }

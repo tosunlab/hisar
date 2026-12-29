@@ -3,7 +3,9 @@ import { computed, onMounted, ref } from "vue";
 import { api, type ExportOptions } from "../api";
 import { exportAllData, store } from "../store";
 import { useSettingsRowVisibility } from "../settingsSections";
+import { exportWithBiometric, fingerprintScanPrompt, isMacPlatform, useBiometricInstead } from "../util";
 import AppIcon from "./AppIcon.vue";
+import CredentialField from "./CredentialField.vue";
 
 type ExportFormat = "encrypted" | "plain";
 
@@ -14,6 +16,12 @@ const passphrase = ref("");
 const repeatedPassphrase = ref("");
 const masterPassword = ref("");
 const resultMessage = ref("");
+const authentication = ref<"biometric" | "password">("biometric");
+const isWaitingForFingerprint = ref(false);
+const isPasswordNeeded = computed(() => authentication.value === "password" || !exportOptions.value.isBiometricAvailable);
+const validationAnnouncement = ref("");
+const isPassphraseTooShort = computed(() => format.value === "encrypted" && passphrase.value !== "" && [...passphrase.value].length < exportOptions.value.minPassphraseLength);
+const isPassphraseMismatched = computed(() => format.value === "encrypted" && !isPassphraseTooShort.value && repeatedPassphrase.value !== "" && repeatedPassphrase.value !== passphrase.value);
 
 const passphraseProblem = computed(() => {
   if (format.value !== "encrypted") {
@@ -32,7 +40,7 @@ const canExport = computed(() => {
   if (store.isBusy) {
     return false;
   }
-  if (!exportOptions.value.isBiometricAvailable && masterPassword.value === "") {
+  if (isPasswordNeeded.value && masterPassword.value === "") {
     return false;
   }
   if (format.value === "plain") {
@@ -46,13 +54,24 @@ async function submitExport(): Promise<void> {
     return;
   }
   resultMessage.value = "";
+  const waitingFingerprint = !isPasswordNeeded.value && !isMacPlatform();
+  if (waitingFingerprint) isWaitingForFingerprint.value = true;
   const result = await exportAllData({
     format: format.value,
     passphrase: format.value === "encrypted" ? passphrase.value : "",
-    password: exportOptions.value.isBiometricAvailable ? "" : masterPassword.value,
+    password: isPasswordNeeded.value ? masterPassword.value : "",
   });
   masterPassword.value = "";
+  if (waitingFingerprint) {
+    isWaitingForFingerprint.value = false;
+    if (store.errorMessage.startsWith("Fingerprint check was cancelled")) store.errorMessage = "";
+  }
   if (!result) {
+    try {
+      exportOptions.value = await api.getExportOptions();
+    } catch {
+      authentication.value = "password";
+    }
     return;
   }
   passphrase.value = "";
@@ -60,6 +79,10 @@ async function submitExport(): Promise<void> {
   const itemText = result.itemCount === 1 ? "1 item" : `${result.itemCount} items`;
   const vaultText = result.vaultCount === 1 ? "1 vault" : `${result.vaultCount} vaults`;
   resultMessage.value = `${result.warning ? result.warning + " " : ""}Exported ${itemText} from ${vaultText} to ${result.path}.`;
+}
+
+function cancelFingerprint(): void {
+  api.cancelTouchIDPrompt().catch(() => undefined);
 }
 
 onMounted(async () => {
@@ -74,7 +97,7 @@ onMounted(async () => {
 <template>
   <section v-show="isRowVisible('export')" class="settings-block" data-testid="export-section">
     <p class="section-label">Export your data</p>
-    <p class="muted intro">Export every vault you can open, including shared vaults: logins, notes, one-time code secrets, SSH keys and other fields. Export works any time.</p>
+    <p class="muted intro">Export every vault you can open, including shared vaults: logins, notes, one-time code secrets, SSH keys and other fields.</p>
     <p class="muted intro">Offline exports are cached copies. Changes since completed syncs may be absent. Unreadable records and vaults without a completed sync are reported as omissions in the result and file.</p>
     <form class="settings-group" @submit.prevent="submitExport">
       <label class="setting choice">
@@ -85,6 +108,7 @@ onMounted(async () => {
         </span>
       </label>
       <div v-if="format === 'encrypted'" class="settings-group-detail passphrase-fields">
+        <CredentialField secret-name="export passphrase">
         <input
           v-model="passphrase"
           name="exportPassphrase"
@@ -93,7 +117,12 @@ onMounted(async () => {
           aria-label="Export passphrase"
           :placeholder="`Export passphrase (at least ${exportOptions.minPassphraseLength} characters)`"
           data-testid="export-passphrase"
+          :aria-invalid="isPassphraseTooShort"
+          :aria-describedby="isPassphraseTooShort ? 'export-passphrase-problem' : undefined"
+          @blur="validationAnnouncement = isPassphraseTooShort ? passphraseProblem : ''"
         />
+        </CredentialField>
+        <CredentialField secret-name="repeated export passphrase">
         <input
           v-model="repeatedPassphrase"
           name="repeatedExportPassphrase"
@@ -102,8 +131,13 @@ onMounted(async () => {
           aria-label="Repeat export passphrase"
           placeholder="Repeat export passphrase"
           data-testid="export-passphrase-repeat"
+          :aria-invalid="isPassphraseMismatched"
+          :aria-describedby="isPassphraseMismatched ? 'export-passphrase-problem' : undefined"
+          @blur="validationAnnouncement = isPassphraseMismatched ? passphraseProblem : ''"
         />
-        <p v-if="passphraseProblem" class="problem" data-testid="export-passphrase-problem">{{ passphraseProblem }}</p>
+        </CredentialField>
+        <p v-if="passphraseProblem" id="export-passphrase-problem" class="problem" data-testid="export-passphrase-problem">{{ passphraseProblem }}</p>
+        <p class="sr-only" role="status" aria-live="polite" aria-atomic="true">{{ validationAnnouncement }}</p>
         <p class="muted">Keep the passphrase somewhere safe. Hisar can't recover it, and without it the export can't be opened.</p>
       </div>
       <label class="setting choice">
@@ -120,8 +154,8 @@ onMounted(async () => {
         </div>
       </div>
       <div class="settings-group-detail export-actions">
+        <CredentialField v-if="isPasswordNeeded">
         <input
-          v-if="!exportOptions.isBiometricAvailable"
           v-model="masterPassword"
           name="exportMasterPassword"
           type="password"
@@ -130,9 +164,15 @@ onMounted(async () => {
           placeholder="Master password to export"
           data-testid="export-master-password"
         />
+        </CredentialField>
         <button class="primary" type="submit" :disabled="!canExport" data-testid="export-submit">
-          {{ exportOptions.isBiometricAvailable ? "Export with Touch ID…" : "Export…" }}
+          {{ isPasswordNeeded ? "Export…" : exportWithBiometric() }}
         </button>
+        <button v-if="exportOptions.isBiometricAvailable" class="link" type="button" :disabled="store.isBusy" data-testid="export-switch-authentication" @click="authentication = isPasswordNeeded ? 'biometric' : 'password'">
+          {{ isPasswordNeeded ? useBiometricInstead() : "or use your master password" }}
+        </button>
+        <p v-if="isWaitingForFingerprint" class="muted" role="status" data-testid="export-fingerprint-waiting">{{ fingerprintScanPrompt() }}</p>
+        <button v-if="isWaitingForFingerprint" class="link" type="button" data-testid="export-cancel-fingerprint" @click="cancelFingerprint">Cancel</button>
       </div>
     </form>
     <p v-if="resultMessage" class="result" role="status" data-testid="export-result">
@@ -144,7 +184,7 @@ onMounted(async () => {
 <style scoped>
 .intro {
   margin: 0 2px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.45;
 }
 
@@ -171,7 +211,7 @@ onMounted(async () => {
 
 .problem {
   color: var(--color-danger-text);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .warning-box {
@@ -182,7 +222,7 @@ onMounted(async () => {
   border-radius: var(--radius);
   background: var(--color-warning-background);
   color: var(--color-warning-text);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.45;
 }
 
@@ -194,6 +234,7 @@ onMounted(async () => {
 
 .export-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding-top: 10px;
@@ -209,11 +250,16 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
+
+.export-actions .link {
+  flex-basis: 100%;
+  text-align: right;
+}
 .result {
   display: flex;
   gap: 8px;
   margin: 10px 2px 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
   user-select: text;
   -webkit-user-select: text;

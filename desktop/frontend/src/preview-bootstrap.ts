@@ -74,7 +74,7 @@ async function applyAccountDialogParameter(dialog: string | null): Promise<void>
     if (dialog === "replace-secret-key-done") {
       await typeIntoInput('input[name="replaceSecretKeyPassword"]', "current master password");
       await clickElement('[data-testid="confirm-replace-secret-key"]');
-      await waitForElement('[data-testid="new-secret-key"]');
+      await waitForElement('[data-testid="save-emergency-kit"]');
     }
   } else if (dialog === "delete-account" || dialog === "delete-account-filled") {
     await clickElement('[data-testid="delete-account"]');
@@ -128,10 +128,6 @@ const allOrganizationDialogSelector: Record<string, string> = {
   "delete-organization": '[data-testid="delete-organization"]',
   leave: '[data-testid="leave-organization"]',
   "new-team": '[data-testid="new-team"]',
-  "rename-team": '[data-testid^="rename-team-"]',
-  "delete-team": '[data-testid^="delete-team-"]',
-  "give-vault": '[data-testid^="give-vault-"]',
-  "remove-member": '[data-testid^="remove-organization-member-"]',
 };
 
 // applyOrganizationParameter: &organization=<id> opens it in Settings → Organizations; &organizationDialog=<kind> opens one
@@ -144,12 +140,29 @@ async function applyOrganizationParameter(parameter: URLSearchParams): Promise<v
   }
   await waitForUnlocked();
   await openOrganization(organizationID);
-  const dialogSelector = allOrganizationDialogSelector[parameter.get("organizationDialog") ?? ""];
-  if (dialogSelector) {
-    await clickElement(dialogSelector);
+  const dialogKind = parameter.get("organizationDialog") ?? "";
+  if (["new-team", "rename-team", "delete-team", "give-vault"].includes(dialogKind) || parameter.get("addTeamMember") === "1") {
+    await clickElement('[data-testid="organization-segment-teams"]');
+  }
+  if (["rename-team", "delete-team", "give-vault"].includes(dialogKind)) {
+    await clickElement('[data-testid^="organization-team-menu-"]');
+    await clickElement(`[data-testid="context-menu-${dialogKind}"]`);
+  } else if (dialogKind === "remove-member") {
+    const organization = store.organizationByID[organizationID];
+    const member = organization?.members.find((candidate) => !candidate.isCurrentUser);
+    if (member) {
+      await clickElement(`[data-testid="organization-member-menu-${member.accountId}"]`);
+      await clickElement('[data-testid="context-menu-remove-organization-member"]');
+    }
+  } else {
+    const dialogSelector = allOrganizationDialogSelector[dialogKind];
+    if (dialogSelector) {
+      await clickElement(dialogSelector);
+    }
   }
   if (parameter.get("addTeamMember") === "1") {
-    await clickElement('[data-testid^="add-team-member-"]');
+    await clickElement('[data-testid^="organization-team-menu-"]');
+    await clickElement('[data-testid="context-menu-add-team-member"]');
   }
 }
 
@@ -160,11 +173,7 @@ async function applyNewVaultParameter(parameter: URLSearchParams): Promise<void>
   await typeIntoInput('input[name="vaultName"]', "Release signing");
   const teamKey = parameter.get("newVault") ?? "";
   if (teamKey.includes("/")) {
-    await waitForElement(`[data-testid="new-vault-where"] option[value="${teamKey}"]`);
-    const whereSelect = (await waitForElement('[data-testid="new-vault-where"]')) as HTMLSelectElement;
-    whereSelect.value = teamKey;
-    whereSelect.dispatchEvent(new Event("change"));
-    await nextTick();
+    await clickElement(`[data-testid="new-vault-where"] input[value="${teamKey}"]`);
   }
 }
 
@@ -238,10 +247,12 @@ async function applyShareLinkParameter(parameter: URLSearchParams): Promise<void
 export async function applyPreviewParameter(): Promise<void> {
   const parameter = new URLSearchParams(window.location.search);
   if (parameter.get("secretKey") === "1") {
-    store.pendingSecretKey = "H1-GVC2KA-T5XVY-JQZ1G-42CEY-1C23P-V5F89M";
+    await waitForUnlocked();
+    store.onboardingStep = "kit";
   }
   if (parameter.get("touchIdOffer") === "1") {
-    store.isTouchIDOfferShown = true;
+    await waitForUnlocked();
+    store.onboardingStep = "biometric";
   }
   if (parameter.get("settings") === "1") {
     const sectionID = parameter.get("invite")
@@ -280,7 +291,7 @@ export async function applyPreviewParameter(): Promise<void> {
   }
   if (parameter.get("organizationAlert") === "1") {
     store.organizationAlert = {
-      title: "Take back",
+      title: "Couldn't take Deploy keys back from Ops",
       message: "Nobody who can open this vault would be its owner. Give owner access to a team whose members already have the vault first.",
     };
   }

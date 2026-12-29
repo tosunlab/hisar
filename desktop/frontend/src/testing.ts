@@ -4,6 +4,7 @@ import type {
   AgentSession,
   ApprovalEvent,
   CodingAgent,
+  EmergencyKitStatus,
   FavoriteItem,
   ShareLink,
   ShareLinkField,
@@ -15,6 +16,7 @@ import type {
   ItemDetail,
   LauncherApp,
   LoginItemStatus,
+  MasterPasswordFeedback,
   Organization,
   OrganizationInvitation,
   OrganizationMember,
@@ -32,6 +34,10 @@ import type {
 
 export function createStatus(state: string): Status {
   return { state, server: "https://hisar.test", email: "alice@example.com", name: "Alice", biometricAvailable: false, biometricEnabled: false, biometricReady: false, isOffline: false, autoLockSeconds: 600, signedOutReason: "", updateRequired: null };
+}
+
+export function createEmergencyKit(overrides: Partial<EmergencyKitStatus> = {}): EmergencyKitStatus {
+  return { operationId: "signup", kind: "signup", savedBy: "", postponedAt: "", reminder: "new", isAuthorized: true, isReminderHidden: false, ...overrides };
 }
 
 export function createItem(overrides: Partial<ItemDetail> = {}): ItemDetail {
@@ -263,6 +269,7 @@ export function createApprovalEvent(overrides: Partial<ApprovalEvent> = {}): App
     kind: "ssh-key",
     terminalName: "",
     coverage: "",
+    lifetime: "",
     isUnlockRequired: false,
     isPasswordUnlock: false,
     requesterKind: "app",
@@ -297,13 +304,17 @@ export function createApprovalEvent(overrides: Partial<ApprovalEvent> = {}): App
     isCompact: false,
     isTouchIDApproval: true,
     isPhoneApproval: false,
+    phoneApprovalState: "",
     isTooLongForPhone: false,
-    timeoutAt: "2026-10-09T12:01:00Z",
+    timeoutAt: new Date(Date.now() + 60_000).toISOString(),
+    timeoutMilliseconds: 60_000,
     allSecretName: [],
     moreSecretCount: 0,
     agentName: "",
     harnessName: "",
     agentNameSource: "",
+    harnessProgramPath: "",
+    harnessProgramEntrypoint: "",
     projectName: "",
     projectPath: "",
     workingDirectory: "",
@@ -316,6 +327,7 @@ export function createApprovalEvent(overrides: Partial<ApprovalEvent> = {}): App
     allGrantDuration: [],
     grantDuration: "",
     grantScope: "",
+    grantHolderScope: "",
     website: "",
     browserName: "",
     allLogin: [],
@@ -361,7 +373,8 @@ export function createAgentRunApprovalEvent(overrides: Partial<ApprovalEvent> = 
     allSecretName: ["Work › Stripe › api key", "Work › Postgres staging › password"],
     allGrantDuration: ["once", "hour"],
     grantDuration: "once",
-    grantScope: "A longer choice covers only these secrets.",
+    grantScope: "A longer choice lets Claude Code run any command with these secrets, in any folder, without asking again.",
+    grantHolderScope: "connection",
     isConnectionApproval: false,
     ...overrides,
   });
@@ -376,6 +389,7 @@ export function createAgentRevealApprovalEvent(overrides: Partial<ApprovalEvent>
     allGrantDuration: ["once", "hour"],
     grantDuration: "once",
     grantScope: "A longer choice covers only reading “Stripe › api key” again, nothing else.",
+    grantHolderScope: "connection",
     isConnectionApproval: false,
     warning: "The value will be visible to Claude Code and can end up in its transcript and logs.",
     ...overrides,
@@ -396,6 +410,7 @@ export function createSignInApprovalEvent(overrides: Partial<ApprovalEvent> = {}
     allGrantDuration: ["once", "hour", "day", "always"],
     grantDuration: "once",
     grantScope: "A longer choice covers only the chosen login at https://tosunlab.com.",
+    grantHolderScope: "harness",
     ...overrides,
   });
 }
@@ -407,6 +422,7 @@ export function createHarnessApprovalEvent(overrides: Partial<ApprovalEvent> = {
     agentName: "omp in Tern",
     harnessName: "omp",
     agentNameSource: "signature",
+    grantHolderScope: "harness",
     projectName: "hisarapp-core",
     projectPath: "~/Chore/hisarapp-core",
     clientName: "hisar",
@@ -481,6 +497,8 @@ export function createCommandLineApprovalEvent(overrides: Partial<ApprovalEvent>
     isRememberable: false,
     terminalName: "ttys003",
     coverage: "terminal-session",
+    allowance: "Read secrets and one-time codes\nAdd, change and delete items\nManage vaults, sharing, invitations, organizations and devices\nShare links and exports still ask each time.",
+    lifetime: "until 10 minutes after this terminal’s last command, or until Hisar locks",
     ...overrides,
   });
 }
@@ -580,7 +598,7 @@ export function createReceivedShareInvitation(overrides: Partial<ReceivedShareIn
     role: "editor",
     invitedByName: "Carol",
     invitedByEmail: "carol@example.com",
-    expiresAt: "2026-10-18T09:00:00Z",
+    expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
     ...overrides,
   };
 }
@@ -594,7 +612,7 @@ export function createSentShareInvitation(overrides: Partial<SentShareInvitation
     recipientName: "",
     role: "reader",
     state: "pending",
-    expiresAt: "2026-10-18T09:00:00Z",
+    expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
     acceptedAt: "",
     requiresConfirmation: false,
     recipientId: "",
@@ -659,7 +677,7 @@ export function createOrganizationInvitation(overrides: Partial<OrganizationInvi
     role: "member",
     invitedByName: "Ada",
     invitedByEmail: "ada@example.com",
-    expiresAt: "2026-10-18T09:00:00Z",
+    expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
     ...overrides,
   };
 }
@@ -695,6 +713,27 @@ export function createVaultActions(overrides: Partial<VaultActions> = {}): Vault
   };
 }
 
+const masterPasswordAdvice = "A few random words you can remember make a strong master password.";
+
+// core/item's ratings (strength_test.go) of the passwords the specs check; any other password rates Strong.
+const allTestMasterPasswordFeedback: Record<string, MasterPasswordFeedback> = {
+  "": { level: "", label: "", bits: 0, message: masterPasswordAdvice, isBlocking: false },
+  hunter2: { level: "weak", label: "Weak", bits: 36, message: "Use at least 10 characters.", isBlocking: true },
+  password1234: { level: "weak", label: "Weak", bits: 8, message: "This password is too easy to guess. Add a few more words or characters.", isBlocking: true },
+  "orange cactus harbor": {
+    level: "weak",
+    label: "Weak",
+    bits: 33,
+    message: "You can use it, but another word or a few more characters make it much harder to guess.",
+    isBlocking: false,
+  },
+  "orange cactus harbor lantern": { level: "fair", label: "Fair", bits: 44, message: masterPasswordAdvice, isBlocking: false },
+};
+
+function checkTestMasterPassword(password: string): MasterPasswordFeedback {
+  return allTestMasterPasswordFeedback[password] ?? { level: "strong", label: "Strong", bits: 100, message: masterPasswordAdvice, isBlocking: false };
+}
+
 export function createApiMock() {
   return {
     getStatus: vi.fn(),
@@ -703,6 +742,13 @@ export function createApiMock() {
     setTheme: vi.fn((appearance: string, color: string) => Promise.resolve({ appearance, color })),
     signIn: vi.fn(),
     signUp: vi.fn(),
+    signUpWithoutInvite: vi.fn(),
+    getSignUpPolicy: vi.fn(async (server: string) => ({ server, host: server.replace(/^https:\/\//, ""), mode: "unknown" })),
+    authorizeNewAccountEmergencyKit: vi.fn().mockResolvedValue(undefined),
+    authorizeNewAccountEmergencyKitWithBiometric: vi.fn().mockResolvedValue(undefined),
+    revealNewAccountSecretKey: vi.fn().mockResolvedValue({ secretKey: "H1-ABC123-SECRET", qrPayload: "", qrCode: "" }),
+    postponeNewAccountEmergencyKit: vi.fn().mockResolvedValue(undefined),
+    hideEmergencyKitReminder: vi.fn().mockResolvedValue(undefined),
     unlock: vi.fn(),
     lock: vi.fn(),
     signOut: vi.fn(),
@@ -735,6 +781,10 @@ export function createApiMock() {
     describeCard: vi.fn().mockResolvedValue({ brand: "", last4: "", numberWarning: "", expiryWarning: "" }),
     deletePasskey: vi.fn(),
     generatePassword: vi.fn(),
+    ratePassword: vi.fn(async (password: string) => {
+      const { level, label, bits } = checkTestMasterPassword(password);
+      return { level, label, bits };
+    }),
     generateSSHKey: vi.fn(),
     importSSHKey: vi.fn(),
     listAllPerson: vi.fn().mockResolvedValue([]),
@@ -782,6 +832,7 @@ export function createApiMock() {
     removeSSHConfig: vi.fn(),
     respondSSHApproval: vi.fn().mockResolvedValue(undefined),
     listAllPendingSSHApproval: vi.fn().mockResolvedValue([]),
+    listMissingAgentKeys: vi.fn().mockResolvedValue([]),
     respondApprovalWithPassword: vi.fn().mockResolvedValue(undefined),
     getCommandLineStatus: vi.fn().mockResolvedValue(createCommandLineStatus()),
     installCommandLineTool: vi.fn(),
@@ -808,6 +859,10 @@ export function createApiMock() {
     setSigningRemember: vi.fn().mockResolvedValue(createSSHAgentStatus({ signingRememberSeconds: 600 })),
     setSSHRemember: vi.fn().mockResolvedValue(createSSHAgentStatus({ sshRememberSeconds: -1 })),
     fitSSHApprovalWindow: vi.fn().mockResolvedValue(undefined),
+    showSettingsWindow: vi.fn().mockResolvedValue(false),
+    hideSettingsWindow: vi.fn().mockResolvedValue(undefined),
+    takeSettingsWindowRequest: vi.fn<() => Promise<string | null>>().mockResolvedValue(null),
+    openInMainWindow: vi.fn().mockResolvedValue(undefined),
     cancelApprovalTouchID: vi.fn().mockResolvedValue(undefined),
     setApprovalTouchIDFrame: vi.fn().mockResolvedValue(undefined),
     clearApprovalTouchIDFrame: vi.fn().mockResolvedValue(undefined),
@@ -815,12 +870,15 @@ export function createApiMock() {
     hasNativeTouchIDView: false,
     saveNewAccountEmergencyKit: vi.fn(),
     saveEmergencyKit: vi.fn(),
+    revealSecretKey: vi.fn(),
+    checkMasterPassword: vi.fn(async (password: string) => checkTestMasterPassword(password)),
     changeMasterPassword: vi.fn(),
     replaceSecretKey: vi.fn(),
     previewAccountDeletion: vi.fn(),
     deleteAccount: vi.fn(),
     dismissSignedOutReason: vi.fn(),
     forgetNewAccountSecretKey: vi.fn().mockResolvedValue(undefined),
+    acknowledgeNewAccountRecovery: vi.fn().mockResolvedValue(undefined),
     listPendingRecovery: vi.fn().mockResolvedValue([]),
     resumePendingRecovery: vi.fn(),
     savePendingRecoveryEmergencyKit: vi.fn(),
@@ -831,9 +889,10 @@ export function createApiMock() {
     setExactHostMatch: vi.fn(),
     cancelBrowserPairing: vi.fn().mockResolvedValue(undefined),
     checkMinimumVersion: vi.fn(),
-    takePendingInvite: vi.fn().mockResolvedValue(""),
+    takePendingInvite: vi.fn().mockResolvedValue(null),
     getUpdateStatus: vi.fn().mockResolvedValue(createUpdateStatus()),
     checkForUpdates: vi.fn(),
+    installUpdate: vi.fn(),
     setAutomaticUpdateCheck: vi.fn(),
     listAllAgentVaultID: vi.fn().mockResolvedValue([]),
     setVaultAvailableToAgents: vi.fn(),
@@ -844,6 +903,8 @@ export function createApiMock() {
     revokeAgentGrant: vi.fn().mockResolvedValue([]),
     getAgentSignIn: vi.fn().mockResolvedValue({ isAvailable: true, isEnabled: false, hasAccessibility: false }),
     setAgentSignInEnabled: vi.fn(),
+    getAlwaysAgentAccessWhileLocked: vi.fn().mockResolvedValue({ isAvailable: true, isEnabled: false }),
+    setAlwaysAgentAccessWhileLocked: vi.fn(),
     forgetAgentHost: vi.fn(),
     listAllCodingAgent: vi.fn().mockResolvedValue([]),
     connectCodingAgent: vi.fn(),
@@ -852,6 +913,7 @@ export function createApiMock() {
     setOpenAtLogin: vi.fn(),
     openLoginItemSettings: vi.fn().mockResolvedValue(undefined),
     listAllImportFormat: vi.fn().mockResolvedValue([]),
+    openEmergencyKit: vi.fn().mockResolvedValue(null),
     chooseImportFile: vi.fn(),
     openImportFile: vi.fn(),
     previewImport: vi.fn(),
@@ -866,7 +928,20 @@ export function createApiMock() {
 export type ApiMock = ReturnType<typeof createApiMock>;
 
 export function createUpdateStatus(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
-  return { version: "0.2.1", buildNumber: "2001", operatingSystem: "macOS 26.0.1", isAvailable: true, isSignedIn: true, isAutomaticCheckEnabled: true, isNotifyOnly: false, hasChecked: false, availableVersion: "", downloadURL: "", ...overrides };
+  return {
+    version: "0.2.1",
+    buildNumber: "2001",
+    operatingSystem: "macOS 26.0.1",
+    isAvailable: true,
+    isSignedIn: true,
+    isAutomaticCheckEnabled: true,
+    isNotifyOnly: false,
+    hasChecked: false,
+    availableVersion: "",
+    downloadURL: "",
+    installKind: "",
+    ...overrides,
+  };
 }
 
 export function createLoginItemStatus(overrides: Partial<LoginItemStatus> = {}): LoginItemStatus {
@@ -920,6 +995,8 @@ export function createImportProgress(overrides: Partial<ImportProgress> = {}): I
     leftBehindCount: 0,
     isDone: false,
     allFailed: [],
+    allSkipped: [],
+    allDuplicateOutcomes: [],
     isSourceKept: false,
     ...overrides,
   };

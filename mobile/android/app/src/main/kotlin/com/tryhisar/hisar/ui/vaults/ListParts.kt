@@ -2,6 +2,7 @@ package com.tryhisar.hisar.ui.vaults
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Cancel
@@ -39,6 +41,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,9 +56,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -145,6 +150,7 @@ fun NavigationRow(
     modifier: Modifier = Modifier,
     badge: Int = 0,
     leading: (@Composable () -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Row(
@@ -152,11 +158,11 @@ fun NavigationRow(
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .background(HisarTheme.colors.cellBackground)
-            .clickable(role = Role.Button, onClick = onClick)
+            .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Item actions" else null)
             .testTag(testTag)
             .padding(horizontal = RowInset, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalDensity.current.fontScale >= 1.5f) 8.dp else 12.dp),
     ) {
         if (leading != null) leading()
         Box(Modifier.weight(1f)) { content() }
@@ -174,10 +180,11 @@ fun RowSymbol(icon: ImageVector, tint: Color = HisarTheme.colors.label) {
 /** A title with an optional footnote under it. */
 @Composable
 fun TitleAndSubtitle(title: String, subtitle: String) {
+    val maxLines = if (LocalDensity.current.fontScale >= 1.5f) Int.MAX_VALUE else 1
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = HisarType.body, color = HisarTheme.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = HisarType.body, color = HisarTheme.colors.label, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         if (subtitle.isNotEmpty()) {
-            Text(subtitle, style = HisarType.footnote, color = HisarTheme.colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = HisarType.footnote, color = HisarTheme.colors.secondaryLabel, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -216,23 +223,25 @@ fun OfflineNote() {
 
 /** The search field under a list's large title, as SwiftUI's searchable. */
 @Composable
-fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, testTag: String) {
+fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: String, testTag: String, modifier: Modifier = Modifier, label: String = placeholder) {
     val colors = HisarTheme.colors
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         textStyle = HisarType.body.copy(color = colors.label),
         cursorBrush = SolidColor(colors.tint),
-        modifier = Modifier
+        modifier = modifier
             .padding(horizontal = ScreenMargin)
             .fillMaxWidth()
-            .testTag(testTag),
+            .testTag(testTag)
+            .semantics { contentDescription = label },
         decorationBox = { innerTextField ->
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(40.dp)
+                    .heightIn(min = 40.dp)
                     .background(colors.fill, RoundedCornerShape(20.dp))
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -240,18 +249,22 @@ fun SearchField(value: String, onValueChange: (String) -> Unit, placeholder: Str
                 Icon(Icons.Outlined.Search, contentDescription = null, tint = colors.secondaryLabel, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.weight(1f)) {
-                    if (value.isEmpty()) Text(placeholder, style = HisarType.body, color = colors.secondaryLabel, maxLines = 1)
+                    if (value.isEmpty()) Text(placeholder, style = HisarType.body, color = colors.placeholder, maxLines = 1)
                     innerTextField()
                 }
                 if (value.isNotEmpty()) {
-                    Icon(
-                        Icons.Filled.Cancel,
-                        contentDescription = "Clear",
-                        tint = colors.secondaryLabel,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable(role = Role.Button) { onValueChange("") },
-                    )
+                    // The 48 dp touch target reaches past the field without making it taller.
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(24.dp)
+                                .clickable(role = Role.Button) { onValueChange("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Cancel, contentDescription = "Clear", tint = colors.secondaryLabel, modifier = Modifier.size(18.dp))
+                        }
+                    }
                 }
             }
         },
@@ -334,10 +347,16 @@ fun HisarMenuItem(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     isDestructive: Boolean = false,
+    detail: String? = null,
 ) {
-    val color = if (isDestructive) HisarTheme.colors.destructive else HisarTheme.colors.label
+    val color = if (isDestructive) HisarTheme.colors.destructiveText else HisarTheme.colors.label
     DropdownMenuItem(
-        text = { Text(text, style = HisarType.body) },
+        text = {
+            Column {
+                Text(text, style = HisarType.body)
+                if (detail != null) Text(detail, style = HisarType.footnote, color = HisarTheme.colors.secondaryLabel)
+            }
+        },
         onClick = onClick,
         enabled = enabled,
         leadingIcon = icon?.let { { Icon(it, contentDescription = null) } },
@@ -385,12 +404,12 @@ fun BarCapsuleButton(text: String, onClick: () -> Unit, testTag: String, enabled
     val colors = HisarTheme.colors
     Box(
         Modifier
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .shadow(6.dp, CircleShape)
             .background(colors.cellBackground, CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .testTag(testTag)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

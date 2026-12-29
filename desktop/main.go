@@ -31,6 +31,7 @@ import (
 	"github.com/tryhisar/hisar/desktop/commandline"
 	"github.com/tryhisar/hisar/desktop/granthead"
 	"github.com/tryhisar/hisar/desktop/harness"
+	"github.com/tryhisar/hisar/desktop/kitreader"
 	"github.com/tryhisar/hisar/desktop/loginitem"
 	"github.com/tryhisar/hisar/desktop/pasteboard"
 	"github.com/tryhisar/hisar/desktop/portable"
@@ -59,6 +60,8 @@ func main() {
 	notifier := &appNotifier{}
 	fileSaver := &wailsFileSaver{}
 	fileOpener := &wailsFileOpener{}
+	var chooseEmergencyKit func() (string, error)
+	emergencyKitService := kitreader.New(func() (string, error) { return chooseEmergencyKit() })
 	requesterResolver := appinfo.NewSystemResolver()
 	var agentServer *sshagent.Server
 	var approver *agent.Approver
@@ -74,8 +77,8 @@ func main() {
 		LockNotifier:          notifier,
 		GetSystemIdleDuration: systemidle.GetIdleDuration,
 		Biometric:             touchID,
-		BiometricKeyPreparer:  touchID,
-		BiometricName:         "Touch ID",
+		BiometricKeyPreparer:  touchID.GetKeyPreparer(),
+		BiometricName:         biometric.Name,
 		FileSaver:             fileSaver,
 		FileOpener:            fileOpener,
 		OnLock: func() {
@@ -86,9 +89,10 @@ func main() {
 				approver.ClearRememberedSignings()
 			}
 		},
-		OnRemoteChange:     notifier.NotifyRemoteChange,
-		OnShareLinksChange: notifier.NotifyShareLinksChange,
-		OnThemeChange:      notifier.NotifyThemeChange,
+		OnRemoteChange:       notifier.NotifyRemoteChange,
+		OnShareLinksChange:   notifier.NotifyShareLinksChange,
+		OnThemeChange:        notifier.NotifyThemeChange,
+		OnWebsiteIconsChange: notifier.NotifyWebsiteIconsChange,
 		OnUpdateRequired: func(requirement app.UpdateRequirement) {
 			if showUpdateRequired != nil {
 				showUpdateRequired(requirement)
@@ -110,26 +114,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	updateService := app.NewUpdateService(vaultService, newAppUpdater())
+	var wailsApp *application.App
+	updateService := app.NewUpdateService(vaultService, newAppUpdater(func() { wailsApp.Quit() }))
 	executablePath, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
 	}
 	helpers := getHelperPaths(filepath.Dir(executablePath))
 
-	var wailsApp *application.App
 	var window *application.WebviewWindow
+	settingsWindowService := &SettingsWindowService{isUnlocked: func() bool { return vaultService.GetStatus().State == app.StateUnlocked }}
 	// The browser bridge calls this from its own goroutines; AppKit aborts unless window calls run on the main thread.
 	showWindow := func() {
 		application.InvokeAsync(func() {
 			background.SetDockIconVisible(true)
-			wailsApp.Show()
+			// Unhides Hisar after ⌘H. On Linux App.Show presents every window, the approval and Settings windows too.
+			if runtime.GOOS == "darwin" {
+				wailsApp.Show()
+			}
 			window.UnMinimise()
 			window.Show()
 			window.Focus()
 		})
 	}
+	// Settings closes with the main window: Hisar then runs in the background, without a Dock icon.
 	hideWindow := func() {
+		settingsWindowService.Hide()
 		window.Hide()
 		background.SetDockIconVisible(false)
 	}
@@ -225,6 +235,7 @@ func main() {
 			application.InvokeAsync(func() { placeApprovalWindow(approvalWindow, isCompact, height, false) })
 		},
 	})
+	agentServer.SetMissingAgentKeyListener(func() { wailsApp.Event.Emit(eventMissingAgentKeysChanged, "") })
 	agentContext, stopAgent := context.WithCancel(context.Background())
 	agentStopped := make(chan struct{})
 
@@ -268,7 +279,7 @@ func main() {
 		HomeDirectory:   homeDirectory,
 		GetUserPath:     userPathReader.Read,
 		GetUserVariable: userPathReader.ReadVariable,
-		OmpPluginPath:   harness.FindOmpPlugin(filepath.Dir(executablePath)),
+		OmpPluginPath:   helpers.ompPlugin,
 		HisarPath:       helpers.commandLine,
 	})
 	inviteLinkService := app.NewInviteLinkService()
@@ -297,6 +308,8 @@ func main() {
 			application.NewService(loginItemService),
 			application.NewService(inviteLinkService),
 			application.NewService(harnessService),
+			application.NewService(settingsWindowService),
+			application.NewService(emergencyKitService),
 		},
 		OnShutdown: func() {
 			app.ClearCopiedText(vaultService)
@@ -319,25 +332,40 @@ func main() {
 			DisableQuitOnLastWindowClosed: true,
 		},
 	})
-	fallbackClipboard.app, notifier.app = wailsApp, wailsApp
+	fallbackClipboard.app, notifier.app, settingsWindowService.app = wailsApp, wailsApp, wailsApp
 	// Register after NewCommandLineBridge sets the account, which notifies listeners.
 	commandLineApprovals.WatchAgentSessions(func() { wailsApp.Event.Emit(eventAgentSessionsChanged, "") })
 
 	window = wailsApp.Window.NewWithOptions(mainWindowOptions())
+	// A dialog opens over the window that asked for it: the main window, or Settings when it has its own window.
+	getDialogWindow := func() application.Window {
+		if current := wailsApp.Window.Current(); current != nil {
+			return current
+		}
+		return window
+	}
 	fileSaver.chooseSavePath = func(defaultFileName string) (string, error) {
 		return wailsApp.Dialog.SaveFile().
 			SetFilename(defaultFileName).
 			AddFilter("PDF document", "*.pdf").
 			CanCreateDirectories(true).
-			AttachToWindow(window).
+			AttachToWindow(getDialogWindow()).
 			PromptForSingleSelection()
 	}
 	// No file type filter: exports often have other extensions, and the importer detects the format from the content.
 	fileOpener.chooseOpenPath = func() (string, error) {
 		return wailsApp.Dialog.OpenFile().
-			SetTitle("Import passwords").
+			SetTitle("Import items").
 			CanChooseFiles(true).
-			AttachToWindow(window).
+			AttachToWindow(getDialogWindow()).
+			PromptForSingleSelection()
+	}
+	chooseEmergencyKit = func() (string, error) {
+		return wailsApp.Dialog.OpenFile().
+			SetTitle("Open Emergency Kit").
+			AddFilter("PDF document", "*.pdf").
+			CanChooseFiles(true).
+			AttachToWindow(getDialogWindow()).
 			PromptForSingleSelection()
 	}
 	touchID.SetWindowProvider(window.NativeWindow)
@@ -384,7 +412,9 @@ func main() {
 	})
 	createMenuBarItem(wailsApp, vaultService, showWindow)
 	if runtime.GOOS == "darwin" {
-		wailsApp.Menu.SetApplicationMenu(createApplicationMenu(hideWindow))
+		wailsApp.Menu.SetApplicationMenu(createApplicationMenu(hideWindow, func() {
+			openSettingsFromMenu(settingsWindowService.Show, settingsWindowService.isUnlocked(), showWindow)
+		}))
 	}
 
 	approvalWindow = wailsApp.Window.NewWithOptions(approvalWindowOptions())
@@ -394,6 +424,13 @@ func main() {
 		approver.DenyAll()
 		approvalWindow.Hide()
 	})
+	settingsWindow := wailsApp.Window.NewWithOptions(settingsWindowOptions())
+	settingsWindowService.window, settingsWindowService.showMainWindow = settingsWindow, showWindow
+	settingsWindow.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		event.Cancel()
+		settingsWindowService.Hide()
+	})
+	app.AddStatusListener(vaultService, func() { settingsWindowService.followStatus(vaultService.GetStatus().State) })
 
 	go func() {
 		defer close(agentStopped)

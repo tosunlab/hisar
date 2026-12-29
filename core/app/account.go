@@ -10,6 +10,7 @@ import (
 
 	"github.com/tryhisar/hisar/core/apiclient"
 	"github.com/tryhisar/hisar/core/crypt"
+	"github.com/tryhisar/hisar/core/item"
 	"github.com/tryhisar/hisar/core/session"
 )
 
@@ -94,6 +95,12 @@ func convertAccountDeletionError(err error) error {
 	return convertAccountError(err)
 }
 
+// CheckMasterPassword rates a new master password for Create account and Change master password, with the one sentence
+// to show under it; the forms refuse a password whose feedback is blocking.
+func (s *Service) CheckMasterPassword(password string) item.MasterPasswordFeedback {
+	return item.CheckMasterPassword(password)
+}
+
 // ChangeMasterPassword keeps the Secret Key; every other device is signed out and must sign in with the new password.
 func (s *Service) ChangeMasterPassword(currentPassword, newPassword string) (CredentialChangeResult, error) {
 	newPasswordBytes := []byte(newPassword)
@@ -156,7 +163,7 @@ func (s *Service) changeCredentials(password string, change func(context.Context
 	}
 	if credentialChange.SecretKey.Encode() != secretKey.Encode() {
 		newSecretKey := credentialChange.SecretKey
-		s.newAccountSecretKey = &newSecretKey
+		s.setKitGrant(pending.OperationID, newSecretKey, nil)
 		result.SecretKey = newSecretKey.Encode()
 		if err := s.config.SecretKeyStore.StoreSecretKey(newSecretKey); err != nil {
 			result.KeychainError = "the new Secret Key could not be saved to the keychain; save its Emergency Kit from pending recovery"
@@ -204,7 +211,6 @@ func (s *Service) changeCredentials(password string, change func(context.Context
 			result.LocalError = fmt.Sprintf("your credentials were changed, but this device could not finish saving the change: %v", err)
 		}
 	}
-	result.Status = s.buildStatus()
 	if pending.OperationID != "" {
 		pending.Phase = "delivery-pending"
 		pending.ManualUnlock = result.KeychainError != ""
@@ -221,7 +227,9 @@ func (s *Service) changeCredentials(password string, change func(context.Context
 			pending.Phase = "needs-finishing"
 		}
 		result.PendingOperationID, result.SetupState, result.Problems = pending.OperationID, pending.Phase, pending.Problems
+		s.removeSupersededRecovery(pending)
 	}
+	result.Status = s.buildStatus()
 	return result, nil
 }
 

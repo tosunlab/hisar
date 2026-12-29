@@ -34,6 +34,7 @@ function resetStore(): void {
     status: createStatus("unlocked"),
     allVault: allTestVault,
     selectedVaultID: "personal",
+    listVaultID: "personal",
     allItem: [githubItem],
     selectedItem: githubItem,
     editorMode: "view",
@@ -107,6 +108,31 @@ describe("share link dialog", () => {
     wrapper.unmount();
   });
 
+  it("checks both passphrase entries and offers labelled reveal controls", async () => {
+    const wrapper = await openItemDialog();
+    await wrapper.get('[data-testid="share-passphrase-required"]').setValue(true);
+    await wrapper.get('[data-testid="share-passphrase"]').setValue("orange-cactus");
+    await wrapper.get('[data-testid="share-passphrase-repeat"]').setValue("orange-cactuz");
+    expect(wrapper.get("#share-passphrase-mismatch").text()).toBe("The passphrases don't match.");
+    expect(wrapper.get('[data-testid="create-share-link"]').attributes("disabled")).toBeDefined();
+    await wrapper.get("form").trigger("submit");
+    expect(api.createShareLink).not.toHaveBeenCalled();
+    await wrapper.get('button[aria-label="Show passphrase"]').trigger("click");
+    await wrapper.get('button[aria-label="Show repeated passphrase"]').trigger("click");
+    expect(wrapper.get('[data-testid="share-passphrase"]').attributes("type")).toBe("text");
+    expect(wrapper.get('[data-testid="share-passphrase-repeat"]').attributes("type")).toBe("text");
+    await wrapper.get('[data-testid="share-passphrase-repeat"]').setValue("orange-cactus");
+    expect(wrapper.find("#share-passphrase-mismatch").exists()).toBe(false);
+    expect(wrapper.get('[data-testid="create-share-link"]').attributes("disabled")).toBeUndefined();
+    await wrapper.get('button[aria-label="Close"]').trigger("click");
+    await wrapper.get('[data-testid="share-link"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('[data-testid="share-passphrase-required"]').setValue(true);
+    expect((wrapper.get('[data-testid="share-passphrase"]').element as HTMLInputElement).value).toBe("");
+    expect((wrapper.get('[data-testid="share-passphrase-repeat"]').element as HTMLInputElement).value).toBe("");
+    wrapper.unmount();
+  });
+
   it("creates the link with the chosen fields and options, then shows it with Copy", async () => {
     api.createShareLink.mockResolvedValue(
       createShareLink({ id: "AbCdEfGhIjKlMnOpQrStUv", url: createdURL, fieldLabels: ["password", "Recovery code"], maxViews: 3, hasPassphrase: true }),
@@ -119,6 +145,7 @@ describe("share link dialog", () => {
     await wrapper.find('[data-testid="share-views"]').setValue(3);
     await wrapper.find('[data-testid="share-passphrase-required"]').setValue(true);
     await wrapper.find('[data-testid="share-passphrase"]').setValue("orange-cactus-harbor");
+    await wrapper.find('[data-testid="share-passphrase-repeat"]').setValue("orange-cactus-harbor");
     await wrapper.find("form").trigger("submit");
     await flushPromises();
 
@@ -142,15 +169,20 @@ describe("share link dialog", () => {
     await wrapper.find('[data-testid="copy-share-link"]').trigger("click");
     await flushPromises();
     expect(api.copyText).toHaveBeenCalledWith(createdURL);
-    expect(store.noticeMessage).toBe("Link copied, clears in 90 seconds");
+    expect(store.noticeMessage).toBe("Link copied. It clears in 90 seconds.");
     wrapper.unmount();
   });
 
   it("sends 0 views for unlimited and no passphrase when it is not required", async () => {
     api.createShareLink.mockResolvedValue(createShareLink({ url: createdURL, maxViews: 0 }));
     const wrapper = await openItemDialog();
+    await wrapper.find('[data-testid="share-views"]').setValue(37);
     await wrapper.find('[data-testid="share-unlimited-views"]').setValue(true);
     expect((wrapper.find('[data-testid="share-views"]').element as HTMLInputElement).disabled).toBe(true);
+    expect((wrapper.find('[data-testid="share-views"]').element as HTMLInputElement).value).toBe("Unlimited");
+    await wrapper.find('[data-testid="share-unlimited-views"]').setValue(false);
+    expect((wrapper.find('[data-testid="share-views"]').element as HTMLInputElement).value).toBe("37");
+    await wrapper.find('[data-testid="share-unlimited-views"]').setValue(true);
     await wrapper.find("form").trigger("submit");
     await flushPromises();
     expect(api.createShareLink).toHaveBeenCalledWith(expect.objectContaining({ fieldKeys: ["username", "password"], maxViews: 0, passphrase: "", expiresInSeconds: 604800 }));
@@ -158,11 +190,15 @@ describe("share link dialog", () => {
     wrapper.unmount();
   });
 
-  it("shares a piece of text from the new item menu", async () => {
+  it("shares a piece of text from the Shared links panel, not the new item menu", async () => {
     api.createShareLink.mockResolvedValue(createShareLink({ url: createdURL, title: "Staging database URL", fieldLabels: ["text"], isText: true, itemID: "", vaultID: "" }));
     const wrapper = mount(MainView, { attachTo: document.body });
     await wrapper.find('button[aria-label="New item"]').trigger("click");
-    await wrapper.find('[data-testid="new-share-text"]').trigger("click");
+    expect(wrapper.find('[data-testid="new-import"]').exists()).toBe(true);
+    expect(wrapper.find(".new-item-menu").text()).not.toContain("Share text");
+    await wrapper.find('[data-testid="open-shared-links"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('[data-testid="share-text-from-panel"]').trigger("click");
     expect(wrapper.find('[data-testid="share-link-dialog"]').text()).toContain("Share text");
     await wrapper.find("form").trigger("submit");
     expect(wrapper.find('[data-testid="share-link-validation"]').text()).toBe("Enter the text to share.");
@@ -194,6 +230,40 @@ describe("shared links", () => {
     createShareLink({ id: "link-text", title: "Staging database URL", vaultID: "", itemID: "", fieldLabels: ["text"], isText: true, maxViews: 0, viewCount: 3 }),
   ];
 
+  it("opens a source in its own vault only after lookup succeeds", async () => {
+    api.listAllShareLink.mockResolvedValue(allShareLink);
+    api.getItem.mockResolvedValue(githubItem);
+    api.listAllItem.mockResolvedValue([githubItem]);
+    const wrapper = mount(MainView, { attachTo: document.body });
+    await wrapper.find('[data-testid="open-shared-links"]').trigger("click");
+    await flushPromises();
+    const panel = wrapper.find('[data-testid="shared-links-panel"]');
+    expect(panel.text()).toContain("Personal · Username, password");
+    expect(panel.text()).toContain("a copy from when it was created");
+    expect(panel.findAll('button[aria-label^="Open source item"]')).toHaveLength(2);
+    store.allItem = [];
+    await panel.find('button[aria-label="Open source item for GitHub"]').trigger("click");
+    await flushPromises();
+    expect(api.getItem).toHaveBeenCalledWith("personal", "item-1");
+    expect(store.selectedItem?.id).toBe("item-1");
+    expect(store.isShareLinksOpen).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("keeps the panel open when the source lookup fails without claiming deletion", async () => {
+    api.listAllShareLink.mockResolvedValue(allShareLink);
+    api.getItem.mockRejectedValueOnce(new Error("access is no longer available"));
+    const wrapper = mount(MainView, { attachTo: document.body });
+    await wrapper.find('[data-testid="open-shared-links"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('button[aria-label="Open source item for GitHub"]').trigger("click");
+    await flushPromises();
+    expect(store.isShareLinksOpen).toBe(true);
+    expect(wrapper.find('[data-testid="shared-links-panel"]').text()).toContain("Source item unavailable");
+    expect(wrapper.text()).not.toContain("Item deleted");
+    wrapper.unmount();
+  });
+
   it("lists only the item's own links in the item view", () => {
     store.allShareLink = allShareLink;
     const wrapper = mount(MainView, { attachTo: document.body });
@@ -204,6 +274,21 @@ describe("shared links", () => {
     expect(allRow[0].text()).toContain("2 of 5 views");
     expect(allRow[0].text()).toContain("Passphrase");
     expect(allRow[0].text()).toContain("Expires in 7 days");
+    wrapper.unmount();
+  });
+
+  it("shows a failed link copy as an error notice while the overview stays open", async () => {
+    api.listAllShareLink.mockResolvedValue(allShareLink);
+    api.copyShareLink.mockRejectedValue(new Error("the clipboard is not available"));
+    const wrapper = mount(MainView, { attachTo: document.body });
+    await wrapper.find('[data-testid="open-shared-links"]').trigger("click");
+    await flushPromises();
+    await wrapper.find('button[aria-label="Copy link to AWS Console"]').trigger("click");
+    await flushPromises();
+    expect(store.noticeMessage).toBe("the clipboard is not available");
+    expect(store.noticeKind).toBe("error");
+    expect(store.errorMessage).toBe("");
+    expect(wrapper.find('[data-testid="shared-links-panel"]').exists()).toBe(true);
     wrapper.unmount();
   });
 

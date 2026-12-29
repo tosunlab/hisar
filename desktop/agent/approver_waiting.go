@@ -112,25 +112,31 @@ func (approver *Approver) waitForApproval(ctx context.Context, pending *pendingA
 	phoneApprover := approver.config.PhoneApprover
 	pending.phoneChannel = make(chan approval.AcceptedAnswer, 1)
 	timeout := approver.config.Timeout
+	var phonePostedChannel chan bool
 	if phoneApprover != nil && pending.event.Kind != ApprovalKindPasskey && !pending.event.IsUnlockRequired && !pending.isMacOnly && phoneApprover.IsPhoneApprovalAvailable() {
+		phonePostedChannel = make(chan bool, 1)
 		phoneTimeout := max(timeout, approver.config.PhoneApprovalTimeout)
-		finishPhoneApproval, err := phoneApprover.StartPhoneApproval(pending.phoneRequest, pending.receivedAt.Add(phoneTimeout), func(answer approval.AcceptedAnswer) { approver.respondFromPhone(pending, answer) })
+		finishPhoneApproval, err := phoneApprover.StartPhoneApproval(pending.phoneRequest, pending.receivedAt.Add(phoneTimeout), func(isSent bool) { phonePostedChannel <- isSent }, func(answer approval.AcceptedAnswer) { approver.respondFromPhone(pending, answer) })
 		switch {
 		case err == nil:
 			defer finishPhoneApproval()
 			pending.event.IsPhoneApproval, timeout = true, phoneTimeout
+			pending.event.PhoneApprovalState = "pending"
 		case errors.Is(err, approval.ErrSealedTooLarge):
 			pending.event.IsTooLongForPhone = true
 		default:
+			pending.event.PhoneApprovalState = "failed"
 			log.Printf("phone approval: %v", err)
 		}
 	}
 	timeoutAt := pending.receivedAt.Add(timeout)
-	pending.event.TimeoutAt = timeoutAt.UTC().Format(time.RFC3339)
+	pending.event.TimeoutAt = timeoutAt.UTC().Format("2006-01-02T15:04:05.000Z07:00")
+	pending.event.TimeoutMilliseconds = timeout.Milliseconds()
 	timer := time.NewTimer(max(timeoutAt.Sub(approver.config.Now()), 0))
 	defer timer.Stop()
 	approver.mutex.Lock()
 	approver.pendingRequests = append(approver.pendingRequests, pending)
+	approver.openNotices++
 	isFirstCompact := approver.pendingRequests[0].event.IsCompact
 	approver.mutex.Unlock()
 	defer approver.finishApproval(pending)
@@ -147,6 +153,15 @@ func (approver *Approver) waitForApproval(ctx context.Context, pending *pendingA
 			responseChannel = nil
 		}
 		select {
+		case isSent := <-phonePostedChannel:
+			approver.mutex.Lock()
+			pending.event.PhoneApprovalState = "failed"
+			if isSent {
+				pending.event.PhoneApprovalState = "sent"
+			}
+			event := pending.event
+			approver.mutex.Unlock()
+			approver.emit(ApprovalEventName, event)
 		case phoneAnswer := <-pending.phoneChannel:
 			return approver.acceptPhoneAnswer(pending, phoneAnswer)
 		case response := <-responseChannel:
@@ -300,7 +315,6 @@ func (approver *Approver) findPending(requestID string) *pendingApproval {
 func (approver *Approver) finishApproval(pending *pendingApproval) {
 	approver.mutex.Lock()
 	approver.pendingRequests = slices.DeleteFunc(approver.pendingRequests, func(candidate *pendingApproval) bool { return candidate == pending })
-	isLastPending := len(approver.pendingRequests) == 0
 	pending.isFinished = true
 	isTouchIDWaiting := pending.isAuthenticating && approver.config.CancelBiometric != nil
 	isCancellingFirst := approver.markTouchIDCancelled(pending)
@@ -308,9 +322,23 @@ func (approver *Approver) finishApproval(pending *pendingApproval) {
 	if isTouchIDWaiting {
 		go approver.cancelTouchIDUntilEnded(pending, isCancellingFirst)
 	}
-	approver.emit(ApprovalClosedEventName, pending.event.RequestID)
-	if isLastPending && approver.config.HideApprovalWindow != nil {
-		approver.presenter.present(approver.config.HideApprovalWindow)
+	closeNotice := func() {
+		approver.presenter.present(func() {
+			approver.mutex.Lock()
+			approver.openNotices--
+			isLastNotice := approver.openNotices == 0
+			approver.mutex.Unlock()
+			approver.config.Emit(ApprovalClosedEventName, pending.event.RequestID)
+			if isLastNotice && approver.config.HideApprovalWindow != nil {
+				approver.config.HideApprovalWindow()
+			}
+		})
+	}
+	if pending.timedOutAfter > 0 {
+		// The request is already denied; only its notice stays visible.
+		time.AfterFunc(3*time.Second, closeNotice)
+	} else {
+		closeNotice()
 	}
 }
 

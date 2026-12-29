@@ -41,7 +41,7 @@ class PhoneApprovalTests {
     )
 
     private fun createRememberingApproval(requestID: String = "0123456789abcdef0123456789abcdef", isRememberedByDefault: Boolean = true) =
-        createApproval(requestID).copy(rememberLabel = "Also allows Terminal for 1 hour", isRememberedByDefault = isRememberedByDefault)
+        createApproval(requestID).copy(rememberLabel = "Approve SSH requests from Terminal with this key for up to 1 hour. Any host. Ends when Hisar locks.", isRememberedByDefault = isRememberedByDefault)
 
     // A launch with the app in the foreground: unlocking lists the open requests at once.
     private suspend fun TestScope.createUnlockedModel(harness: AppModelHarness, allApproval: List<PhoneApproval>): AppModel {
@@ -97,6 +97,29 @@ class PhoneApprovalTests {
         assertEquals("MacBook Pro is asking to use Hisar from the command line", approval.bannerTitle)
         assertEquals(listOf("App", "Command", "Secrets", "Terminal"), approval.allDetailRow.map { it.label })
         assertEquals("Personal › GitHub › password\nWork › AWS › access key\nand 3 more", approval.allDetailRow[2].value)
+        assertFalse(approval.allDetailRow[2].isCompact)
+        assertTrue(approval.allDetailRow.first().isCompact)
+    }
+
+    @Test
+    fun testCommandLineRequestSaysHowLongItsApprovalLasts() {
+        val approval = decode(
+            """
+            [{"requestId":"0123456789abcdef0123456789abcdef","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
+              "kind":"cli","appName":"hisar in Terminal","purpose":"use Hisar","commandLine":"/Applications/Hisar.app/Contents/Helpers/hisar","terminalName":"ttys003",
+              "lifetime":"until 10 minutes after this terminal’s last command, or until Hisar locks"}]
+            """,
+        ).first()
+        assertEquals(listOf("App", "Program", "Terminal", "Lasts"), approval.allDetailRow.map { it.label })
+        assertEquals("Until 10 minutes after this terminal’s last command, or until Hisar locks", approval.lifetime)
+        assertEquals(approval.lifetime, approval.detailLine, "the card says how long approving lasts")
+        assertEquals("Approving also lets hisar in Terminal use Hisar without asking until then. It does not unlock Hisar on your Mac.", approval.approvalNote)
+        assertEquals("It never unlocks Hisar on your Mac.", approval.cardApprovalNote, "the card's Lasts says the rest")
+
+        val fromAnOlderMac = approval.copy(commandLineLifetime = "")
+        assertEquals(listOf("App", "Program", "Terminal"), fromAnOlderMac.allDetailRow.map { it.label })
+        assertEquals("Approving lets this one request continue; it does not unlock Hisar on your Mac.", fromAnOlderMac.approvalNote)
+        assertEquals("Approving answers this one request. It never unlocks Hisar on your Mac.", fromAnOlderMac.cardApprovalNote)
     }
 
     @Test
@@ -159,11 +182,9 @@ class PhoneApprovalTests {
             """,
         ).first()
         assertEquals("Raycast wants to create a share link for “GitHub”", approval.summary)
-        assertEquals(listOf("App", "Secrets", "Link", "Warning"), approval.allDetailRow.map { it.label }, "a share link lasts for this one request")
-        assertEquals(
-            listOf("Raycast", "username\npassword", "Expires in 7 days · 1 view", "Anyone with the link can read these until it expires or its views run out."),
-            approval.allDetailRow.map { it.value },
-        )
+        assertEquals(listOf("App", "Secrets", "Link"), approval.allDetailRow.map { it.label }, "a share link lasts for this one request")
+        assertEquals(listOf("Raycast", "username\npassword", "Expires in 7 days · 1 view"), approval.allDetailRow.map { it.value })
+        assertEquals("Anyone with the link can read these until it expires or its views run out.", approval.appWarning)
         assertEquals("Approving lets this one request continue; it does not unlock Hisar on your Mac.", approval.approvalNote)
         assertEquals("username, password", approval.detailLine, "the card names what the link shares")
         assertFalse(approval.isRememberable)
@@ -182,8 +203,10 @@ class PhoneApprovalTests {
         assertEquals("iTerm2 wants to sign a commit", approval.summary)
         val appIcon = assertNotNull(approval.appIcon)
         assertNotNull(ImageIO.read(ByteArrayInputStream(appIcon.toByteArray())), "the icon is an image")
-        assertEquals(listOf("App", "Warning", "Command"), approval.allDetailRow.map { it.label })
+        assertEquals("iTerm2 is not signed, so macOS cannot confirm who made it.", approval.appWarning, "the sheet shows the warning on its own, not as a row")
+        assertEquals(listOf("App", "Command"), approval.allDetailRow.map { it.label })
         assertNull(createApproval().appIcon)
+        assertEquals("", createApproval().appWarning)
     }
 
     @Test
@@ -215,6 +238,19 @@ class PhoneApprovalTests {
     }
 
     @Test
+    fun testFailedApprovalListingKeepsKnownRequests() = runTest {
+        val harness = AppModelHarness(this)
+        val model = createUnlockedModel(harness, listOf(createApproval("known")))
+        harness.backend.onListAllPendingApproval = { error("Offline") }
+        model.approvals.refreshPendingApproval()
+        assertEquals(listOf("known"), model.approvals.allPendingApproval.value.map { it.requestID })
+        harness.backend.onListAllPendingApproval = null
+        harness.backend.allPendingApproval.clear()
+        model.approvals.refreshPendingApproval()
+        assertTrue(model.approvals.allPendingApproval.value.isEmpty())
+    }
+
+    @Test
     fun testARequestArrivingInTheForegroundOpensTheSheet() = runTest {
         val harness = AppModelHarness(this)
         val model = createUnlockedModel(harness, listOf(createApproval("listed-at-unlock")))
@@ -227,6 +263,16 @@ class PhoneApprovalTests {
     }
 
     @Test
+    fun testCommandLineAllowanceIsOptionalAndNotInferredForAgents() {
+        val approvals = decode(
+            """[{"requestId":"cli","kind":"cli","allowance":"Read secrets and one-time codes\nAdd, change and delete items"},
+               {"requestId":"agent","kind":"cli","appName":"omp"}]""",
+        )
+        assertEquals("Read secrets and one-time codes\nAdd, change and delete items", approvals[0].allDetailRow.first { it.label == "Allows" }.value)
+        assertFalse(approvals[1].allDetailRow.any { it.label == "Allows" })
+    }
+
+    @Test
     fun testDecodesTheRememberSwitch() {
         val allApproval = decode(
             """
@@ -234,7 +280,7 @@ class PhoneApprovalTests {
               "kind":"ssh","appName":"iTerm2","purpose":"sign a commit","repositoryPath":"~/src/core",
               "rememberLabel":"Also allows iTerm2 to sign commits in ~/src/core for 10 minutes"},
              {"requestId":"fedcba9876543210fedcba9876543210","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
-              "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com","rememberLabel":"Also allows Terminal for 1 hour","isRememberedByDefault":true},
+              "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com","rememberLabel":"Approve SSH requests from Terminal with this key for up to 1 hour. Any host. Ends when Hisar locks.","isRememberedByDefault":true},
              {"requestId":"00112233445566778899aabbccddeeff","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
               "kind":"ssh","appName":"Terminal","purpose":"push to git.tryhisar.com"}]
             """,
@@ -260,15 +306,22 @@ class PhoneApprovalTests {
     }
 
     @Test
+    fun testCardSwitchIsSentWithTheApproval() = runTest {
+        val harness = AppModelHarness(this)
+        val model = createUnlockedModel(
+            harness,
+            listOf(createRememberingApproval("ssh"), createRememberingApproval("signing", isRememberedByDefault = false), createApproval("once")),
+        )
+        model.approvals.approve(model.approvals.allPendingApproval.value[0], isRemembered = false)
+        model.approvals.approve(model.approvals.allPendingApproval.value[0], isRemembered = true)
+        model.approvals.approve(model.approvals.allPendingApproval.value[0], isRemembered = true)
+        assertEquals(listOf("approve ssh", "approve remembered signing", "approve once"), harness.backend.allApprovalAnswer)
+    }
+
+    @Test
     fun testCardFooterNamesWhatApproveSends() {
-        assertEquals(
-            "Also allows Terminal for 1 hour. Tap the request to approve it once. It never unlocks Hisar on your Mac.",
-            createRememberingApproval("ssh").cardApprovalNote,
-        )
-        assertEquals(
-            "Approving answers this one request. It never unlocks Hisar on your Mac.",
-            createRememberingApproval("signing", isRememberedByDefault = false).cardApprovalNote,
-        )
+        assertEquals("It never unlocks Hisar on your Mac.", createRememberingApproval("ssh").cardApprovalNote, "the switch on the card says the rest")
+        assertEquals("It never unlocks Hisar on your Mac.", createRememberingApproval("signing", isRememberedByDefault = false).cardApprovalNote)
         assertEquals("Approving answers this one request. It never unlocks Hisar on your Mac.", createApproval("once").cardApprovalNote)
     }
 
@@ -287,10 +340,43 @@ class PhoneApprovalTests {
         val harness = AppModelHarness(this)
         harness.backend.isBiometricAvailable = false
         val model = createReviewingModel(harness, listOf(createRememberingApproval()))
-        model.approvals.approvePendingApproval(isRemembered = true)
-        assertTrue(model.approvals.isApprovalPasswordRequired.value)
+        assertTrue(model.approvals.isApprovalPasswordRequired.value, "the password form opens without a failed biometric attempt")
         model.approvals.approvePendingApproval(password = FakeBackend.PASSWORD, isRemembered = true)
         assertEquals(listOf("approve remembered 0123456789abcdef0123456789abcdef"), harness.backend.allApprovalAnswer)
+    }
+
+    @Test
+    fun testCardRememberChoiceSurvivesPasswordFallback() = runTest {
+        val harness = AppModelHarness(this)
+        val approval = createRememberingApproval("once")
+        val model = createUnlockedModel(harness, listOf(approval))
+        val approvals = model.approvals
+        approvals.setRememberChoice(approval, false)
+        harness.backend.isBiometricAvailable = false
+        approvals.approve(approval)
+        assertTrue(approvals.isApprovalPasswordRequired.value)
+        assertFalse(approvals.rememberChoice(approval))
+        approvals.approvePendingApproval(password = "wrong")
+        assertFalse(approvals.rememberChoice(approval))
+        approvals.approvePendingApproval(password = FakeBackend.PASSWORD)
+        assertEquals(listOf("approve once"), harness.backend.allApprovalAnswer)
+        assertTrue(approvals.rememberChoices.value.isEmpty())
+    }
+
+    @Test
+    fun testCardWithoutBiometricsOpensPasswordDirectly() = runTest {
+        val harness = AppModelHarness(this)
+        harness.backend.isBiometricAvailable = false
+        val approval = createRememberingApproval("once")
+        val model = createUnlockedModel(harness, listOf(approval))
+        val approvals = model.approvals
+        approvals.setRememberChoice(approval, false)
+        approvals.approve(approval)
+        assertEquals(approval.requestID, approvals.presentedApproval.value?.requestID)
+        assertTrue(approvals.isApprovalPasswordRequired.value)
+        assertFalse(harness.backend.allCallName.contains("approveApproval"))
+        approvals.approvePendingApproval(password = FakeBackend.PASSWORD)
+        assertEquals(listOf("approve once"), harness.backend.allApprovalAnswer)
     }
 
     @Test
@@ -310,7 +396,7 @@ class PhoneApprovalTests {
         assertEquals(listOf("approve 0123456789abcdef0123456789abcdef"), harness.backend.allApprovalAnswer)
         assertNull(model.approvals.presentedApproval.value)
         assertTrue(model.approvals.allPendingApproval.value.isEmpty())
-        assertEquals("Approved on your Mac", model.notice.value)
+        assertEquals("Approved on your Mac", model.notice.value?.message)
         assertNull(model.approvals.approvalErrorMessage.value)
     }
 
@@ -322,7 +408,7 @@ class PhoneApprovalTests {
         model.approvals.denyPendingApproval()
         assertEquals(listOf("deny 0123456789abcdef0123456789abcdef"), harness.backend.allApprovalAnswer)
         assertNull(model.approvals.presentedApproval.value)
-        assertEquals("Denied on your Mac", model.notice.value)
+        assertEquals("Denied on your Mac", model.notice.value?.message)
     }
 
     @Test
@@ -340,9 +426,9 @@ class PhoneApprovalTests {
     @Test
     fun testFallsBackToTheMasterPassword() = runTest {
         val harness = AppModelHarness(this)
-        harness.backend.isBiometricAvailable = false
         val model = createReviewingModel(harness, listOf(createApproval()))
         val approvals = model.approvals
+        harness.backend.isBiometricAvailable = false
         approvals.approvePendingApproval(isRemembered = false)
         assertTrue(approvals.isApprovalPasswordRequired.value)
         assertNull(approvals.approvalErrorMessage.value)
@@ -363,7 +449,7 @@ class PhoneApprovalTests {
         model.approvals.approvePendingApproval(isRemembered = false)
         assertNull(model.approvals.presentedApproval.value)
         assertTrue(model.approvals.allPendingApproval.value.isEmpty())
-        assertEquals("The request is no longer waiting", model.notice.value)
+        assertEquals("The request is no longer waiting", model.notice.value?.message)
     }
 
     @Test
@@ -385,6 +471,52 @@ class PhoneApprovalTests {
         assertTrue(approvals.allPendingApproval.value.isEmpty())
         approvals.refreshPendingApproval()
         assertTrue(approvals.allPendingApproval.value.isEmpty(), "finished requests are not shown again")
+        assertNull(model.notice.value, "background expiry and remote resolution are not reviewed expiry")
+    }
+
+    @Test
+    fun testReviewedApprovalExpiryAnnouncesAndClearsPassword() = runTest {
+        val harness = AppModelHarness(this)
+        harness.backend.isBiometricAvailable = false
+        val model = createReviewingModel(harness, listOf(createApproval()))
+        val approvals = model.approvals
+        approvals.approvePendingApproval(isRemembered = false)
+        assertTrue(approvals.isApprovalPasswordRequired.value)
+        harness.currentDate = currentDate.plusSeconds(45)
+        approvals.removeAllExpiredApproval()
+        assertNull(approvals.presentedApproval.value)
+        assertFalse(approvals.isApprovalPasswordRequired.value)
+        assertEquals("This request expired. Start it again on your Mac if you still need it.", model.notice.value?.message)
+        model.showNotice("A later notice")
+        approvals.refreshPendingApproval()
+        assertEquals("A later notice", model.notice.value?.message, "refresh must not announce the same expiry again")
+    }
+
+    @Test
+    fun testRefreshAnnouncesReviewedApprovalExpiryBeforeTheTimer() = runTest {
+        val harness = AppModelHarness(this)
+        val model = createReviewingModel(harness, listOf(createApproval()))
+        harness.currentDate = currentDate.plusSeconds(45)
+        harness.backend.allPendingApproval.clear()
+        model.approvals.refreshPendingApproval()
+        assertNull(model.approvals.presentedApproval.value)
+        assertTrue(model.approvals.allPendingApproval.value.isEmpty())
+        assertEquals("This request expired. Start it again on your Mac if you still need it.", model.notice.value?.message)
+        model.showNotice("A later notice")
+        model.approvals.removeAllExpiredApproval()
+        assertEquals("A later notice", model.notice.value?.message, "the timer must not announce the same expiry again")
+    }
+
+    @Test
+    fun testEarlyRemoteRemovalIsNotAnnouncedAsExpiry() = runTest {
+        val harness = AppModelHarness(this)
+        val model = createReviewingModel(harness, listOf(createApproval()))
+        harness.backend.allPendingApproval.clear()
+        model.approvals.refreshPendingApproval()
+        assertNull(model.approvals.presentedApproval.value)
+        harness.currentDate = currentDate.plusSeconds(45)
+        model.approvals.removeAllExpiredApproval()
+        assertNull(model.notice.value)
     }
 
     @Test

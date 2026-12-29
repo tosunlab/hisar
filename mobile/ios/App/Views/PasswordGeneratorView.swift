@@ -49,6 +49,7 @@ struct PasswordGeneratorView: View {
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentTransition(.opacity)
                     .accessibilityIdentifier("generated-password")
+                ItemPasswordStrengthMeter(password: password)
                 Button {
                     Task { await generate() }
                 } label: {
@@ -63,22 +64,31 @@ struct PasswordGeneratorView: View {
                 .disabled(password.isEmpty)
                 .accessibilityIdentifier("generator-copy")
             }
-            Section("Options") {
-                LabeledContent {
-                    Stepper(value: $length, in: 8...64, step: 1) {
-                        Text("\(Int(length))")
-                            .monospacedDigit()
+            Section {
+                HStack(spacing: 12) {
+                    Text("Length")
+                        .accessibilityHidden(true)
+                    Slider(value: $length, in: 8...64, step: 1) {
+                        Text("Length")
                     }
-                    .fixedSize()
-                } label: {
-                    Text("Length")
+                    // A slider reads its value as a percentage by default; the length is a number of characters.
+                    .accessibilityValue("\(Int(length))")
+                    .accessibilityIdentifier("generator-length")
+                    // Two digits' width, so the slider keeps its length when the value drops below 10.
+                    Text(verbatim: "00")
+                        .monospacedDigit()
+                        .hidden()
+                        .overlay(alignment: .trailing) {
+                            Text("\(Int(length))")
+                                .monospacedDigit()
+                        }
+                        .accessibilityHidden(true)
                 }
-                Slider(value: $length, in: 8...64, step: 1) {
-                    Text("Length")
-                }
-                .accessibilityIdentifier("generator-length")
                 Toggle("Digits", isOn: $isDigitIncluded)
                 Toggle("Symbols", isOn: $isSymbolIncluded)
+            } header: {
+                Text("Options")
+                    .foregroundStyle(.themeSecondary)
             }
         }
         .navigationTitle("Password generator")

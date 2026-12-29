@@ -29,6 +29,7 @@ function resetStore(): void {
     status: createStatus("unlocked"),
     allVault: allTestVault.map((vault) => ({ ...vault })),
     selectedVaultID: "personal",
+    listVaultID: "personal",
     allItem: [],
     selectedItem: null,
     editorMode: "view",
@@ -186,6 +187,6 @@ describe("Importing credit cards", () => {
     const wrapper = mount(ImportPanel);
     const count = wrapper.find('[data-testid="import-count-credit-card"]');
     expect(count.text()).toContain("1");
-    expect(count.text()).toContain("Credit card");
+    expect(count.text()).toContain("credit card");
   });
 });

@@ -19,6 +19,7 @@ import (
 	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/core/pake"
 	"github.com/tryhisar/hisar/server/internal/boundedstate"
+	"github.com/tryhisar/hisar/server/internal/settings"
 	"github.com/tryhisar/hisar/server/internal/store"
 )
 
@@ -26,6 +27,7 @@ const maxKeysetSize = 1024
 
 var (
 	errInvalidInvite      = newError(KindForbidden, "invalid invite")
+	errSignUpClosed       = newError(KindForbidden, apitypes.RegistrationClosedMessage)
 	errInvalidLogin       = newError(KindInvalid, "invalid login request")
 	errLoginFailed        = newError(KindUnauthorized, "login failed")
 	errAccountSuspended   = newError(KindForbidden, apitypes.AccountSuspendedMessage)
@@ -81,8 +83,9 @@ func (s *Service) Prelogin(ctx context.Context, email string) (apitypes.Prelogin
 	}
 	account, err := s.store.GetAccountByEmail(ctx, email)
 	switch {
+	// An unknown email answers with what a new account gets, so the answer does not tell it apart from a real one.
 	case errors.Is(err, store.ErrNotFound):
-		return apitypes.PreloginResponse{Salt: s.computeMAC("prelogin-salt", email)[:crypt.SaltSize], Argon2: crypt.DefaultArgon2Params()}, nil
+		return apitypes.PreloginResponse{Salt: s.computeMAC("prelogin-salt", email)[:crypt.SaltSize], Argon2: crypt.NewAccountArgon2Params()}, nil
 	case err != nil:
 		return apitypes.PreloginResponse{}, err
 	}
@@ -93,8 +96,33 @@ func (s *Service) Prelogin(ctx context.Context, email string) (apitypes.Prelogin
 	return apitypes.PreloginResponse{Salt: account.Salt, Argon2: argon2Params}, nil
 }
 
-// checkInvite accepts a usable invite for the email, or a setup invite, which has no email, for any valid email.
+// registrationMode allows open sign-up only after setup has its first admin.
+func registrationMode(current settings.Settings) string {
+	switch {
+	case current.SetupState == settings.SetupNeedsAdmin:
+		return apitypes.RegistrationModeSetup
+	case current.OpenRegistration:
+		return apitypes.RegistrationModeOpen
+	default:
+		return apitypes.RegistrationModeInvite
+	}
+}
+
+func (s *Service) GetRegistrationPolicy() apitypes.RegistrationPolicy {
+	return apitypes.RegistrationPolicy{Mode: registrationMode(*s.currentSettings())}
+}
+
+// checkInvite accepts a usable invite for the email, or a setup invite, which has no email, for any valid email. An
+// empty token is a sign-up without an invite, which only a server with open registration accepts, and not before
+// setup has made its first admin: the account would be a member and the server would have no admin.
 func (s *Service) checkInvite(ctx context.Context, token, email string) error {
+	if token == "" {
+		if registrationMode(*s.currentSettings()) != apitypes.RegistrationModeOpen {
+			return errSignUpClosed
+		}
+		_, err := parseEmail(email)
+		return err
+	}
 	invite, err := s.store.GetInviteByHash(ctx, hashToken(token))
 	if err != nil {
 		return errInvalidInvite
@@ -166,7 +194,7 @@ func (s *Service) RegisterFinish(ctx context.Context, actor Actor, request *apit
 		KEMSig:       request.PublicKeys.KEMSig,
 	}
 	token, device, newSession := s.newSession(account.ID, request.Device)
-	switch err := s.store.RedeemInvite(ctx, hashToken(request.Invite), account, device, newSession); {
+	switch err := s.createAccount(ctx, request.Invite, account, device, newSession); {
 	case errors.Is(err, store.ErrNotFound):
 		return apitypes.SessionResponse{}, s.registrationRefusal(ctx, request.AccountID, errInvalidInvite)
 	case errors.Is(err, store.ErrExists):
@@ -179,6 +207,16 @@ func (s *Service) RegisterFinish(ctx context.Context, actor Actor, request *apit
 		log.Printf("setup: %v", err)
 	}
 	return apitypes.SessionResponse{Token: token, AccountID: account.ID, DeviceID: device.ID}, nil
+}
+
+// createAccount stores the new account with its first device and session: redeeming the invite, or as a member when
+// the sign-up has no invite, which checkInvite has allowed by then.
+func (s *Service) createAccount(ctx context.Context, invite string, account *store.Account, device *store.Device, newSession *store.Session) error {
+	if invite == "" {
+		account.Role = apitypes.RoleMember
+		return s.store.CreateAccount(ctx, account, device, newSession)
+	}
+	return s.store.RedeemInvite(ctx, hashToken(invite), account, device, newSession)
 }
 
 func (s *Service) registrationRefusal(ctx context.Context, accountID string, refusal error) error {
@@ -275,7 +313,7 @@ func (s *Service) LoginFinish(ctx context.Context, actor Actor, request *apitype
 	}
 	s.recordAudit(ctx, Actor{AccountID: pending.accountID, DeviceID: device.ID, IP: actor.IP}, auditLogin, map[string]string{"device": device.Name, "platform": device.Platform})
 	// Every sign-in is a new device, which the account's phones hear about.
-	s.notifyPhones(pending.accountID, apitypes.PushKindSecurity, device.ID)
+	s.notifyPhones(pending.accountID, apitypes.PushMessage{Kind: apitypes.PushKindSecurity}, device.ID, nil)
 	return apitypes.SessionResponse{Token: token, AccountID: pending.accountID, DeviceID: device.ID}, nil
 }
 

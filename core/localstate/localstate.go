@@ -57,6 +57,9 @@ type State struct {
 	RecoveryOperationID string            `json:"recoveryOperationId,omitempty"`
 	// Push is this phone's registration with the push relay for the signed-in account; empty until it has one.
 	Push PushRegistration `json:"push,omitzero"`
+	// SigningPublicKey is the signed-in account's public signing key, kept so a locked phone can check the approval
+	// previews a Mac of the account signed (approval.OpenPushPreview).
+	SigningPublicKey []byte `json:"signingPublicKey,omitempty"`
 
 	// BiometricUnlock is the account unlock key sealed with a key kept in the OS keychain.
 	BiometricUnlock      []byte    `json:"biometricUnlock,omitempty"`
@@ -88,6 +91,8 @@ type Settings struct {
 	IsCompactSSHApproval bool `json:"compactSSHApproval,omitempty"`
 	// AutoLockSeconds is the chosen auto-lock delay (0: the default).
 	AutoLockSeconds int `json:"autoLockSeconds,omitempty"`
+	// IsAlwaysAgentAccessWhileLockedEnabled keeps only Always-granted values in memory when the app locks.
+	IsAlwaysAgentAccessWhileLockedEnabled bool `json:"alwaysAgentAccessWhileLocked,omitempty"`
 	// IsPhoneApprovalDisabled stops sending approval dialogs to the account's phones.
 	IsPhoneApprovalDisabled bool `json:"phoneApprovalDisabled,omitempty"`
 	// SigningRememberSeconds is how long an approved commit signature may be remembered (0: always ask).
@@ -112,7 +117,7 @@ type Settings struct {
 	// AgentHosts are the apps a coding agent harness ran in. The desktop app answers their callers without a terminal
 	// and without a harness one connection at a time, and never as launchers.
 	AgentHosts []AgentHost `json:"agentHosts,omitempty"`
-	// IsAgentSignInEnabled lets coding agents ask Hisar for Mac to sign in to websites in their browser windows.
+	// IsAgentSignInEnabled lets coding agents ask Hisar for Mac or Linux to sign in to websites in their browser windows.
 	IsAgentSignInEnabled bool `json:"agentSignIn,omitempty"`
 }
 

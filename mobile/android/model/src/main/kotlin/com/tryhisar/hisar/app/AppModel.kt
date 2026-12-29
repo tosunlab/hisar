@@ -3,6 +3,8 @@ package com.tryhisar.hisar.app
 import com.tryhisar.hisar.model.BackendEvent
 import com.tryhisar.hisar.model.FavoriteItem
 import com.tryhisar.hisar.model.ItemDetail
+import com.tryhisar.hisar.model.MasterPasswordFeedback
+import com.tryhisar.hisar.model.PasswordStrength
 import com.tryhisar.hisar.model.PushKind
 import com.tryhisar.hisar.model.Organizations
 import com.tryhisar.hisar.model.RemovedVaultNotice
@@ -20,8 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,17 +55,17 @@ class AppModel(
     private val mutableIsBusy = MutableStateFlow(false)
     private val mutableIsRefreshing = MutableStateFlow(false)
     private val mutableIsCheckingMinimumVersion = MutableStateFlow(false)
-    private val mutableNotice = MutableStateFlow<String?>(null)
+    private val mutableNotice = MutableStateFlow<Notice?>(null)
     private val mutableLockCount = MutableStateFlow(0)
     private val mutableCopyCount = MutableStateFlow(0)
     private val mutableRemoteChangeCount = MutableStateFlow(0)
     private val allStatusListener = mutableListOf<(VaultStatus, VaultStatus) -> Unit>()
     private var enteredBackgroundAt: Instant? = null
-    private var noticeJob: Job? = null
     private var isRefreshRequestedAgain = false
     private var startedRefreshCount = 0L
     private var shownRefresh = 0L
     private var statusEpoch = 0L
+    private var invitationSettingsAfterUnlock: SettingsDestination? = null
 
     override val status: StateFlow<VaultStatus> = mutableStatus.asStateFlow()
     override val screen: StateFlow<Screen> = mutableScreen.asStateFlow()
@@ -78,10 +78,7 @@ class AppModel(
     override val isWebsiteIconsEnabled = MutableStateFlow(true)
     val isRefreshing: StateFlow<Boolean> = mutableIsRefreshing.asStateFlow()
     val isCheckingMinimumVersion: StateFlow<Boolean> = mutableIsCheckingMinimumVersion.asStateFlow()
-    val notice: StateFlow<String?> = mutableNotice.asStateFlow()
-
-    /** An editor some other surface asks the app to open, such as AutoFill's save prompt; the Vaults tab shows it. */
-    val requestedEditor = MutableStateFlow<EditorRequest?>(null)
+    val notice: StateFlow<Notice?> = mutableNotice.asStateFlow()
 
     /**
      * A Settings screen something outside the tab asks it to show: AutoFill for the system's Autofill service screen,
@@ -102,7 +99,7 @@ class AppModel(
     val signIn = SignInModel(this, isPlainHttpAllowed)
     val lock = LockModel(this)
     val settings = SettingsModel(this)
-    val pendingRecovery = PendingRecoveryModel(this) { signIn.finishNewSecretKey() }
+    val pendingRecovery = PendingRecoveryModel(this) { signIn.openEmergencyKit() }
     val credentialImport = CredentialImportModel(this)
     val itemEditor = ItemEditorModel(this)
     val favorites = FavoritesModel(this)
@@ -110,25 +107,35 @@ class AppModel(
     val item = ItemModel(this)
     val vaults = VaultsModel(this)
     val invitations = InvitationsModel(this)
-    val navigation = VaultsNavigation(this, requestedEditor, selectedTab)
-    val sharing = SharingModel(this, vaults)
+    val navigation = VaultsNavigation(this, selectedTab, itemEditor)
+    val sharing = SharingModel(this, vaults, invitations)
     val organizations = OrganizationsModel(this, invitations)
     val approvals = ApprovalsModel(this, now)
     val notifications = NotificationsModel(this, notificationPlatform)
 
     val autoLockInterval: Duration get() = Duration.ofSeconds(status.value.autoLockSeconds.toLong())
+    private var isStarting = false
+    private var isCollectingBackendEvents = false
 
     /** Builds the backend, then shows the screen its status asks for; a backend that cannot start shows why. */
     suspend fun start(createBackend: () -> VaultBackend) {
+        if (isStarting || backend != null) return
+        isStarting = true
+        mutableScreen.value = Screen.Starting
         notifications.clearApprovalReminder()
         // Events are not replayed, so they are collected before the backend is first asked for its status.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { backendEvents.collect(::handleEvent) }
+        if (!isCollectingBackendEvents) {
+            isCollectingBackendEvents = true
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { backendEvents.collect(::handleEvent) }
+        }
         val started = try {
             withContext(ioDispatcher) {
                 val backend = createBackend()
                 StartedBackend(backend, backend.isMacApprovalAllowed(), backend.isWebsiteIconsEnabled(), backend.getTheme(), backend.getStatus())
             }
         } catch (error: Exception) {
+            isStarting = false
+            if (error is CancellationException) throw error
             mutableScreen.value = Screen.Failed(describeError(error))
             return
         }
@@ -141,6 +148,7 @@ class AppModel(
         scope.launch { checkMinimumVersion() }
         scope.launch { notifications.refresh() }
         refreshPendingRecovery()
+        isStarting = false
     }
 
     private class StartedBackend(
@@ -186,10 +194,19 @@ class AppModel(
             else -> Screen.SignedOut
         }
         if (previous.isUnlocked && !newStatus.isUnlocked) {
+            mutableNotice.value = null
             mutableUnlockedData.value = UnlockedData()
             mutableLockCount.update { it + 1 }
             selectedTab.value = Tab.VAULTS
         }
+        if (!previous.isUnlocked && newStatus.isUnlocked) {
+            invitationSettingsAfterUnlock?.let {
+                invitationSettingsAfterUnlock = null
+                selectedTab.value = Tab.SETTINGS
+                requestedSettings.value = it
+            }
+        }
+        if (newStatus.state == VaultStatus.STATE_SIGNED_OUT) invitationSettingsAfterUnlock = null
         allStatusListener.forEach { it(previous, newStatus) }
     }
 
@@ -225,22 +242,27 @@ class AppModel(
         }
     }
 
-    override fun showNotice(message: String) {
-        mutableNotice.value = message
-        noticeJob?.cancel()
-        noticeJob = scope.launch {
-            delay(NOTICE_DURATION_MILLISECONDS)
-            mutableNotice.value = null
-        }
+    override fun showNotice(message: String, action: Notice.Action?) {
+        mutableNotice.value = Notice(message, action)
+    }
+
+    fun dismissNotice(notice: Notice) {
+        if (mutableNotice.value === notice) mutableNotice.value = null
+    }
+
+    suspend fun performNoticeAction(notice: Notice) {
+        if (mutableNotice.value !== notice) return
+        mutableNotice.value = null
+        notice.action?.perform()
     }
 
     override suspend fun refreshStatus() {
         attempt { it.getStatus() }?.let(::applyStatus)
     }
 
-    override suspend fun refreshPendingRecovery() {
-        pendingRecovery.refresh()
-        if (pendingRecovery.allRecovery.value.isNotEmpty()) pendingRecovery.open()
+    override suspend fun refreshPendingRecovery(isOpening: Boolean, operationID: String?) {
+        pendingRecovery.refresh(isOpening, operationID)
+        if (isOpening && pendingRecovery.allRecovery.value.isNotEmpty()) pendingRecovery.open()
     }
 
     suspend fun lock() {
@@ -267,6 +289,16 @@ class AppModel(
         notifications.openedKind.value = null
         selectedTab.value = if (kind == PushKind.APPROVAL) Tab.APPROVALS else Tab.SETTINGS
         if (kind == PushKind.SECURITY) requestedSettings.value = SettingsDestination.DEVICES
+    }
+
+    override fun openInvitationSettings(destination: SettingsDestination) {
+        if (status.value.isUnlocked) {
+            selectedTab.value = Tab.SETTINGS
+            requestedSettings.value = destination
+            return
+        }
+        invitationSettingsAfterUnlock = destination
+        showNotice("Unlock Hisar to see the invitation.")
     }
 
     suspend fun handleWillEnterForeground() {
@@ -335,6 +367,7 @@ class AppModel(
                     allPasskey = result.allPasskey ?: data.allPasskey,
                     allReceivedInvitation = result.shareInvitations?.allReceived ?: data.allReceivedInvitation,
                     allWaitingInvitation = result.shareInvitations?.allWaiting ?: data.allWaitingInvitation,
+                    allReviewInvitation = result.shareInvitations?.allRequiringReview ?: data.allReviewInvitation,
                     // Offline both fail; the last organizations keep naming the vault groups.
                     allOrganization = result.organizations?.allOrganization ?: data.allOrganization,
                     allOrganizationInvitation = result.organizations?.allInvitation ?: data.allOrganizationInvitation,
@@ -375,10 +408,17 @@ class AppModel(
     }
 
     suspend fun copySecretReference(vaultID: String, itemID: String, fieldName: String) {
-        perform(isBusyShown = false) { it.copySecretReference(vaultID, itemID, fieldName) } ?: return
+        val reference = perform(isBusyShown = false) { it.copySecretReference(vaultID, itemID, fieldName) } ?: return
         mutableCopyCount.update { it + 1 }
-        showNotice("Secret reference copied.")
+        showNotice("Copied $reference.")
     }
+
+    /** core/item's rating of a password for the strength meter, or the empty rating without a backend. */
+    suspend fun ratePassword(password: String): PasswordStrength = attempt { it.ratePassword(password) } ?: PasswordStrength()
+
+    /** core/item's rule for a new master password; a password it could not rate counts as refused. */
+    suspend fun checkMasterPassword(password: String): MasterPasswordFeedback =
+        attempt { it.checkMasterPassword(password) } ?: MasterPasswordFeedback(isBlocking = true)
 
     /** Copies a secret the app holds itself, such as a website or a generated password, as Go copies fields. */
     fun copyText(text: String, label: String) {
@@ -395,8 +435,6 @@ class AppModel(
     }
 
     companion object {
-        const val NOTICE_DURATION_MILLISECONDS = 2_500L
-
         /** Android clears a copy with an inexact alarm, which lands between 90 seconds and about 2.5 minutes. */
         private const val CLEARING_NOTICE = "It clears in about 2 minutes."
 

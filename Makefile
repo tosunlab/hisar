@@ -6,7 +6,7 @@ override GOTOOLCHAIN := $(shell bash scripts/go-toolchain.sh)
 $(if $(strip $(GOTOOLCHAIN)),,$(error go.work must name the release toolchain))
 export GOTOOLCHAIN
 
-.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet test-end-to-end test-agent-sign-in docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios package-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
+.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet test-end-to-end test-agent-sign-in test-agent-sign-in-linux docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios package-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
 
 build: build-admin
 	go build -o bin/hisar-server ./server/cmd/hisar-server
@@ -37,13 +37,21 @@ build-cli-all:
 package-cli-release:
 	./scripts/package-cli-release.sh $(VERSION) bin/cli-release
 
-# -p 1: database tests in different packages share one schema.
-# desktop: every package but the Wails main package, which needs cgo and the built frontend.
-DESKTOP_PACKAGES = $(shell cd desktop && go list -e ./... | grep -v '^github.com/tryhisar/hisar/desktop$$')
+# server tests with -p 1: its database tests in different packages share one schema. The other modules have no database
+# tests, so they test in parallel while server's tests run; server's output follows theirs.
+# desktop: every package but the Wails main package, which needs cgo and the built frontend, and secretclipboard, which
+# needs the X11 and Wayland headers and a display; the desktop-linux CI job tests it.
+# hisar_fast_test_kdf: accounts the tests create get the minimum Argon2 parameters (core/crypt/newaccount_fast_test_kdf.go).
+DESKTOP_PACKAGES = $(shell cd desktop && go list -e ./... | grep -v -e '^github.com/tryhisar/hisar/desktop$$' -e '/desktop/secretclipboard$$')
+TEST_TAGS := -tags hisar_fast_test_kdf
 
 test:
-	@for m in $(MODULES); do (cd $$m && go test -p 1 -count=1 $(TESTFLAGS) ./...) || exit 1; done
-	cd desktop && go test -count=1 $(TESTFLAGS) $(DESKTOP_PACKAGES)
+	@status=0; serverLog=$$(mktemp); \
+	(cd server && go test $(TEST_TAGS) -p 1 -count=1 $(TESTFLAGS) ./...) > "$$serverLog" 2>&1 & serverTests=$$!; \
+	for m in $(filter-out server,$(MODULES)); do (cd $$m && go test $(TEST_TAGS) -count=1 $(TESTFLAGS) ./...) || status=1; done; \
+	(cd desktop && go test $(TEST_TAGS) -count=1 $(TESTFLAGS) $(DESKTOP_PACKAGES)) || status=1; \
+	wait $$serverTests || status=1; \
+	cat "$$serverLog"; rm -f "$$serverLog"; exit $$status
 
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
@@ -57,6 +65,9 @@ test-end-to-end: build
 test-agent-sign-in:
 	./scripts/test-agent-sign-in.sh
 
+test-agent-sign-in-linux:
+	./scripts/test-agent-sign-in-linux.sh
+
 # VERSION=1.2.3 builds hisar-server 1.2.3, as the server-<version> release workflow does; without it the version is dev.
 docker:
 	docker build -f deploy/Dockerfile --build-arg VERSION=$(or $(VERSION),dev) -t hisar-server:$(or $(VERSION),dev) .
@@ -69,8 +80,9 @@ install-wails:
 generate-themes:
 	node scripts/themes/generate.ts
 
+# Needs Playwright's Chromium: cd desktop/frontend && npx playwright install chromium
 test-desktop-frontend:
-	cd desktop/frontend && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run check:bundle
+	cd desktop/frontend && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run test:end-to-end && npm run check:bundle
 
 build-desktop:
 	cd desktop && wails3 build

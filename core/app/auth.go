@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tryhisar/hisar/core/apiclient"
+	"github.com/tryhisar/hisar/core/apitypes"
 	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/core/invitelink"
 	"github.com/tryhisar/hisar/core/item"
@@ -19,6 +21,7 @@ import (
 )
 
 func (s *Service) openSession(unlockedSession *session.Session) {
+	s.dropLockedGrantView()
 	unlockedSession.SeqStore = s.state
 	unlockedSession.MemberVerifier = s.state.CheckMemberPin
 	s.unlockedSession = unlockedSession
@@ -43,6 +46,20 @@ func (s *Service) openSession(unlockedSession *session.Session) {
 	if isPhoneApprovalRequester {
 		s.startPhoneApprovalDeviceRefresh(unlockedSession.Client)
 	}
+	s.keepSigningPublicKey(unlockedSession.Keyset.GetSigningPublicKey())
+	s.registerSignedPushKey()
+}
+
+// keepSigningPublicKey saves the account's public signing key for a locked phone to check approval previews with. It
+// needs the mutex.
+func (s *Service) keepSigningPublicKey(signingPublicKey []byte) {
+	if bytes.Equal(s.state.SigningPublicKey, signingPublicKey) {
+		return
+	}
+	s.state.SigningPublicKey = signingPublicKey
+	if err := s.state.Save(); err != nil {
+		log.Printf("saving the account's signing key: %v", err)
+	}
 }
 
 const defaultServer = "https://eu.tryhisar.com"
@@ -64,6 +81,13 @@ func resolveServer(server string) (string, error) {
 // describeServer is a server as the sign-in forms show it: without https:// and a trailing slash.
 func describeServer(server string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(server, "https://"), "/")
+}
+
+func authenticationError(server string, err error) error {
+	if apiclient.IsUnreachable(err) {
+		return fmt.Errorf("Hisar can't reach %s. Check your internet connection and the server address.", describeServer(server))
+	}
+	return convertError(err)
 }
 
 func (s *Service) SignIn(server, email, secretKeyText, password string) (Status, error) {
@@ -90,7 +114,7 @@ func (s *Service) SignIn(server, email, secretKeyText, password string) (Status,
 		return Status{}, fmt.Errorf("incorrect email, master password or Secret Key for %s; check that this is your account's server", describeServer(server))
 	}
 	if err != nil {
-		return Status{}, convertError(err)
+		return Status{}, authenticationError(server, err)
 	}
 	// The Secret Key goes into the keychain before anything on this device changes: without it the session could
 	// never be unlocked again.
@@ -110,7 +134,7 @@ func (s *Service) SignIn(server, email, secretKeyText, password string) (Status,
 	if err := s.resetAccount(); err != nil {
 		log.Printf("sign-in could not delete the previous account's offline copy: %v", err)
 	}
-	s.state.Server, s.state.Email, s.state.AccountID, s.state.Token = server, loggedIn.Email, loggedIn.AccountID, loggedIn.Client.Token
+	s.state.Server, s.state.Email, s.state.AccountID, s.state.Token, s.state.DeviceID = server, loggedIn.Email, loggedIn.AccountID, loggedIn.Client.Token, loggedIn.DeviceID
 	s.state.LastServer = server
 	if err := s.state.Save(); err != nil {
 		loggedIn.Lock()
@@ -145,14 +169,54 @@ func parseInvite(invite string) (server, token string, err error) {
 	return defaultServer, invite, nil
 }
 
+// SignUp creates an account with an invite: a code for the default server, or a pasted invite link, which names its
+// own server.
 func (s *Service) SignUp(invite, email, name, password string) (SignUpResult, error) {
-	s.mutex.Lock()
-	epoch := s.sessionEpoch
-	s.mutex.Unlock()
 	server, token, err := parseInvite(invite)
 	if err != nil {
 		return SignUpResult{}, err
 	}
+	return s.signUp(server, token, email, name, password)
+}
+
+// SignUpWithoutInvite creates an account on a server whose admin opened registration. The server answers
+// apitypes.RegistrationClosedMessage when it did not.
+func (s *Service) SignUpWithoutInvite(server, email, name, password string) (SignUpResult, error) {
+	server, err := resolveServer(server)
+	if err != nil {
+		return SignUpResult{}, err
+	}
+	return s.signUp(server, "", email, name, password)
+}
+
+// GetSignUpPolicy asks server whether it lets anyone create an account, so Create account can ask for an invitation
+// before anything else. It caches nothing: the policy can change at any time, and the server enforces it at sign-up.
+func (s *Service) GetSignUpPolicy(server string) (SignUpPolicy, error) {
+	server, err := resolveServer(server)
+	if err != nil {
+		return SignUpPolicy{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	policy := SignUpPolicy{Server: server, Host: describeServer(server), Mode: SignUpModeUnknown}
+	answer, err := s.createClient(server).GetRegistrationPolicy(ctx)
+	if errors.Is(err, apiclient.ErrRegistrationPolicyUnsupported) {
+		return policy, nil
+	}
+	if err != nil {
+		return SignUpPolicy{}, authenticationError(server, err)
+	}
+	switch answer.Mode {
+	case apitypes.RegistrationModeOpen, apitypes.RegistrationModeInvite, apitypes.RegistrationModeSetup:
+		policy.Mode = answer.Mode
+	}
+	return policy, nil
+}
+
+func (s *Service) signUp(server, token, email, name, password string) (SignUpResult, error) {
+	s.mutex.Lock()
+	epoch := s.sessionEpoch
+	s.mutex.Unlock()
 	if len(password) < 10 {
 		return SignUpResult{}, errors.New("use a master password with at least 10 characters")
 	}
@@ -168,7 +232,7 @@ func (s *Service) SignUp(invite, email, name, password string) (SignUpResult, er
 	signedUp, secretKey, accountUnlockKey, err := session.SignUpKeepingAccountUnlockKeyWithRecovery(ctx, s.createClient(server), token, strings.TrimSpace(email), strings.TrimSpace(name), passwordBytes, s.getDeviceInfo(), stage)
 	if signedUp == nil {
 		if pending.OperationID == "" {
-			return SignUpResult{}, convertError(err)
+			return SignUpResult{}, authenticationError(server, err)
 		}
 		if errors.Is(err, session.ErrRecoveryDeliveryRequired) {
 			return SignUpResult{Status: s.GetStatus(), SecretKey: secretKey.Encode(), PendingOperationID: pending.OperationID, SetupState: pending.Phase, Problems: pending.Problems}, nil
@@ -177,7 +241,7 @@ func (s *Service) SignUp(invite, email, name, password string) (SignUpResult, er
 			if removeErr := s.removePendingRecovery(pending); removeErr != nil {
 				return SignUpResult{}, removeErr
 			}
-			return SignUpResult{}, convertError(err)
+			return SignUpResult{}, authenticationError(server, err)
 		}
 		pending.Problems = []string{"The account's remote setup is not confirmed. Do not register again. Resume this protected recovery operation."}
 		_ = s.updatePendingRecovery(pending)
@@ -197,17 +261,32 @@ func (s *Service) Unlock(password string) (Status, error) {
 	}
 	server, token, accountID, epoch := s.state.Server, s.state.Token, s.state.AccountID, s.sessionEpoch
 	recoveryOperationID := s.state.RecoveryOperationID
+	owed := s.owedEmergencyKit()
 	accountCache := s.getCache()
 	migrator, _ := s.config.Biometric.(BiometricKeyMigrator)
 	var sealedBiometricKey []byte
 	if migrator != nil {
 		sealedBiometricKey = append([]byte(nil), s.state.BiometricUnlock...)
 	}
+	isSessionKeyNeeded := s.needsSessionBiometricKey()
 	s.mutex.Unlock()
 
 	passwordBytes := []byte(password)
 	defer clear(passwordBytes)
-	secretKey, err := s.loadAccountSecretKey(server, accountID, recoveryOperationID, passwordBytes)
+	// The owed kit's record opens with the password too, so this unlock keeps its Secret Key and account unlock key as
+	// the kit's authorization instead of asking again on the kit screen.
+	var secretKey crypt.SecretKey
+	var err error
+	isKitOpened := false
+	if owed != nil {
+		secretKey, err = s.openOwedEmergencyKit(*owed, passwordBytes)
+		isKitOpened = err == nil
+		if !isKitOpened {
+			secretKey, err = s.config.SecretKeyStore.LoadSecretKey(accountID)
+		}
+	} else {
+		secretKey, err = s.loadAccountSecretKey(server, accountID, recoveryOperationID, passwordBytes)
+	}
 	if err != nil {
 		return Status{}, fmt.Errorf("the Secret Key is missing from the keychain or protected recovery storage; sign in again: %w", err)
 	}
@@ -216,10 +295,25 @@ func (s *Service) Unlock(password string) (Status, error) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	unlocked, err := session.Unlock(ctx, apiClient, accountCache, passwordBytes, secretKey)
+	var unlocked *session.Session
+	// kitUnlockKey is the account unlock key, kept when the kit needs it or a biometric key of this process only must
+	// seal it again.
+	var kitUnlockKey []byte
+	defer func() { clear(kitUnlockKey) }()
+	if isKitOpened || isSessionKeyNeeded {
+		kitUnlockKey, err = session.DeriveAccountUnlockKey(ctx, apiClient, accountCache, passwordBytes, secretKey)
+		if err == nil {
+			unlocked, err = session.UnlockWithAccountUnlockKey(ctx, apiClient, accountCache, kitUnlockKey, accountID)
+		}
+	} else {
+		unlocked, err = session.Unlock(ctx, apiClient, accountCache, passwordBytes, secretKey)
+	}
 	if apiclient.IsStatus(err, http.StatusUnauthorized) {
 		s.endSignedOutSession(token)
 		return s.GetStatus(), nil
+	}
+	if errors.Is(err, session.ErrBadCredentials) {
+		return Status{}, errUnlockPassword
 	}
 	if err != nil {
 		return Status{}, convertError(err)
@@ -242,8 +336,18 @@ func (s *Service) Unlock(password string) (Status, error) {
 	if err := s.openUnlockedSession(unlocked, epoch); err != nil {
 		return s.buildStatus(), err
 	}
+	if isKitOpened && s.unlockedSession == unlocked {
+		var unlockKey []byte
+		if s.isBiometricOfferPossible() {
+			unlockKey = bytes.Clone(kitUnlockKey)
+		}
+		s.setKitGrant(owed.OperationID, secretKey, unlockKey)
+	}
 	s.recordPasswordUnlock()
 	s.biometricSetupError = biometricSetupError
+	if s.unlockedSession == unlocked && s.state.AccountID == accountID {
+		s.rearmSessionBiometricKey(kitUnlockKey)
+	}
 	return s.buildStatus(), nil
 }
 
@@ -282,6 +386,7 @@ func (s *Service) openUnlockedSession(unlocked *session.Session, epoch uint64) e
 		return nil
 	}
 	s.openSession(unlocked)
+	s.notePostponedEmergencyKit()
 	return nil
 }
 
@@ -306,6 +411,6 @@ func (s *Service) resetAccount() error {
 func OpenUnlockedSession(s *Service, server, token string, unlockedSession *session.Session) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	s.state.Server, s.state.Email, s.state.AccountID, s.state.Token = server, unlockedSession.Email, unlockedSession.AccountID, token
+	s.state.Server, s.state.Email, s.state.AccountID, s.state.Token, s.state.DeviceID = server, unlockedSession.Email, unlockedSession.AccountID, token, unlockedSession.DeviceID
 	s.openSession(unlockedSession)
 }

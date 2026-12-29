@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, getErrorMessage, type LoginItemStatus } from "../api";
 import { useSettingsRowVisibility } from "../settingsSections";
 import { getTrayName } from "../util";
@@ -19,7 +19,7 @@ const stateDescription = computed(() => {
     return { tone: "", text: "Only the installed Hisar app can open at login; this build cannot." };
   }
   if (!status.isOpenAtLogin) {
-    return { tone: "stopped", text: "Off. Open Hisar yourself after you log in, or ssh, git and hisar fail until you do." };
+    return { tone: "stopped", text: "Off." };
   }
   if (status.systemState === "requires-approval") {
     return { tone: "warning", text: "Waiting for your approval: turn Hisar on in System Settings → General → Login Items." };
@@ -52,7 +52,15 @@ async function openLoginItemSettings(): Promise<void> {
   }
 }
 
-onMounted(() => applyChange(() => api.getLoginItemStatus()));
+function refreshStatus(): Promise<void> {
+  return applyChange(() => api.getLoginItemStatus());
+}
+
+onMounted(() => {
+  window.addEventListener("focus", refreshStatus);
+  return refreshStatus();
+});
+onBeforeUnmount(() => window.removeEventListener("focus", refreshStatus));
 </script>
 
 <template>

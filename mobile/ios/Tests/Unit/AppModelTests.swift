@@ -23,15 +23,80 @@ final class AppModelTests: XCTestCase {
         return await createModel()
     }
 
+    func testMovePreservesIdentityContentsFavoritesAndAutoFill() async {
+        let model = await createUnlockedModel()
+        _ = await model.setItemFavorite(vaultID: "personal", itemID: "github", isFavorite: true)
+        let original = await model.loadItem(vaultID: "personal", itemID: "github")
+        let moved = await model.moveItem(vaultID: "personal", itemID: "github", targetVaultID: "family")
+        XCTAssertEqual(moved, original)
+        XCTAssertFalse(model.listAllItemReference(vaultID: "personal").contains { $0.item.id == "github" })
+        XCTAssertTrue(model.listAllItemReference(vaultID: "family").contains { $0.item.id == "github" && $0.item.isFavorite })
+        XCTAssertTrue(identityStore.allIdentity.contains { $0.recordIdentifier == "family/github" })
+        XCTAssertFalse(identityStore.allIdentity.contains { $0.recordIdentifier == "personal/github" })
+        XCTAssertTrue(backend.allPasskey.contains { $0.itemID == "github" && $0.vaultID == "family" })
+    }
+
+    func testMoveFiltersPermissionsAndKeepsTheSourceOnFailure() async {
+        backend.seedSignedIn()
+        backend.allVault.append(VaultSummary(id: "reader", name: "Read only", type: "shared", role: "reader", itemCount: 0))
+        let model = await createModel()
+        XCTAssertEqual(model.moveDestinations(vaultID: "personal").map(\.id), ["family"])
+        XCTAssertTrue(model.moveDestinations(vaultID: "reader").isEmpty)
+        backend.moveErrorMessage = "The server could not be reached."
+        let moved = await model.moveItem(vaultID: "personal", itemID: "github", targetVaultID: "family")
+        XCTAssertNil(moved)
+        XCTAssertEqual(model.errorMessage, "The server could not be reached.")
+        XCTAssertTrue(model.listAllItemReference(vaultID: "personal").contains { $0.item.id == "github" })
+        backend.moveErrorMessage = nil
+        let retried = await model.moveItem(vaultID: "personal", itemID: "github", targetVaultID: "family")
+        XCTAssertNotNil(retried)
+    }
+
+    func testCustomFieldNameWarningsPreserveDuplicateValues() {
+        let fields = [
+            ItemField(name: "Recovery code", value: "first", concealed: true),
+            ItemField(name: "recovery CODE", value: "second", concealed: true),
+            ItemField(name: "Password", value: "custom", concealed: true)
+        ]
+        XCTAssertEqual(ItemField.nameWarning(fields, index: 0), "Secret references need a unique name.")
+        XCTAssertEqual(ItemField.nameWarning(fields, index: 1), "Secret references need a unique name.")
+        XCTAssertEqual(ItemField.nameWarning(fields, index: 2), "A secret reference with this name reaches the built-in field.")
+        XCTAssertEqual(fields.map(\.value), ["first", "second", "custom"])
+    }
+
+    func testErrorPresentationAnnouncesChangedMessagesOnce() {
+        var state = ErrorAnnouncementState()
+        let background = UUID()
+        let active = UUID()
+        XCTAssertEqual(state.present(background, "Wrong password."), "Wrong password.")
+        XCTAssertNil(state.present(active, "Wrong password."))
+        XCTAssertNil(state.present(background, "Network unavailable."))
+        XCTAssertEqual(state.present(active, "Network unavailable."), "Network unavailable.")
+        XCTAssertNil(state.present(active, "Network unavailable."))
+        state.remove(active)
+        XCTAssertNil(state.present(background, "Network unavailable."))
+        state.remove(background)
+        XCTAssertEqual(state.present(active, "Network unavailable."), "Network unavailable.")
+    }
+
     func testStartsSignedOut() async {
         let model = await createModel()
         XCTAssertEqual(model.screen, .signedOut)
     }
 
-    func testStartFailureShowsMessage() {
+    func testStartFailureShowsMessage() async {
         let model = AppModel(credentialIdentityStore: identityStore)
         model.start { throw BackendError(message: "Disk full") }
         XCTAssertEqual(model.screen, .failed("Disk full"))
+        XCTAssertTrue(model.beginStartupRetry())
+        XCTAssertEqual(model.screen, .starting)
+        XCTAssertFalse(model.beginStartupRetry())
+        await model.start { backend }?.value
+        XCTAssertEqual(model.screen, .signedOut)
+        XCTAssertFalse(model.beginStartupRetry())
+        var createdAgain = false
+        model.start { createdAgain = true; return backend }
+        XCTAssertFalse(createdAgain)
     }
 
     func testSignInLoadsVaultsAndItems() async {
@@ -55,33 +120,104 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, "Incorrect email, master password or Secret Key")
     }
 
-    func testSignUpShowsNewSecretKey() async {
+    func testSignUpShowsNewSecretKey() async throws {
         let model = await createModel()
         let isSignedUp = await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
         XCTAssertTrue(isSignedUp)
-        XCTAssertEqual(model.newSecretKey, FakeBackend.secretKey)
+        XCTAssertEqual(model.onboardingStep, .kit)
         XCTAssertEqual(model.screen, .unlocked)
+        XCTAssertFalse(model.isPendingRecoveryShown, "the Secret Key screen stands in for the recovery screen")
+        let isFinishedWithoutKit = await model.finishNewSecretKey()
+        XCTAssertFalse(isFinishedWithoutKit)
+        XCTAssertEqual(model.errorMessage, "Save the Emergency Kit before acknowledging delivery")
+        let possibleExport = await model.exportNewAccountEmergencyKit()
+        let export = try XCTUnwrap(possibleExport)
+        XCTAssertEqual(export.secretKey, FakeBackend.secretKey)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: export.emergencyKitPath))
+        XCTAssertFalse(backend.allCallName.contains("exportEmergencyKit"), "no master password asked again")
+        await model.recordEmergencyKitDelivery(exportID: try XCTUnwrap(export.exportId), method: "file", epoch: model.emergencyKitDeliveryEpoch)
+        let isFinished = await model.finishNewSecretKey()
+        XCTAssertTrue(isFinished)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(backend.allPendingRecovery.isEmpty, "the sign-up record is acknowledged")
+        XCTAssertFalse(backend.allCallName.contains("acknowledgePendingRecovery"), "no master password asked again")
+        model.removeEmergencyKit(export)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: export.emergencyKitPath))
         model.dismissNewSecretKey()
-        XCTAssertNil(model.newSecretKey)
+        XCTAssertNil(model.onboardingStep)
+    }
+
+    func testSignUpWithoutInviteAsksTheServerAndShowsNewSecretKey() async throws {
+        let model = await createModel()
+        let isSignedUp = await model.signUpWithoutInvite(server: " https://hisar.example.com ", email: " bob@example.com ", name: "Bob", password: FakeBackend.password)
+        XCTAssertTrue(isSignedUp)
+        XCTAssertTrue(backend.allCallName.contains("signUpWithoutInvite"))
+        XCTAssertFalse(backend.allCallName.contains("signUp"), "no invite, so the invite sign-up is not used")
+        XCTAssertEqual(backend.signUpWithoutInviteServer, "https://hisar.example.com")
+        XCTAssertEqual(model.status.server, "https://hisar.example.com")
+        XCTAssertEqual(model.status.email, "bob@example.com")
+        XCTAssertEqual(model.onboardingStep, .kit)
+        XCTAssertEqual(model.screen, .unlocked)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.isPendingRecoveryShown)
+        let possibleExport = await model.exportNewAccountEmergencyKit()
+        let export = try XCTUnwrap(possibleExport)
+        XCTAssertEqual(export.secretKey, FakeBackend.secretKey)
+        await model.recordEmergencyKitDelivery(exportID: try XCTUnwrap(export.exportId), method: "file", epoch: model.emergencyKitDeliveryEpoch)
+        let isFinished = await model.finishNewSecretKey()
+        XCTAssertTrue(isFinished)
+        XCTAssertTrue(backend.allPendingRecovery.isEmpty)
+        model.removeEmergencyKit(export)
+    }
+
+    func testSignUpWithoutInviteOnAClosedServerShowsTheServersSentence() async {
+        backend.signUpWithoutInviteErrorMessage = "Sign-ups are not open on this server. Ask an admin for an invitation."
+        let model = await createModel()
+        let isSignedUp = await model.signUpWithoutInvite(server: "https://hisar.example.com", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
+        XCTAssertFalse(isSignedUp)
+        XCTAssertEqual(model.screen, .signedOut)
+        XCTAssertNil(model.onboardingStep)
+        XCTAssertEqual(model.errorMessage, "Sign-ups are not open on this server. Ask an admin for an invitation.")
     }
 
     func testLockHidesTheNewSecretKey() async {
         let model = await createModel()
         await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
+        await model.postponeNewSecretKey()
+        XCTAssertEqual(model.onboardingStep, .biometric)
+        model.dismissNewSecretKey()
+        XCTAssertFalse(model.isPendingRecoveryShown)
+        XCTAssertEqual(model.status.emergencyKit?.operationId, "signup-1")
+        await waitForCall("forgetNewAccountSecretKey")
         model.lock()
         XCTAssertEqual(model.screen, .locked)
-        XCTAssertNil(model.newSecretKey)
+        XCTAssertNil(model.onboardingStep)
     }
 
     func testAutoLockHidesTheBiometricOffer() async {
         let model = await createModel()
         await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
-        model.finishNewSecretKey()
-        XCTAssertTrue(model.isBiometricOfferShown)
+        await model.postponeNewSecretKey()
+        XCTAssertEqual(model.onboardingStep, .biometric)
         _ = backend.lock()
         model.handleLockedEvent()
-        XCTAssertNil(model.newSecretKey)
-        XCTAssertFalse(model.isBiometricOfferShown)
+        XCTAssertNil(model.onboardingStep)
+    }
+
+    func testLockDuringKitReopensItAfterUnlock() async {
+        let model = await createModel()
+        await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
+        XCTAssertEqual(model.status.emergencyKit?.operationId, "signup-1")
+        XCTAssertFalse(model.isPendingRecoveryShown, "the record does not cover Save your Secret Key")
+        _ = backend.lock()
+        model.handleLockedEvent()
+        XCTAssertNil(model.onboardingStep)
+        XCTAssertEqual(model.screen, .locked)
+        let isUnlocked = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(isUnlocked)
+        XCTAssertEqual(model.onboardingStep, .kit)
+        XCTAssertEqual(model.status.emergencyKit?.isAuthorized, true)
+        XCTAssertFalse(model.isPendingRecoveryShown)
     }
 
     private func waitForCall(_ name: String) async {
@@ -94,14 +230,14 @@ final class AppModelTests: XCTestCase {
     func testSecretKeyScreenOffersFaceIDAndTurnsItOnInOneTap() async {
         let model = await createModel()
         await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
-        model.finishNewSecretKey()
-        XCTAssertTrue(model.isBiometricOfferShown)
-        XCTAssertNotNil(model.newSecretKey, "the cover stays up for the offer")
+        await model.postponeNewSecretKey()
+        XCTAssertEqual(model.onboardingStep, .biometric)
         let isTurnedOn = await model.turnOnBiometricUnlockFromOffer()
         XCTAssertTrue(isTurnedOn)
         XCTAssertTrue(model.status.biometricEnabled)
-        XCTAssertFalse(model.isBiometricOfferShown)
-        XCTAssertNil(model.newSecretKey)
+        XCTAssertNil(model.onboardingStep)
+        model.openEmergencyKit()
+        XCTAssertEqual(model.status.emergencyKit?.isAuthorized, true)
         XCTAssertFalse(backend.allCallName.contains("enableBiometricUnlock"), "no master password asked again")
         await waitForCall("forgetNewAccountSecretKey")
     }
@@ -109,14 +245,14 @@ final class AppModelTests: XCTestCase {
     func testFaceIDOfferFailureStaysOnTheOffer() async {
         let model = await createModel()
         await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
-        model.finishNewSecretKey()
+        await model.postponeNewSecretKey()
         backend.isBiometricSucceeding = false
         let isTurnedOn = await model.turnOnBiometricUnlockFromOffer()
         XCTAssertFalse(isTurnedOn)
-        XCTAssertTrue(model.isBiometricOfferShown)
+        XCTAssertEqual(model.onboardingStep, .biometric)
         XCTAssertEqual(model.errorMessage, "Face ID was cancelled.")
         model.dismissNewSecretKey()
-        XCTAssertFalse(model.isBiometricOfferShown)
+        XCTAssertNil(model.onboardingStep)
         XCTAssertFalse(model.status.biometricEnabled)
         await waitForCall("forgetNewAccountSecretKey")
     }
@@ -125,9 +261,8 @@ final class AppModelTests: XCTestCase {
         backend.isBiometricAvailable = false
         let model = await createModel()
         await model.signUp(inviteLink: "http://127.0.0.1:18080/invite/abc", email: "bob@example.com", name: "Bob", password: FakeBackend.password)
-        model.finishNewSecretKey()
-        XCTAssertFalse(model.isBiometricOfferShown)
-        XCTAssertNil(model.newSecretKey)
+        await model.postponeNewSecretKey()
+        XCTAssertNil(model.onboardingStep)
         await waitForCall("forgetNewAccountSecretKey")
     }
 
@@ -143,6 +278,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(diagnostics, "Hisar 1.2 (34)\niOS 26.0 on iPhone\nServer https://eu.tryhisar.com\nDevice ID device-1")
         XCTAssertEqual(HelpView.buildDiagnostics(appVersion: "1.2 (34)", systemVersion: "26.0", deviceModel: "iPhone", server: "", deviceID: nil), "Hisar 1.2 (34)\niOS 26.0 on iPhone\nServer not signed in")
         XCTAssertEqual(HelpView.supportEmail, "support@tryhisar.com")
+        let contact = SupportContact()
+        var openedURL: URL?
+        contact.openMessage { url, completion in
+            openedURL = url
+            completion(false)
+        }
+        XCTAssertEqual(openedURL?.absoluteString, "mailto:support@tryhisar.com")
+        XCTAssertNil(openedURL?.query, "diagnostics are never attached without asking")
+        XCTAssertTrue(contact.isMailUnavailable, "offer the copy-address fallback when no handler opens the message")
+        contact.openMessage { _, completion in completion(true) }
+        XCTAssertFalse(contact.isMailUnavailable)
     }
 
     func testLockAndUnlockWithPassword() async {
@@ -159,6 +305,90 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.screen, .unlocked)
         XCTAssertNil(model.errorMessage)
         XCTAssertEqual(model.allVault.count, 2)
+    }
+
+    func testItemEditorDraftSurvivesLockAndUnlock() async {
+        let model = await createUnlockedModel()
+        let item = ItemDetail(title: "Draft", password: "generated-password")
+        model.retainEditor(ItemEditorSession(account: ItemEditorAccount(model.status), sourceVaultID: "personal", originalItem: nil, item: item, allURLText: ["https://example.com", ""], chosenVaultID: "family", newTagText: "pending", loadedItem: ItemDetail()))
+        model.handleDidEnterBackground()
+        currentDate += model.autoLockInterval + 1
+        model.handleWillEnterForeground()
+        XCTAssertEqual(model.screen, .locked)
+        XCTAssertFalse(model.isRestoredEditorShown)
+        var finalDraft = model.retainedEditor!
+        finalDraft.item.password = "last-keystroke"
+        model.retainEditor(finalDraft)
+        _ = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(model.isRestoredEditorShown)
+        XCTAssertEqual(model.retainedEditor?.item.password, "last-keystroke")
+        XCTAssertEqual(model.retainedEditor?.allURLText, ["https://example.com", ""])
+        XCTAssertEqual(model.retainedEditor?.chosenVaultID, "family")
+        XCTAssertEqual(model.retainedEditor?.newTagText, "pending")
+    }
+
+    func testItemEditorPermissionChangeKeepsDraftForRecovery() async {
+        let model = await createUnlockedModel()
+        let item = ItemDetail(title: "Draft", password: "keep-this")
+        model.retainEditor(ItemEditorSession(account: ItemEditorAccount(model.status), sourceVaultID: "family", originalItem: nil, item: item, allURLText: [""], chosenVaultID: "family", loadedItem: ItemDetail()))
+        model.lock()
+        backend.allVault = backend.allVault.map { vault in
+            var changed = vault
+            if vault.id == "family" { changed.role = "reader" }
+            return changed
+        }
+        _ = await model.unlock(password: FakeBackend.password)
+        XCTAssertFalse(model.isRestoredEditorShown)
+        XCTAssertNotNil(model.editorRecoveryMessage)
+        XCTAssertEqual(model.retainedEditor?.item.password, "keep-this")
+        model.recoverEditorCopy()
+        XCTAssertTrue(model.isRestoredEditorShown)
+        XCTAssertEqual(model.retainedEditor?.chosenVaultID, "personal")
+        XCTAssertEqual(model.retainedEditor?.item.password, "keep-this")
+        model.lock()
+        _ = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(model.isRestoredEditorShown)
+        XCTAssertNil(model.editorRecoveryMessage)
+    }
+
+    func testItemEditorChangedSourceRequiresRecovery() async throws {
+        let model = await createUnlockedModel()
+        let original = try backend.getItem(vaultID: "personal", itemID: "github")
+        var draft = original
+        draft.password = "unsaved"
+        model.retainEditor(ItemEditorSession(account: ItemEditorAccount(model.status), sourceVaultID: "personal", originalItem: original, item: draft, allURLText: original.allURL, chosenVaultID: "personal", loadedItem: original))
+        model.lock()
+        backend.allItemByVaultID["personal"]?.removeAll { $0.id == original.id }
+        _ = await model.unlock(password: FakeBackend.password)
+        XCTAssertNotNil(model.editorRecoveryMessage)
+        XCTAssertEqual(model.retainedEditor?.item.password, "unsaved")
+        model.recoverEditorCopy()
+        XCTAssertNil(model.retainedEditor?.originalItem)
+        XCTAssertEqual(model.retainedEditor?.item.id, "")
+    }
+
+    func testItemEditorClearsOnSaveDiscardSignOutAndAccountSwitch() async {
+        let model = await createUnlockedModel()
+        let item = ItemDetail(title: "Draft", password: "secret")
+        let draft = ItemEditorSession(account: ItemEditorAccount(model.status), sourceVaultID: "personal", originalItem: nil, item: item, allURLText: [""], chosenVaultID: "personal", loadedItem: ItemDetail())
+        model.retainEditor(draft)
+        _ = await model.saveItem(vaultID: "personal", item: item)
+        XCTAssertNil(model.retainedEditor)
+        model.retainEditor(draft)
+        model.discardEditor()
+        XCTAssertNil(model.retainedEditor)
+        model.retainEditor(draft)
+        backend.status.email = "other@example.com"
+        model.refreshStatus()
+        XCTAssertNil(model.retainedEditor)
+        model.retainEditor(draft)
+        XCTAssertNil(model.retainedEditor, "an old editor cannot attach its draft to the next account")
+        backend.status.email = draft.account.email
+        model.refreshStatus()
+        model.retainEditor(draft)
+        model.lock()
+        _ = await model.signOut()
+        XCTAssertNil(model.retainedEditor)
     }
 
     func testLockedEventFromBackendShowsLockScreen() async {
@@ -218,7 +448,20 @@ final class AppModelTests: XCTestCase {
         let isUnlocked = await model.unlockWithBiometric()
         XCTAssertFalse(isUnlocked)
         XCTAssertEqual(model.screen, .locked)
-        XCTAssertEqual(model.errorMessage, "Face ID was cancelled.")
+        XCTAssertNil(model.errorMessage)
+        backend.isBiometricSucceeding = true
+        for code in [BackendError.biometricCancelled, BackendError.biometricNeedsPassword] {
+            let bridged = HisarKitBackend.convertError(BackendError(message: "\(code): Choose the password."), biometryName: "Face ID")
+            XCTAssertEqual(bridged.code, code)
+            backend.biometricUnlockError = bridged
+            let didUnlock = await model.unlockWithBiometric()
+            XCTAssertFalse(didUnlock)
+            XCTAssertEqual(model.screen, .locked)
+            XCTAssertNil(model.errorMessage)
+        }
+        backend.biometricUnlockError = BackendError(message: "Face ID is locked. Unlock with your master password.")
+        _ = await model.unlockWithBiometric()
+        XCTAssertEqual(model.errorMessage, backend.biometricUnlockError?.message)
     }
 
     func testSignOutClearsIdentities() async {
@@ -308,7 +551,7 @@ final class AppModelTests: XCTestCase {
         let model = await createUnlockedModel()
         let savedItem = await model.saveItem(vaultID: "personal", item: ItemDetail(title: "Broken", oneTimePassword: "not a secret!"))
         XCTAssertNil(savedItem)
-        XCTAssertEqual(model.errorMessage, "The one-time password is not a valid secret or otpauth:// link")
+        XCTAssertEqual(model.errorMessage, "The one-time code is not a valid secret or otpauth:// link")
     }
 
     func testSaveNewItemAddsItWithoutSecretsAndUpdatesIdentities() async {
@@ -344,6 +587,17 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(isDeleted)
         XCTAssertTrue(model.listAllItemReference(vaultID: "family").isEmpty)
         XCTAssertFalse(identityStore.allIdentity.contains { $0.host == "www.netflix.com" })
+    }
+
+    func testItemDeletionNamesTheVaultAndHasNoUndo() {
+        XCTAssertEqual(VaultSummary.itemDeletionMessage(VaultSummary(id: "p", name: "Personal", type: "personal", role: "owner", itemCount: 0)),
+                       "It is removed from all your devices. It can't be undone.")
+        for type in ["shared", "organization"] {
+            XCTAssertEqual(VaultSummary.itemDeletionMessage(VaultSummary(id: "s", name: "Production", type: type, role: "editor", itemCount: 0)),
+                           "It is removed from Production for everyone with access to the vault. It can't be undone.")
+        }
+        XCTAssertEqual(VaultSummary.itemDeletionMessage(nil),
+                       "It is removed from this vault for everyone with access to the vault. It can't be undone.")
     }
 
     func testSaveSecureNoteKeepsItsCategoryAndIsNotALogin() async {
@@ -744,6 +998,27 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(allPerson?.map(\.email), ["alice@example.com", "bob@example.com"])
     }
 
+    func testPeopleReloadKeepsWaitingAndLastSuccessfulData() async {
+        let model = await createUnlockedModel()
+        var people = await model.loadPeople(previous: nil)
+        XCTAssertEqual(people?.allPerson.count, 2)
+        let waiting = WaitingShareInvitation(id: "waiting-1", vaultID: "work", role: Member.vaultRoleReader, invitedByName: "Ada", invitedByEmail: "ada@example.com", acceptedAt: "")
+        backend.shareInvitations = ShareInvitations(allWaiting: [waiting])
+        model.handleRemoteChange()
+        people = await model.loadPeople(previous: people)
+        XCTAssertEqual(people?.invitations.allWaiting, [waiting])
+        model.errorMessage = "Could not decline the invitation."
+        people = await model.loadPeople(previous: people)
+        XCTAssertEqual(model.errorMessage, "Could not decline the invitation.")
+        backend.peopleErrorMessage = "Offline"
+        backend.shareInvitations = ShareInvitations()
+        people = await model.loadPeople(previous: people)
+        XCTAssertEqual(people?.invitations.allWaiting, [waiting])
+        backend.peopleErrorMessage = nil
+        people = await model.loadPeople(previous: people)
+        XCTAssertTrue(people?.invitations.allWaiting.isEmpty == true)
+    }
+
     func testOwnerSendsShareInvitationThenChangesRoleAndRemovesMember() async {
         let model = await createUnlockedModel()
         guard let vault = await model.createVault(name: "Streaming") else { return XCTFail("vault missing") }
@@ -779,14 +1054,77 @@ final class AppModelTests: XCTestCase {
         guard let vault = await model.createVault(name: "Team") else { return XCTFail("vault missing") }
         let invitation = SentShareInvitation(id: "accepted", vaultID: vault.id, vaultName: "Team", email: "new@example.com", role: "reader", state: "accepted", expiresAt: "2027-01-22T08:00:00Z", requiresConfirmation: true, recipientID: "new-account", securityCode: "3333 4444", reviewToken: "reviewed-identity")
         backend.shareInvitations = ShareInvitations(allSent: [invitation])
+        _ = await model.loadShareInvitations()
+        XCTAssertEqual(model.allReviewInvitation, [invitation])
         var changed = invitation
         changed.reviewToken = "other-identity"
         let changedResult = await model.confirmShareRecipient(changed)
         XCTAssertFalse(changedResult)
         XCTAssertEqual(backend.shareInvitations.allSent.count, 1)
+        XCTAssertEqual(model.allReviewInvitation, [invitation])
         let confirmed = await model.confirmShareRecipient(invitation)
         XCTAssertTrue(confirmed)
         XCTAssertTrue(backend.shareInvitations.allSent.isEmpty)
+        XCTAssertTrue(model.allReviewInvitation.isEmpty)
+    }
+
+    func testUnlockKeepsAcceptedRecipientsVisibleUntilReviewed() async {
+        backend.seedSignedIn(state: VaultStatus.stateLocked)
+        let review = SentShareInvitation(id: "review", vaultID: "family", vaultName: "Family", email: "ada@example.com", role: "reader", state: "accepted", expiresAt: "", requiresConfirmation: true, reviewToken: "reviewed")
+        var pending = review
+        pending.id = "pending"
+        pending.state = "pending"
+        var bound = review
+        bound.id = "bound"
+        bound.requiresConfirmation = false
+        backend.shareInvitations = ShareInvitations(allReceived: [
+            ReceivedShareInvitation(id: "received", vaultID: "another", role: "editor", invitedByName: "Bob", invitedByEmail: "bob@example.com", expiresAt: ""),
+        ], allSent: [review, pending, bound])
+        let model = await createModel()
+        XCTAssertTrue(model.allReviewInvitation.isEmpty)
+        let unlocked = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(unlocked)
+        XCTAssertEqual(model.allReviewInvitation, [review])
+        XCTAssertEqual(model.receivedInvitationCount, 1)
+        XCTAssertEqual(model.peopleInvitationCount, 2)
+    }
+
+    func testReviewRemindersRefreshAfterCancellationAndClearOnLock() async {
+        let model = await createUnlockedModel()
+        let review = SentShareInvitation(id: "review", vaultID: "family", vaultName: "Family", email: "ada@example.com", role: "reader", state: "accepted", expiresAt: "", requiresConfirmation: true, reviewToken: "reviewed")
+        var other = review
+        other.id = "other"
+        backend.shareInvitations = ShareInvitations(allSent: [review, other])
+        _ = await model.loadShareInvitations()
+        let cancelled = await model.cancelShareInvitation(invitationID: review.id)
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(model.allReviewInvitation, [other])
+        XCTAssertEqual(model.peopleInvitationCount, 1)
+        model.lock()
+        XCTAssertTrue(model.allReviewInvitation.isEmpty)
+        XCTAssertEqual(model.peopleInvitationCount, 0)
+        let unlocked = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(unlocked)
+        XCTAssertEqual(model.allReviewInvitation, [other])
+        let signedOut = await model.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertTrue(model.allReviewInvitation.isEmpty)
+    }
+
+    func testMismatchedRecipientCancellationNeverConfirmsAccess() async {
+        let model = await createUnlockedModel()
+        let invitation = SentShareInvitation(id: "accepted", vaultID: "family", vaultName: "Family", email: "new@example.com", role: "reader", state: "accepted", expiresAt: "", requiresConfirmation: true, recipientID: "new-account", securityCode: "3333 4444", reviewToken: "reviewed-identity")
+        backend.shareInvitations = ShareInvitations(allSent: [invitation])
+        backend.cancelShareInvitationErrorMessage = "Offline"
+        let failed = await model.cancelShareInvitation(invitationID: invitation.id)
+        XCTAssertFalse(failed)
+        XCTAssertEqual(backend.shareInvitations.allSent, [invitation])
+        XCTAssertEqual(model.errorMessage, "Offline")
+        backend.cancelShareInvitationErrorMessage = nil
+        let cancelled = await model.cancelShareInvitation(invitationID: invitation.id)
+        XCTAssertTrue(cancelled)
+        XCTAssertTrue(backend.shareInvitations.allSent.isEmpty)
+        XCTAssertFalse(backend.allCallName.contains("confirmShareRecipient"))
     }
 
     func testReceivedShareInvitationsAreAcceptedOrDeclined() async {
@@ -841,8 +1179,8 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.screen, .locked)
         await model.refreshShareAwaitingUnlock()
         XCTAssertEqual(model.allShareAwaitingUnlock.map(\.message), [
-            "Ada accepted your invitation to a vault — unlock to finish sharing",
-            "bo@example.com accepted your invitation to a vault — unlock to finish sharing",
+            "Ada accepted your invitation to a vault. Unlock to continue sharing.",
+            "bo@example.com accepted your invitation to a vault. Unlock to continue sharing.",
         ])
         XCTAssertNil(model.errorMessage)
 
@@ -853,7 +1191,7 @@ final class AppModelTests: XCTestCase {
 
         let isUnlocked = await model.unlock(password: FakeBackend.password)
         XCTAssertTrue(isUnlocked)
-        XCTAssertTrue(model.allShareAwaitingUnlock.isEmpty, "unlocking finishes the shares, so the banner goes")
+        XCTAssertTrue(model.allShareAwaitingUnlock.isEmpty, "the unlocked reminder replaces the locked notice")
         let callCount = backend.allCallName.filter { $0 == "listAllShareAwaitingUnlock" }.count
         await model.refreshShareAwaitingUnlock()
         XCTAssertEqual(backend.allCallName.filter { $0 == "listAllShareAwaitingUnlock" }.count, callCount, "an unlocked app does not ask")
@@ -897,6 +1235,8 @@ final class AppModelTests: XCTestCase {
         backend.shareInvitations.allReceived = [
             ReceivedShareInvitation(id: "from-carol", vaultID: "carol-vault", role: Member.vaultRoleEditor, invitedByName: "Carol", invitedByEmail: "carol@example.com", expiresAt: "2027-01-22T08:00:00Z"),
         ]
+        let review = SentShareInvitation(id: "review", vaultID: "family", vaultName: "Family", email: "ada@example.com", role: "reader", state: "accepted", expiresAt: "", requiresConfirmation: true, reviewToken: "reviewed")
+        backend.shareInvitations.allSent = [review]
         let remoteChangeCount = model.remoteChangeCount
         model.handleRemoteChange()
         XCTAssertEqual(model.remoteChangeCount, remoteChangeCount + 1, "an open sharing sheet reloads on this count")
@@ -906,6 +1246,7 @@ final class AppModelTests: XCTestCase {
         }
         XCTAssertNotNil(model.findVault(vaultID: "shared-with-me"))
         XCTAssertEqual(model.allReceivedInvitation.map(\.id), ["from-carol"])
+        XCTAssertEqual(model.allReviewInvitation, [review])
 
         model.lock()
         model.handleRemoteChange()
@@ -1022,5 +1363,46 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.pendingInviteLink)
         XCTAssertEqual(model.inviteLinkMessage, "You're signed in as alice@example.com. Sign out to create an account with this invite.")
         XCTAssertEqual(model.screen, .unlocked)
+    }
+
+    func testAnOrganizationInviteLinkOpensItsInvitationInSettings() async {
+        let model = await createUnlockedModel()
+        let organization = InviteLink(invite: "http://127.0.0.1:18080/invite/abc", server: "http://127.0.0.1:18080", invitation: "organization", email: "alice@example.com")
+        model.openInviteLink(organization)
+        XCTAssertNil(model.inviteLinkMessage)
+        XCTAssertEqual(model.selectedTab, .settings)
+        XCTAssertEqual(model.requestedSettingsDestination, .organizations)
+        model.selectedTab = .vaults
+        model.requestedSettingsDestination = nil
+        model.openInviteLink(InviteLink(invite: "http://127.0.0.1:18080/invite/abc", server: "http://127.0.0.1:18080", invitation: "share", email: "alice@example.com"))
+        XCTAssertEqual(model.selectedTab, .settings)
+        XCTAssertEqual(model.requestedSettingsDestination, .people)
+    }
+
+    func testAnInviteLinkForAnotherAccountSaysWhoItIsFor() async {
+        let model = await createUnlockedModel()
+        model.openInviteLink(InviteLink(invite: "http://127.0.0.1:18080/invite/abc", server: "http://127.0.0.1:18080", invitation: "organization", email: "bob@example.com"))
+        XCTAssertEqual(model.inviteLinkMessage, "This invitation is for bob@example.com on http://127.0.0.1:18080. You're signed in as alice@example.com.")
+        XCTAssertEqual(model.selectedTab, .vaults)
+        XCTAssertNil(model.requestedSettingsDestination)
+        model.inviteLinkMessage = nil
+        model.openInviteLink(InviteLink(invite: "https://other.example.com/invite/abc", server: "https://other.example.com", invitation: "share", email: "alice@example.com"))
+        XCTAssertEqual(model.inviteLinkMessage, "This invitation is for alice@example.com on other.example.com. You're signed in as alice@example.com.")
+        XCTAssertEqual(model.selectedTab, .vaults)
+        XCTAssertNil(model.requestedSettingsDestination)
+    }
+
+    func testAnInvitationLinkOpensAfterTheUnlock() async {
+        backend.seedSignedIn(state: VaultStatus.stateLocked)
+        let model = await createModel()
+        XCTAssertEqual(model.screen, .locked)
+        model.openInviteLink(InviteLink(invite: "http://127.0.0.1:18080/invite/abc", server: "http://127.0.0.1:18080", invitation: "organization", email: "alice@example.com"))
+        XCTAssertEqual(model.inviteLinkMessage, "Unlock Hisar to see the invitation.")
+        XCTAssertNil(model.requestedSettingsDestination)
+        XCTAssertEqual(model.selectedTab, .vaults)
+        let isUnlocked = await model.unlock(password: FakeBackend.password)
+        XCTAssertTrue(isUnlocked)
+        XCTAssertEqual(model.selectedTab, .settings)
+        XCTAssertEqual(model.requestedSettingsDestination, .organizations)
     }
 }

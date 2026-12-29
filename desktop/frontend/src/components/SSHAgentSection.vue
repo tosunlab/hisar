@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { configureSSHConfig, removeSSHConfig, setCompactSSHApproval, setPhoneApproval, setSigningRemember, setSSHRemember, store } from "../store";
+import { configureSSHConfig, openFromSettings, removeSSHConfig, setCompactSSHApproval, setPhoneApproval, setSigningRemember, setSSHRemember, store } from "../store";
 import { useSettingsRowVisibility } from "../settingsSections";
-import { getThisDeviceName } from "../util";
+import { biometricObject, isMacPlatform } from "../util";
 
 const isRowVisible = useSettingsRowVisibility();
 const allSSHRememberOption = [
@@ -54,7 +54,7 @@ const allSigningRememberOption = [
           <p class="muted">
             {{
               store.sshAgentStatus.isTouchIDApproval
-                ? `Each use of a key asks for Touch ID, unless you let the app skip asking ${sshRememberPeriod}.`
+                ? `Each use of a key asks for ${biometricObject()}, unless you let the app skip asking ${sshRememberPeriod}.`
                 : `Each use of a key asks for your approval in Hisar, unless you let the app skip asking ${sshRememberPeriod}.`
             }}
           </p>
@@ -74,8 +74,7 @@ const allSigningRememberOption = [
           <div class="setting-text">
             <strong>Remember SSH approvals</strong>
             <p class="muted">
-              How long “Don’t ask again” in the SSH dialog covers the same key for the same app. Locking Hisar always forgets it; commit signing
-              has its own setting below.
+              How long “Don’t ask again” in the SSH dialog covers the same key for the same app. Locking Hisar always forgets it.
             </p>
           </div>
           <select
@@ -106,7 +105,8 @@ const allSigningRememberOption = [
         <label v-show="isRowVisible('phone-approval')" class="setting">
           <div class="setting-text">
             <strong>Approve requests on my smart device</strong>
-            <p class="muted">While Hisar is unlocked here, SSH and command-line requests also appear in Hisar on your smart device when it is open and unlocked. Approving there never unlocks {{ getThisDeviceName() }}.</p>
+            <p class="muted">Requests to use SSH keys, the command-line tool, coding agents and apps also appear on your smart device while Hisar is open and unlocked on both devices.</p>
+            <p v-if="isMacPlatform()" class="muted">On your phone, turn on Settings → Mac approvals → Approve requests from my Mac.</p>
           </div>
           <input
             class="switch"
@@ -124,13 +124,18 @@ const allSigningRememberOption = [
     <div v-show="isRowVisible('commit-signing')" class="settings-block">
       <p class="section-label">Git</p>
       <div class="settings-group">
+        <div class="setting">
+          <div class="setting-text">
+            <strong>Set up commit signing</strong>
+            <p class="muted">Choose an SSH key to see its setup commands. Hisar does not change your Git configuration.</p>
+          </div>
+          <button data-testid="open-commit-signing" @click="openFromSettings('commit-signing')">Set up commit signing…</button>
+        </div>
         <div class="setting" data-testid="commit-signing">
           <div class="setting-text">
             <strong>Remember commit signing</strong>
             <p class="muted">
-              Git signs with an SSH key from your vaults through the agent (<span class="monospace">gpg.format ssh</span>). By default every signature
-              asks. Allow remembering to get a “Don’t ask again” option in the signing dialog, for one app in one repository with one key, so a
-              <span class="monospace">git rebase</span> asks once. Tags always ask; locking Hisar forgets it.
+              Lets the signing dialog offer “Don’t ask again” for one app, repository and key. Tags always ask.
             </p>
           </div>
           <select
@@ -158,7 +163,7 @@ const allSigningRememberOption = [
 
 .config-details summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 

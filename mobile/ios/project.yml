@@ -95,8 +95,12 @@ targets:
         keychain-access-groups: [$(HISAR_KEYCHAIN_ACCESS_GROUP)]
         # Push notifications; exporting for the App Store takes "production" from the distribution profile.
         aps-environment: development
+        # Time-sensitive approval pushes break through Focus; the release profile must carry this capability. The
+        # personal-team variant (HisarPersonal) signs with no entitlements file, so it does not claim it.
+        com.apple.developer.usernotifications.time-sensitive: true
     dependencies:
       - target: HisarAutoFill
+      - target: HisarNotificationService
     # An archive is an upload to App Store Connect, so it must carry its release's version and build number, which only
     # scripts/package-ios.sh sets (make package-ios). Building and running from Xcode are not archives and stay allowed.
     preBuildScripts:
@@ -165,6 +169,41 @@ targets:
               SupportsCredentialExchange: true
               SupportedCredentialExchangeVersions: ["1.0"]
 
+  # The Notification Service Extension decrypts a sharing push's details, encrypted to a key only this phone holds, and
+  # sets the alert body. It imports no HisarKit: only the shared push files and the configuration reader.
+  HisarNotificationService:
+    templates: [IPhoneOnly, TeamSigning]
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService
+      - Shared/Push
+      # PhoneApproval builds an approval push's title and body; it needs only Foundation, so the extension shares it.
+      - path: Shared/Backend/PhoneApproval.swift
+      - path: Shared/Platform/HisarConfiguration.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HISAR_NOTIFICATION_SERVICE_BUNDLE_IDENTIFIER)
+        CODE_SIGN_ENTITLEMENTS: Configuration/HisarNotificationService.entitlements
+        INFOPLIST_FILE: NotificationService/Info.plist
+        APPLICATION_EXTENSION_API_ONLY: true
+    entitlements:
+      path: Configuration/HisarNotificationService.entitlements
+      properties:
+        com.apple.security.application-groups: [$(HISAR_APP_GROUP_IDENTIFIER)]
+        keychain-access-groups: [$(HISAR_KEYCHAIN_ACCESS_GROUP)]
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: Hisar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HisarAppGroupIdentifier: $(HISAR_APP_GROUP_IDENTIFIER)
+        HisarKeychainAccessGroup: $(HISAR_KEYCHAIN_ACCESS_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+
   HisarTests:
     templates: [IPhoneOnly]
     type: bundle.unit-test
@@ -199,6 +238,7 @@ schemes:
       targets:
         Hisar: all
         HisarAutoFill: all
+        HisarNotificationService: all
     run:
       config: Debug
     test:

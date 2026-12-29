@@ -63,6 +63,13 @@ func (e *APIError) Error() string { return fmt.Sprintf("server: %s (%d)", e.Mess
 // not an APIError, so no check for a plain 403 mistakes it for another refusal, and the device keeps its session.
 var ErrAccountSuspended = errors.New(apitypes.AccountSuspendedMessage)
 
+// ErrSignUpClosed is the server's 403 with apitypes.RegistrationClosedMessage: a sign-up without an invite on a server
+// whose admin has not opened registration. The sentence is the one to show.
+var ErrSignUpClosed = errors.New(apitypes.RegistrationClosedMessage)
+
+// ErrRegistrationPolicyUnsupported means the server has no registration policy route.
+var ErrRegistrationPolicyUnsupported = errors.New("server: registration policy is not supported")
+
 // ErrInsecureRedirect is a redirect from https to plain http, which would expose the bearer and the traffic.
 var ErrInsecureRedirect = errors.New("the server redirected from https to an unencrypted http address")
 
@@ -83,6 +90,9 @@ func readError(status int, data []byte) error {
 	}
 	if status == http.StatusForbidden && errorBody.Error == apitypes.AccountSuspendedMessage {
 		return ErrAccountSuspended
+	}
+	if status == http.StatusForbidden && errorBody.Error == apitypes.RegistrationClosedMessage {
+		return ErrSignUpClosed
 	}
 	if status == http.StatusInsufficientStorage {
 		return &ResourceBudgetError{Message: errorBody.Error}
@@ -229,6 +239,46 @@ func (c *Client) CheckVersion(ctx context.Context) error {
 	return c.sendRequest(ctx, "GET", "/api/v1/version-check", nil, nil, nil, nil)
 }
 
+// GetRegistrationPolicy discovers sign-up options without following redirects to another server.
+func (c *Client) GetRegistrationPolicy(ctx context.Context) (apitypes.RegistrationPolicy, error) {
+	var policy apitypes.RegistrationPolicy
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/api/v1/auth/register/policy", nil)
+	if err != nil {
+		return policy, err
+	}
+	c.setClientHeader(request.Header)
+	client := *c.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(request)
+	if err != nil {
+		return policy, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusMethodNotAllowed {
+		return policy, ErrRegistrationPolicyUnsupported
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, 1025))
+	if err != nil {
+		return policy, err
+	}
+	if len(data) > 1024 {
+		return policy, errors.New("server: registration policy exceeds 1 KiB")
+	}
+	if response.StatusCode == http.StatusUpgradeRequired {
+		return policy, c.readUpgradeRequired(data)
+	}
+	if response.StatusCode != http.StatusOK {
+		return policy, readError(response.StatusCode, data)
+	}
+	if err := json.Unmarshal(data, &policy); err != nil {
+		return apitypes.RegistrationPolicy{}, fmt.Errorf("server: invalid registration policy: %w", err)
+	}
+	if policy.Mode == "" {
+		return policy, errors.New("server: registration policy has no mode")
+	}
+	return policy, nil
+}
+
 func (c *Client) FetchPrelogin(ctx context.Context, email string) (*apitypes.PreloginResponse, error) {
 	var response apitypes.PreloginResponse
 	return &response, c.sendRequest(ctx, "GET", "/api/v1/auth/prelogin?email="+url.QueryEscape(email), nil, nil, &response, nil)
@@ -341,6 +391,13 @@ func (c *Client) GetPushConfig(ctx context.Context) (apitypes.PushConfig, error)
 // SetDevicePush saves this phone's push relay handle and the kinds of push it wants.
 func (c *Client) SetDevicePush(ctx context.Context, registration apitypes.PushRegistration) error {
 	return c.sendRequest(ctx, "PUT", "/api/v1/devices/current/push", nil, registration, nil, nil)
+}
+
+// ListPushKeys returns the signed push keys of the account's other phones that want approval pushes. A server older
+// than approval previews answers 404.
+func (c *Client) ListPushKeys(ctx context.Context) (apitypes.DevicePushKeysResponse, error) {
+	var keys apitypes.DevicePushKeysResponse
+	return keys, c.sendRequest(ctx, "GET", "/api/v1/push/keys", nil, nil, &keys, nil)
 }
 
 func (c *Client) DeleteDevicePush(ctx context.Context) error {

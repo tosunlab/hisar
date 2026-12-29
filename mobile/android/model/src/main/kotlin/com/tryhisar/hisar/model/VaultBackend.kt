@@ -14,11 +14,24 @@ interface VaultBackend {
     fun checkMinimumVersion(): VaultStatus
     fun signIn(server: String, email: String, secretKey: String, password: String): VaultStatus
     fun signUp(inviteLink: String, email: String, name: String, password: String): SignUpResult
+    /** signUpWithoutInvite is signUp on a server whose admin opened registration: the server's address instead of an invite. */
+    fun signUpWithoutInvite(server: String, email: String, name: String, password: String): SignUpResult
+    fun getSignUpPolicy(server: String): SignUpPolicy
     fun unlock(password: String): VaultStatus
     fun unlockWithBiometric(): VaultStatus
     fun enableBiometricUnlock(password: String): VaultStatus
     fun enableNewAccountBiometricUnlock(): VaultStatus
     fun forgetNewAccountSecretKey()
+    fun authorizeNewAccountEmergencyKit(password: String)
+    fun authorizeNewAccountEmergencyKitWithBiometric()
+    fun revealNewAccountSecretKey(): RevealedSecretKey
+    fun recordNewAccountEmergencyKitDelivery(exportID: String, method: String)
+    fun postponeNewAccountEmergencyKit()
+    fun hideEmergencyKitReminder()
+    /** Writes a temporary PDF. Only a confirmed platform handoff records delivery. */
+    fun exportNewAccountEmergencyKit(directory: File): EmergencyKitExport
+    /** Ends the sign-up's pending record once its kit was saved, for "I saved my Emergency Kit". */
+    fun acknowledgeNewAccountRecovery()
     fun disableBiometricUnlock(): VaultStatus
     fun lock(): VaultStatus
     fun signOut(): VaultStatus
@@ -103,6 +116,7 @@ interface VaultBackend {
     fun getItem(vaultID: String, itemID: String): ItemDetail
     fun saveItem(vaultID: String, item: ItemDetail): ItemDetail
     fun deleteItem(vaultID: String, itemID: String)
+    fun moveItem(vaultID: String, itemID: String, targetVaultID: String): ItemDetail
     fun deleteUnreadableItem(vaultID: String, itemID: String, revision: String)
     fun deleteUnreadableVault(vaultID: String, revision: String)
     fun repairVaultName(vaultID: String, revision: String, name: String): VaultSummary
@@ -114,6 +128,8 @@ interface VaultBackend {
     fun getOneTimeCodeForService(vaultID: String, itemID: String, serviceIdentifier: String): OneTimeCode
     fun copyField(vaultID: String, itemID: String, fieldName: String)
     fun generatePassword(length: Int, isDigitIncluded: Boolean, isSymbolIncluded: Boolean): String
+    fun ratePassword(password: String): PasswordStrength
+    fun checkMasterPassword(password: String): MasterPasswordFeedback
     fun listAllLoginForService(serviceIdentifier: String): List<LoginMatch>
     fun getLoginForService(vaultID: String, itemID: String, serviceIdentifier: String): LoginCredential
 
@@ -163,11 +179,14 @@ interface VaultBackend {
     fun resumePendingRecoveryWithSecretKey(operationID: String, password: String, secretKey: String, priorSecretKey: String): SignUpResult
     fun discardPreparedRecovery(operationID: String, password: String)
     fun exportPendingRecoveryEmergencyKit(operationID: String, password: String, directory: File): PendingRecoveryExport
+    fun recordPendingRecoveryEmergencyKitDelivery(exportID: String, method: String)
     fun acknowledgePendingRecovery(operationID: String, password: String)
     fun dismissSignedOutReason(): VaultStatus
     fun copySecretReference(vaultID: String, itemID: String, fieldName: String): String
     fun isMacApprovalAllowed(): Boolean
     fun setMacApprovalAllowed(isAllowed: Boolean)
+    fun isExactHostMatch(): Boolean
+    fun setExactHostMatch(isExact: Boolean)
     fun getTheme(): VaultTheme
     fun setTheme(theme: VaultTheme): VaultTheme
 
@@ -186,6 +205,12 @@ interface VaultBackend {
     fun setPushKindEnabled(kind: PushKind, isEnabled: Boolean)
     fun getPushSettings(): PushSettings
 
+    /**
+     * The approval preview a push carries, if the account signed it and it has not expired; null otherwise, so the
+     * notification keeps the kind's own sentence. Go verifies the signature; the fields map onto a [PhoneApproval].
+     */
+    fun openApprovalPush(message: String): PhoneApproval?
+
     /** Links a login to an Android app, so AutoFill offers it there; linking it again changes nothing. */
     fun addAndroidApp(vaultID: String, itemID: String, packageName: String, certificateSHA256: String): ItemDetail
 
@@ -200,6 +225,7 @@ class BackendError(override val message: String, val code: String? = null) : Exc
     override fun hashCode(): Int = 31 * message.hashCode() + (code?.hashCode() ?: 0)
     companion object {
         const val PASSKEY_VERIFICATION_FAILED = "passkey-verification-failed"
+        const val PENDING_RECOVERY_PASSWORD = "pending-recovery-password"
     }
 }
 

@@ -6,7 +6,7 @@ class HisarUITestCase: XCTestCase {
         var name: String
     }
 
-    static let masterPassword = "ui test master password"
+    static let masterPassword = "ui test orange cactus harbor"
     var app: XCUIApplication!
 
     override func setUp() {
@@ -29,7 +29,8 @@ class HisarUITestCase: XCTestCase {
         guard let directory = ProcessInfo.processInfo.environment["HISAR_UI_TEST_SCREENSHOT_DIRECTORY"], !directory.isEmpty else {
             return
         }
-        let screenshot = XCUIScreen.main.screenshot()
+        // The app's own window: the main screen of an open iPhone Duo is its dark outer display.
+        let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
@@ -83,7 +84,8 @@ class HisarUITestCase: XCTestCase {
 
     // A tap while a late Save Password sheet covers the app is lost, so the button is tappable first.
     func goBack(file: StaticString = #filePath, line: UInt = #line) {
-        let backButton = app.navigationBars.buttons["BackButton"].exists ? app.navigationBars.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy: 0)
+        let navigationBar = app.navigationBars.firstMatch
+        let backButton = navigationBar.buttons["BackButton"].exists ? navigationBar.buttons["BackButton"] : navigationBar.buttons.element(boundBy: 0)
         waitForHittable(backButton, file: file, line: line)
         backButton.tap()
     }
@@ -113,6 +115,7 @@ class HisarUITestCase: XCTestCase {
     func openSettings(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
         openTab("Settings", file: file, line: line)
         let row = app.buttons[identifier]
+        scrollTo(row, file: file, line: line)
         waitForHittable(row, file: file, line: line)
         row.tap()
     }
@@ -127,11 +130,22 @@ class HisarUITestCase: XCTestCase {
 
     // On a slow machine a tap on an item of a Menu still animating in is ignored and the menu stays open, where the swipe
     // `type` makes to find the editor presses whichever item it crosses. So the item is tapped until the menu is gone.
-    func choose(_ item: String, from menu: String, file: StaticString = #filePath, line: UInt = #line) {
+    // `submenu` is the nested menu the item is in, such as the + menu's More….
+    func choose(_ item: String, from menu: String, under submenu: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
         let menuButton = app.buttons[menu]
         waitForHittable(menuButton, file: file, line: line)
         menuButton.tap()
         let itemButton = app.buttons[item]
+        if let submenu {
+            let submenuButton = app.buttons[submenu]
+            waitForHittable(submenuButton, file: file, line: line)
+            for _ in 0..<5 {
+                submenuButton.tap()
+                if itemButton.waitForExistence(timeout: 5) {
+                    break
+                }
+            }
+        }
         waitFor(itemButton, file: file, line: line)
         for _ in 0..<5 {
             itemButton.tap()
@@ -146,16 +160,26 @@ class HisarUITestCase: XCTestCase {
     // drag stays in the top part of the form: lower down, the keyboard of the field being typed in covers it, and a swipe
     // there does not scroll the form in a sheet.
     func scrollTo(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let list = app.collectionViews.firstMatch
+        let lists = app.collectionViews
+        let list = lists.element(boundBy: max(0, lists.count - 1))
         for _ in 0..<8 {
-            if element.waitForExistence(timeout: 1) && element.isHittable {
+            if element.waitForExistence(timeout: 1) && element.isHittable && isClearOfTabBar(element) {
                 return
             }
             guard list.exists else { break }
             let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+            start.press(
+                forDuration: 0.05, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)),
+                withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         waitFor(element, file: file, line: line)
+    }
+
+    // The tab bar floats over the end of the list. A row partly under it still counts as hittable, but a tap there goes to
+    // the bar: in job 122902965203 the Add member menu under it never opened.
+    private func isClearOfTabBar(_ element: XCUIElement) -> Bool {
+        let tabBar = app.tabBars.firstMatch
+        return !(tabBar.exists && tabBar.isHittable) || element.frame.maxY <= tabBar.frame.minY
     }
 
     // On a slow simulator the keyboard focus comes a moment after the tap, and typing before it fails, so it waits for the focus
@@ -166,6 +190,16 @@ class HisarUITestCase: XCTestCase {
         if focus(element, file: file, line: line) {
             typeText(text, into: element, normalizedBy: normalize, file: file, line: line)
         }
+    }
+
+    func replaceText(_ text: String, in element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        guard focus(element, file: file, line: line) else { return }
+        var remaining = element.value as? String ?? ""
+        while !remaining.isEmpty {
+            remaining.removeLast()
+            typeText(XCUIKeyboardKey.delete.rawValue, into: element, showing: remaining, file: file, line: line)
+        }
+        typeText(text, into: element, normalizedBy: { $0 }, file: file, line: line)
     }
 
     // A field whose placeholder is the very text to type, as the account deletion's email confirmation, cannot show that the
@@ -209,6 +243,16 @@ class HisarUITestCase: XCTestCase {
             XCTFail("\(element) would show its placeholder \"\(element.placeholderValue ?? "")\" whether or not \"\(text)\" is in; type something else", file: file, line: line)
             return
         }
+        // Formatting and live search redraw after each key, before the next key can safely arrive. A key typed into a secure
+        // card number while it redraws is lost (job 122902964946 kept 14 of 16 digits).
+        if showing == nil && (normalize != nil || element.elementType == .searchField) {
+            var entered = String(typedText.expected.dropLast(text.count))
+            for character in text {
+                entered.append(character)
+                typeText(String(character), into: element, showing: entered, normalizedBy: normalize, file: file, line: line)
+            }
+            return
+        }
         element.typeText(text)
         let isShown = waitUntil(timeout: 30) { typedText.isShown(byValue: element.value as? String, placeholder: element.placeholderValue) }
         XCTAssertTrue(isShown, "\(element) shows \"\(element.value as? String ?? "")\", not \"\(typedText.expected)\"", file: file, line: line)
@@ -224,24 +268,99 @@ class HisarUITestCase: XCTestCase {
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    var signInModeControl: XCUIElement {
+        let segmented = app.segmentedControls["sign-in-mode"]
+        return segmented.exists ? segmented : app.otherElements["sign-in-mode"].firstMatch
+    }
+
+    // On a loaded simulator a tap on the mode control can be lost (job 122902965025 stayed in Sign in), so the mode is tapped
+    // until it is selected.
+    func selectSignInMode(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let welcome = app.buttons[title == "Create account" ? "welcome-create-account" : "welcome-sign-in"]
+        if welcome.waitForExistence(timeout: 2) { welcome.tap(); return }
+        for _ in 0..<8 {
+            if signInModeControl.exists && signInModeControl.isHittable { break }
+            guard app.collectionViews.firstMatch.exists else { break }
+            app.collectionViews.firstMatch.swipeDown()
+        }
+        let button = signInModeControl.buttons[title]
+        waitFor(button, file: file, line: line)
+        scrollTo(button, file: file, line: line)
+        for _ in 0..<3 {
+            button.tap()
+            if waitUntil(timeout: 5, { button.isSelected }) {
+                return
+            }
+        }
+        XCTFail("the \(title) mode was not selected", file: file, line: line)
+    }
+
+    func handOffEmergencyKit(shareIdentifier: String) {
+        let share = app.buttons[shareIdentifier]
+        scrollTo(share)
+        share.tap()
+        let saveToFiles = app.cells["Save to Files"].firstMatch
+        waitForHittable(saveToFiles)
+        saveToFiles.tap()
+        let save = app.navigationBars.buttons["Save"].firstMatch
+        waitForHittable(save, timeout: 60)
+        let fileName = app.textFields["DOCPicker.filenameTextField"]
+        waitForHittable(fileName)
+        fileName.tap()
+        let uniqueName = "Hisar Emergency Kit \(UUID().uuidString)"
+        let deletion = String(repeating: XCUIKeyboardKey.delete.rawValue, count: (fileName.value as? String ?? "").count)
+        typeText(deletion + uniqueName, into: fileName, showing: uniqueName)
+        save.tap()
+        if app.buttons["Replace"].waitForExistence(timeout: 2) {
+            app.buttons["Replace"].tap()
+        }
+        XCTAssertTrue(fileName.waitForNonExistence(timeout: 60), "Files did not finish saving the Emergency Kit")
+        scrollTo(share)
+        waitForHittable(share)
+    }
+
+    func prepareCreateAccount(inviteLink: String) {
+        selectSignInMode("Create account")
+        let server = String(inviteLink.components(separatedBy: "/invite/")[0])
+        app.buttons["sign-up-use-different-server"].tap()
+        replaceText(server, in: app.textFields["sign-up-server"])
+        let invitationField = app.textFields["sign-up-invite-link"]
+        guard focus(invitationField, file: #filePath, line: #line) else { return }
+        invitationField.typeText(inviteLink)
+        waitFor(app.textFields["sign-up-name"])
+    }
+
+    @discardableResult
+    func beginSignUp(inviteLink: String, email: String, name: String) -> String {
+        prepareCreateAccount(inviteLink: inviteLink)
+        type(name, into: app.textFields["sign-up-name"])
+        type(email, into: app.textFields["sign-up-email"])
+        type(Self.masterPassword, into: app.secureTextFields["sign-up-password"])
+        type(Self.masterPassword, into: app.secureTextFields["sign-up-repeated-password"])
+        scrollTo(app.buttons["sign-in-submit"])
+        saveScreenshot("create-account")
+        app.buttons["sign-in-submit"].tap()
+        let key = app.staticTexts["new-secret-key"]
+        waitFor(key, timeout: 60)
+        return key.label
+    }
+
     // With isBiometricOfferExpected, it stops at the Face ID offer after the Secret Key; otherwise it declines any offer.
     @discardableResult
     func signUp(inviteLink: String, email: String, name: String, isBiometricOfferExpected: Bool = false) -> String {
-        waitFor(app.segmentedControls["sign-in-mode"])
-        saveScreenshot("sign-in")
-        app.segmentedControls["sign-in-mode"].buttons["Create account"].tap()
-        type(inviteLink, into: app.textFields["sign-up-invite-link"])
-        type(email, into: app.textFields["sign-up-email"])
-        type(name, into: app.textFields["sign-up-name"])
-        type(Self.masterPassword, into: app.secureTextFields["sign-up-password"])
-        type(Self.masterPassword, into: app.secureTextFields["sign-up-repeated-password"])
-        // The note is the footer below the submit button, at the end of the form.
-        let createAccountNote = app.staticTexts["create-account-note"]
-        scrollTo(createAccountNote)
-        saveScreenshot("create-account")
-        scrollTo(app.buttons["sign-in-submit"])
-        app.buttons["sign-in-submit"].tap()
-        let secretKey = finishPendingRecovery(email: email, password: Self.masterPassword)
+        let secretKey = beginSignUp(inviteLink: inviteLink, email: email, name: name)
+        // The kit is prepared in the background; the confirm button needs a completed save, print or share of it.
+        waitFor(app.buttons["new-secret-key-share-kit"], timeout: 60)
+        saveScreenshot("new-secret-key")
+        app.buttons["new-secret-key-copy"].tap()
+        XCTAssertFalse(app.buttons["new-secret-key-done"].exists, "a copied Secret Key alone confirmed the kit")
+        app.buttons["new-secret-key-share-kit"].tap()
+        closeShareSheet()
+        XCTAssertFalse(app.buttons["new-secret-key-done"].exists, "a cancelled share sheet confirmed the kit")
+        handOffEmergencyKit(shareIdentifier: "new-secret-key-share-kit")
+        waitForHittable(app.buttons["new-secret-key-done"])
+        XCTAssertTrue(app.buttons["new-secret-key-done"].isEnabled, "saving the Emergency Kit did not enable confirmation")
+        app.buttons["new-secret-key-done"].tap()
         let notNowButton = app.buttons["biometric-offer-not-now"]
         if isBiometricOfferExpected {
             waitFor(notNowButton, timeout: 10)
@@ -255,53 +374,15 @@ class HisarUITestCase: XCTestCase {
         return secretKey
     }
 
-    @discardableResult
-    func finishPendingRecovery(email: String, password: String, restartAfterPreparingKit: Bool = false) -> String {
-        let account = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pending-recovery-' AND label CONTAINS %@ AND NOT label CONTAINS 'manual-unlock'", email)).firstMatch
-        waitFor(account, timeout: 60)
-        account.tap()
-        let phase = app.staticTexts["pending-recovery-phase"]
-        let isPrecommit = phase.label == "awaiting-kit"
-        let passwordField = app.secureTextFields["pending-recovery-password"]
-        type(password, into: passwordField)
-        scrollTo(app.buttons["pending-recovery-export"])
-        app.buttons["pending-recovery-export"].tap()
-        let key = app.staticTexts["pending-recovery-secret-key"]
-        waitFor(key, timeout: 60)
-        let secretKey = key.label
-        saveScreenshot("pending-recovery-kit")
-        if restartAfterPreparingKit {
-            app.launchArguments.removeAll { $0 == "-HisarResetState" }
-            app.terminate()
-            app.launch()
-            waitFor(account, timeout: 60)
-            account.tap()
+    /** Closes the share sheet without choosing anything. */
+    func closeShareSheet() {
+        let close = app.navigationBars.buttons["Close"].firstMatch
+        if close.waitForExistence(timeout: 10) {
+            close.tap()
+        } else {
+            app.swipeDown(velocity: .fast)
         }
-        type(password, into: passwordField)
-        scrollTo(app.buttons["pending-recovery-acknowledge"])
-        app.buttons["pending-recovery-acknowledge"].tap()
-        if isPrecommit {
-            let prepared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'prepared'"), object: phase)
-            wait(for: [prepared], timeout: 60)
-            type(secretKey, into: app.secureTextFields["pending-recovery-input-secret-key"])
-            type(password, into: passwordField)
-            scrollTo(app.buttons["pending-recovery-resume"])
-            app.buttons["pending-recovery-resume"].tap()
-            let committed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'delivery-pending'"), object: phase)
-            wait(for: [committed], timeout: 60)
-            type(password, into: passwordField)
-            scrollTo(app.buttons["pending-recovery-acknowledge"])
-            app.buttons["pending-recovery-acknowledge"].tap()
-        }
-        // Acknowledging runs while the recovery screen covers the app; the screen closes once the record is gone, or shows
-        // manual-unlock. Until then the screen beneath is there but covered (job 120454298607 tapped its unlock field).
-        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == NO OR label == 'manual-unlock'"), object: phase)
-        wait(for: [finished], timeout: 60)
-        if phase.exists {
-            scrollTo(app.buttons["pending-recovery-later"])
-            app.buttons["pending-recovery-later"].tap()
-        }
-        return secretKey
+        XCTAssertTrue(app.cells["Save to Files"].firstMatch.waitForNonExistence(timeout: 10), "the cancelled share sheet stayed open")
     }
 
     func addLogin(title: String, username: String, password: String, website: String, oneTimePassword: String = "") {
@@ -313,7 +394,7 @@ class HisarUITestCase: XCTestCase {
         type(password, into: app.secureTextFields["editor-password"])
         type(website, into: app.textFields["editor-website-0"])
         if !oneTimePassword.isEmpty {
-            type(oneTimePassword, into: app.textFields["editor-one-time-password"])
+            type(oneTimePassword, into: app.secureTextFields["editor-one-time-password"])
         }
         saveScreenshot("add-item")
         app.buttons["editor-save"].tap()

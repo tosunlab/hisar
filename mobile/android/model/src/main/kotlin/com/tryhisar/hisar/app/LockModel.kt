@@ -20,6 +20,7 @@ class LockModel(private val context: ModelContext) {
     }
 
     suspend fun unlock(password: String): Boolean = context.runInModel {
+        context.errorMessage.value = null
         val newStatus = context.perform { it.unlock(password) } ?: return@runInModel false
         context.applyStatus(newStatus)
         context.refreshAll()
@@ -27,7 +28,16 @@ class LockModel(private val context: ModelContext) {
     }
 
     suspend fun unlockWithBiometric(): Boolean = context.runInModel {
-        val newStatus = if (context.status.value.biometricReady) context.perform { it.unlockWithBiometric() } else null
+        val newStatus = if (context.status.value.biometricReady) context.perform {
+            try {
+                it.unlockWithBiometric()
+            } catch (error: Exception) {
+                val kind = ApprovalsModel.classifyApprovalError(error.message.orEmpty())
+                if (kind == ApprovalsModel.ErrorKind.CANCELLED ||
+                    (kind == ApprovalsModel.ErrorKind.NEEDS_PASSWORD && error.message == "Enter your master password.")
+                ) null else throw error
+            }
+        } else null
         if (newStatus == null) {
             context.refreshStatus()
             return@runInModel false
@@ -43,9 +53,11 @@ class LockModel(private val context: ModelContext) {
         val newStatus = context.perform { it.signOut() }
         if (newStatus == null) {
             context.refreshStatus()
+            context.refreshPendingRecovery(isOpening = false)
             return@runInModel false
         }
         context.applyStatus(newStatus)
+        context.refreshPendingRecovery(isOpening = false)
         true
     }
 

@@ -19,12 +19,13 @@ class VaultsModel(private val context: ModelContext) {
     }
 
     /** Deletes the unreadable record the user reviewed, named by its revision; a changed record is refused. */
-    suspend fun deleteUnreadableRecord(issue: ReadIssue) {
+    suspend fun deleteUnreadableRecord(issue: ReadIssue): Boolean {
         context.perform { backend ->
             if (issue.itemId.isNotEmpty()) backend.deleteUnreadableItem(issue.vaultId, issue.itemId, issue.revision)
             else backend.deleteUnreadableVault(issue.vaultId, issue.revision)
-        } ?: return
+        } ?: return false
         context.refreshAll()
+        return true
     }
 
     /** Names a vault whose name did not open, only while its record is still the one the user reviewed. */
@@ -59,11 +60,12 @@ class VaultsModel(private val context: ModelContext) {
     suspend fun loadVaultActions(vaultID: String): VaultActions? = context.perform(isBusyShown = false) { it.getVaultActions(vaultID) }
 
     suspend fun renameVault(vaultID: String, name: String): Boolean {
+        val oldName = context.unlockedData.value.findVault(vaultID)?.name.orEmpty()
         val renamed = context.perform { it.renameVault(vaultID, name) } ?: return false
         context.updateUnlockedData { data ->
             data.copy(allVault = data.allVault.map { if (it.id == vaultID) it.copy(name = renamed.name) else it }.sortedWith(AppModel.vaultOrder))
         }
-        context.showNotice("Renamed the vault to ${renamed.name}")
+        context.showNotice("Renamed $oldName to ${renamed.name}. Secret references that use $oldName need the new name.")
         return true
     }
 

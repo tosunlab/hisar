@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import {
   api,
   createEmptyAddress,
@@ -12,6 +12,7 @@ import {
   createEmptySoftwareLicense,
   type CardDescription,
   type ItemDetail,
+  type ItemField,
 } from "../api";
 import {
   addressCategory,
@@ -20,8 +21,10 @@ import {
   apiCredentialCategory,
   creditCardCategory,
   databaseCategory,
+  customFieldNameWarning,
   describeAPICredentialExpiry,
   describeServerPort,
+  getDefaultIconPreset,
   identityCategory,
   formatCardNumberInput,
   formatExpiryInput,
@@ -29,13 +32,15 @@ import {
   getItemIcon,
   getWebsiteIconURL,
   isCalendarDate,
+  isMacPlatform,
+  isApplicationCommand,
   isKnownDatabaseEngine,
   secureNoteCategory,
   serverCategory,
   softwareLicenseCategory,
   sshKeyCategory,
 } from "../util";
-import { cancelEditing, saveItem, store } from "../store";
+import { cancelEditing, saveItem, store, takeRestoredDraft } from "../store";
 import AddressFields from "./AddressFields.vue";
 import AppIcon from "./AppIcon.vue";
 import IconPicker from "./IconPicker.vue";
@@ -98,9 +103,54 @@ function createDraft(): ItemDetail {
   return empty;
 }
 
-const draft = reactive<ItemDetail>(createDraft());
-const urlText = ref(draft.urls.join("\n"));
+// serializeItem sorts the keys, so a draft compares equal to the item it came from whatever order its fields were set in.
+function serializeItem(item: ItemDetail): string {
+  return JSON.stringify(item, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([first], [second]) => first.localeCompare(second))) : value,
+  );
+}
+
+function parseURLText(): string[] {
+  return urlText.value
+    .split("\n")
+    .map((link) => link.trim())
+    .filter((link) => link !== "");
+}
+
+// A draft the lock kept for this editor continues where it stopped; any other editor starts from the item.
+const keptDraft = takeRestoredDraft();
+const savedItem = createDraft();
+const savedItemJSON = serializeItem(savedItem);
+const draft = reactive<ItemDetail>(keptDraft ? (JSON.parse(JSON.stringify(keptDraft.item)) as ItemDetail) : savedItem);
+const urlText = ref(keptDraft ? keptDraft.urlText : draft.urls.join("\n"));
+watch(
+  [draft, urlText],
+  () => {
+    const item = JSON.parse(JSON.stringify({ ...draft, urls: parseURLText() })) as ItemDetail;
+    store.editorDraft = {
+      mode: store.editorMode,
+      vaultID: store.selectedVaultID,
+      itemID: store.selectedItem?.id ?? "",
+      item,
+      urlText: urlText.value,
+      isDirty: serializeItem(item) !== savedItemJSON,
+    };
+  },
+  { deep: true, immediate: true },
+);
+onBeforeUnmount(() => {
+  store.editorDraft = null;
+});
 const isPasswordVisible = ref(false);
+const revealedCustomFields = ref(new Set<number>());
+const saveError = ref("");
+const oneTimeCodeError = computed(() => saveError.value === "The one-time code is not a valid secret or otpauth:// link" ? saveError.value : "");
+
+function toggleCustomField(index: number): void {
+  if (revealedCustomFields.value.has(index)) revealedCustomFields.value.delete(index);
+  else revealedCustomFields.value.add(index);
+}
+const isSetupKeyVisible = ref(false);
 const isGeneratorOpen = ref(store.editorMode === "create");
 const isIconPickerOpen = ref(false);
 // websiteIconURL is the website whose icon Automatic shows, from the URLs as typed.
@@ -216,6 +266,7 @@ function addField(): void {
 
 function removeField(index: number): void {
   draft.fields.splice(index, 1);
+  revealedCustomFields.value = new Set([...revealedCustomFields.value].filter((row) => row !== index).map((row) => row > index ? row - 1 : row));
 }
 
 const tagText = ref("");
@@ -247,18 +298,60 @@ function handleTagKey(event: KeyboardEvent): void {
   }
 }
 
+const hasTriedSaving = ref(false);
+
+function isMissingName(field: ItemField): boolean {
+  return field.name.trim() === "" && field.value !== "";
+}
+
 async function submitItem(): Promise<void> {
   addTag();
-  draft.urls = urlText.value
-    .split("\n")
-    .map((link) => link.trim())
-    .filter((link) => link !== "");
-  await saveItem({ ...draft });
+  draft.urls = parseURLText();
+  hasTriedSaving.value = true;
+  const unnamedIndex = draft.fields.findIndex(isMissingName);
+  if (unnamedIndex >= 0) {
+    await nextTick();
+    form.value?.querySelector<HTMLInputElement>(`input[name="fieldName${unnamedIndex}"]`)?.focus();
+    return;
+  }
+  saveError.value = "";
+  if (!(await saveItem({ ...draft }))) {
+    saveError.value = store.errorMessage;
+    if (oneTimeCodeError.value) {
+      const input = form.value?.querySelector<HTMLInputElement>('input[name="oneTimePassword"]');
+      input?.focus();
+      input?.scrollIntoView?.({ block: "center" });
+    }
+  }
 }
+
+const form = ref<HTMLFormElement | null>(null);
+const shortcutModifier = isMacPlatform() ? "⌘" : "Ctrl+";
+// handleShortcut binds Esc to Cancel and ⌘S or ⌘↩ to Save while the editor, or nothing, has focus. requestSubmit runs the
+// form's checks, such as the required title, before submitItem.
+function handleShortcut(event: KeyboardEvent): void {
+  const target = event.target;
+  if (store.discardDraftPrompt || !(target instanceof Node) || !(target === document.body || form.value?.contains(target))) {
+    return;
+  }
+  const isCommand = isApplicationCommand(event);
+  if (isCommand && !event.altKey && !event.shiftKey && (event.key.toLowerCase() === "s" || event.key === "Enter")) {
+    event.preventDefault();
+    if (!store.isBusy) {
+      form.value?.requestSubmit();
+    }
+  } else if (event.key === "Escape" && !event.metaKey && !event.ctrlKey && !event.defaultPrevented) {
+    event.preventDefault();
+    void cancelEditing();
+  }
+}
+
+onMounted(() => window.addEventListener("keydown", handleShortcut));
+onBeforeUnmount(() => window.removeEventListener("keydown", handleShortcut));
 </script>
 
 <template>
-  <form class="item-editor" @submit.prevent="submitItem">
+  <form ref="form" class="item-editor" @submit.prevent="submitItem">
     <header>
       <div class="icon-anchor">
         <button
@@ -279,6 +372,7 @@ async function submitItem(): Promise<void> {
           v-model="draft.icon"
           :title="draft.title"
           :websiteURL="websiteIconURL"
+          :default-preset="getDefaultIconPreset(draft.category)"
           @close="isIconPickerOpen = false"
         />
       </div>
@@ -593,6 +687,27 @@ async function submitItem(): Promise<void> {
       </label>
       <PasswordGenerator v-if="isGeneratorOpen" @use="usePassword" @close="isGeneratorOpen = false" />
       <label v-if="!isDatabase">
+        <span>One-time code setup key</span>
+        <span class="row">
+          <input
+            v-model="draft.oneTimePassword"
+            name="oneTimePassword"
+            aria-label="One-time code setup key"
+            class="monospace"
+            :type="isSetupKeyVisible ? 'text' : 'password'"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Setup key or otpauth:// link"
+            :aria-invalid="!!oneTimeCodeError"
+            :aria-describedby="oneTimeCodeError ? 'editor-one-time-code-error' : undefined"
+          />
+          <button type="button" class="icon-button" :aria-label="isSetupKeyVisible ? 'Hide setup key' : 'Show setup key'" @click="isSetupKeyVisible = !isSetupKeyVisible">
+            <AppIcon :name="isSetupKeyVisible ? 'eyeOff' : 'eye'" />
+          </button>
+        </span>
+        <small v-if="oneTimeCodeError" id="editor-one-time-code-error" class="error">{{ oneTimeCodeError }}</small>
+      </label>
+      <label v-if="!isDatabase" class="last">
         <span>{{ isServer ? "Admin console URL" : "Websites" }}</span>
         <textarea
           v-model="urlText"
@@ -601,34 +716,40 @@ async function submitItem(): Promise<void> {
           :placeholder="isServer ? 'https://console.example.com' : 'https://example.com (one per line)'"
         ></textarea>
       </label>
-      <label v-if="!isDatabase" class="last">
-        <span>One-time password</span>
-        <input
-          v-model="draft.oneTimePassword"
-          name="oneTimePassword"
-          class="monospace"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="Setup key or otpauth:// link from the site's two-factor setup"
-        />
-      </label>
     </section>
 
     <section v-if="!isSSHKey" class="card editor-card">
       <p class="section-label">Other fields</p>
-      <div v-for="(field, index) in draft.fields" :key="index" class="custom-field">
-        <input v-model="field.name" :name="`fieldName${index}`" placeholder="Name" aria-label="Field name" />
+      <div v-for="(field, index) in draft.fields" :key="index" class="custom-field" role="group" :aria-label="field.name.trim() ? field.name : `Field ${index + 1}`">
+        <input
+          v-model="field.name"
+          :name="`fieldName${index}`"
+          placeholder="Name"
+          :aria-label="`Name for ${field.name.trim() ? field.name : `Field ${index + 1}`}`"
+          :aria-invalid="hasTriedSaving && isMissingName(field)"
+          :aria-describedby="hasTriedSaving && isMissingName(field) ? `fieldNameError${index}` : undefined"
+        />
         <input
           v-model="field.value"
           :name="`fieldValue${index}`"
-          :type="field.concealed ? 'password' : 'text'"
+          :type="field.concealed && !revealedCustomFields.has(index) ? 'password' : 'text'"
           placeholder="Value"
-          aria-label="Field value"
+          :aria-label="`Value for ${field.name.trim() ? field.name : `Field ${index + 1}`}`"
         />
+        <button v-if="field.concealed" type="button" class="ghost icon-button"
+          :aria-label="`${revealedCustomFields.has(index) ? 'Hide' : 'Show'} ${field.name.trim() ? field.name : `Field ${index + 1}`}`"
+          :title="revealedCustomFields.has(index) ? 'Hide value' : 'Show value'"
+          :data-testid="`editor-field-${index}-reveal`" @click="toggleCustomField(index)">
+          <AppIcon :name="revealedCustomFields.has(index) ? 'eyeOff' : 'eye'" />
+        </button>
         <label class="concealed" :title="'Hide this value until revealed'">
-          <input v-model="field.concealed" type="checkbox" /> <span>Secret</span>
+          <input v-model="field.concealed" type="checkbox" :aria-label="`Keep ${field.name.trim() ? field.name : `Field ${index + 1}`} secret`" /> <span>Secret</span>
         </label>
-        <button type="button" class="ghost icon-button" aria-label="Remove field" @click="removeField(index)"><AppIcon name="close" /></button>
+        <button type="button" class="ghost icon-button" :aria-label="`Remove ${field.name.trim() ? field.name : `Field ${index + 1}`}`" @click="removeField(index)"><AppIcon name="close" /></button>
+        <small v-if="hasTriedSaving && isMissingName(field)" :id="`fieldNameError${index}`" class="hint field-error" data-testid="field-name-error">
+          Enter a name for this field.
+        </small>
+        <small v-if="customFieldNameWarning(draft.fields, index)" class="field-warning" :data-testid="`field-name-warning-${index}`">{{ customFieldNameWarning(draft.fields, index) }}</small>
       </div>
       <button type="button" class="ghost add-field" @click="addField"><AppIcon name="plus" /> Add field</button>
     </section>
@@ -678,10 +799,13 @@ async function submitItem(): Promise<void> {
     </section>
 
     <div class="row footer">
+      <p v-if="saveError" class="error save-error" role="alert" data-testid="editor-save-error">{{ saveError }}</p>
       <span class="muted"><AppIcon name="shield" :size="12" /> Encrypted on this device before saving</span>
       <div class="spacer"></div>
-      <button type="button" class="ghost" @click="cancelEditing">Cancel</button>
-      <button class="primary" type="submit" :disabled="store.isBusy">{{ isCreating ? "Add item" : "Save" }}</button>
+      <button type="button" class="ghost" data-testid="editor-cancel" @click="cancelEditing">Cancel <kbd>Esc</kbd></button>
+      <button class="primary" type="submit" :disabled="store.isBusy" :title="`${shortcutModifier}S or ${shortcutModifier}↩`">
+        {{ isCreating ? "Add item" : "Save" }} <kbd>{{ shortcutModifier }}S</kbd>
+      </button>
     </div>
   </form>
 </template>
@@ -731,8 +855,8 @@ header {
   padding: 6px 8px;
   border-color: transparent;
   background: transparent;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: var(--font-size-22);
+  font-weight: 600;
 }
 
 .title-input:hover {
@@ -751,7 +875,7 @@ label.last {
 .hint {
   display: block;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .warning-text {
@@ -785,7 +909,7 @@ label.last {
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px 16px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .row input {
@@ -804,6 +928,17 @@ button.active {
   margin-bottom: 8px;
 }
 
+.field-error {
+  grid-column: 1 / 3;
+  margin-top: -4px;
+  color: var(--color-danger-text);
+}
+
+.custom-field .field-warning {
+  grid-column: 1 / -1;
+  color: var(--color-warning);
+}
+
 .concealed {
   display: flex;
   align-items: center;
@@ -814,7 +949,7 @@ button.active {
 
 .concealed span {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 400;
   color: var(--color-text-secondary);
 }
@@ -857,22 +992,41 @@ button.active {
   padding: 1px 2px 1px 8px;
   border-radius: 10px;
   background: var(--color-selected);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .tag-chip .icon-button {
   padding: 2px;
 }
 
+/* Sticky at the bottom of the detail column, whose 32px bottom padding the margin and padding take back. */
 .footer {
-  margin-top: 4px;
+  position: sticky;
+  flex-wrap: wrap;
+  bottom: -32px;
+  z-index: 1;
+  margin: 4px 0 -32px;
+  padding: 12px 0 32px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-background);
+}
+
+.save-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.footer kbd {
+  border-color: currentColor;
+  color: inherit;
+  opacity: 0.7;
 }
 
 .footer .muted {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-11);
 }
 
 .passkey-line {
@@ -884,6 +1038,6 @@ button.active {
 
 .passkey-note {
   margin: 8px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 </style>

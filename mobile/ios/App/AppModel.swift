@@ -3,6 +3,29 @@ import Foundation
 import SwiftUI
 import UIKit
 
+struct ItemEditorAccount: Equatable {
+    let server: String
+    let email: String
+
+    init(_ status: VaultStatus) {
+        server = status.server
+        email = status.email
+    }
+}
+
+struct ItemEditorSession {
+    var account: ItemEditorAccount
+    var sourceVaultID: String
+    var originalItem: ItemDetail?
+    var item: ItemDetail
+    var allURLText: [String]
+    var chosenVaultID: String
+    var newTagText = ""
+    var loadedItem: ItemDetail
+    var isOldAddressShown = false
+    var numberBrand = ""
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     enum Screen: Equatable {
@@ -26,30 +49,42 @@ final class AppModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var isRefreshing = false
     @Published var errorMessage: String?
+    private(set) var lastErrorCode: String?
     @Published var noticeMessage: String?
     @Published private(set) var allVault: [VaultSummary] = []
     @Published private(set) var allItemByVaultID: [String: [ItemDetail]] = [:]
-    @Published var newSecretKey: String?
-    @Published private(set) var isBiometricOfferShown = false
+    enum OnboardingStep: Equatable { case kit, biometric }
+    @Published private(set) var onboardingStep: OnboardingStep?
+    @Published private(set) var interruptedKitOperationID: String?
     @Published var pendingSignInLink: SignInLink?
     @Published var pendingInviteLink: InviteLink?
     @Published var inviteLinkMessage: String?
     @Published private(set) var isCheckingMinimumVersion = false
     @Published private(set) var lockCount = 0
     @Published private(set) var allPendingApproval: [PhoneApproval] = []
+    enum ApprovalListState { case unchecked, loading, loaded, failed }
+    @Published private(set) var approvalListState = ApprovalListState.unchecked
     @Published private(set) var presentedApproval: PhoneApproval?
     @Published private(set) var isAnsweringApproval = false
     @Published private(set) var isApprovalPasswordRequired = false
+    @Published private(set) var approvalRememberChoices: [String: Bool] = [:]
     @Published var approvalErrorMessage: String?
+    @Published var deviceOperationErrorMessage: String?
+    @Published var macApprovalErrorMessage: String?
     @Published var selectedTab: Tab = .vaults
     /// requestedSettingsDestination is a Settings screen something outside the tab asks it to show, Devices for a tapped
     /// security alert; the Settings tab shows it and clears it.
     @Published var requestedSettingsDestination: SettingsDestination?
-    /// isNewSecretKeyShown is true while Settings shows a replaced Secret Key, which shows only once.
-    private(set) var isNewSecretKeyShown = false
+    /// settingsAfterUnlock is the Settings screen an invitation link opened while Hisar was locked; the next unlock
+    /// shows it, and a sign-out drops it.
+    private var settingsAfterUnlock: SettingsDestination?
+    /// lastApprovalPushVerifier is what the shared keychain last got, so a status change writes only a new one.
+    private var lastApprovalPushVerifier: ApprovalPushVerifier?
     @Published private(set) var copyCount = 0
     @Published private(set) var isMacApprovalAllowed = true
+    @Published private(set) var isExactHostMatch = false
     @Published private(set) var isWebsiteIconsEnabled = true
+    @Published private(set) var isAutoFillEnabled = false
     /// Website icons by domain for this unlock; nil while one loads or when the website has none.
     @Published private(set) var websiteIconByDomain: [String: Data] = [:]
     /// The domains asked during this unlock, finished or not, so a website without an icon is asked once.
@@ -57,6 +92,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var theme = VaultTheme.standard
     @Published private(set) var allReceivedInvitation: [ReceivedShareInvitation] = []
     @Published private(set) var allWaitingInvitation: [WaitingShareInvitation] = []
+    @Published private(set) var allReviewInvitation: [SentShareInvitation] = []
     @Published private(set) var allShareAwaitingUnlock: [ShareAwaitingUnlock] = []
     @Published private(set) var remoteChangeCount = 0
     @Published private(set) var allRemovedVaultNotice: [RemovedVaultNotice] = []
@@ -77,15 +113,64 @@ final class AppModel: ObservableObject {
     @Published private(set) var isHisarExportImport = false
     private var startedRefreshCount: UInt64 = 0
     private var shownRefresh: UInt64 = 0
+    #if DEBUG
+    private var hasFailedManualRefreshForUITest = false
+    #endif
     private var startedApprovalListCount: UInt64 = 0
     private var shownApprovalList: UInt64 = 0
     @Published private(set) var allPendingRecovery: [PendingRecovery] = []
     @Published var isPendingRecoveryShown = false
+    @Published private(set) var selectedPendingRecoveryID: String?
     @Published private(set) var pendingRecoveryExport: PendingRecoveryExport?
     private var lifecycleEpoch: UInt64 = 0
     private var pendingDeliveryGeneration: UInt64 = 0
+    @Published private(set) var retainedEditor: ItemEditorSession?
+    @Published var isRestoredEditorShown = false
+    @Published private(set) var editorRecoveryMessage: String?
+    private var editorNeedsRestoration = false
+
+    func retainEditor(_ draft: ItemEditorSession) {
+        guard status.isSignedIn, draft.account == ItemEditorAccount(status),
+              status.isUnlocked || retainedEditor != nil else { return }
+        retainedEditor = draft
+    }
+
+    func discardEditor() {
+        retainedEditor = nil
+        editorNeedsRestoration = false
+        isRestoredEditorShown = false
+        editorRecoveryMessage = nil
+    }
+
+    private func restoreEditorAfterUnlock() {
+        guard editorNeedsRestoration, let draft = retainedEditor else { return }
+        editorNeedsRestoration = false
+        let source = allVault.first { $0.id == draft.sourceVaultID }
+        let destination = allVault.first { $0.id == draft.chosenVaultID }
+        let current = allItemByVaultID[draft.sourceVaultID]?.first { $0.id == draft.originalItem?.id }
+        if !(source.map(Self.isWritableVault) ?? false) || !(destination.map(Self.isWritableVault) ?? false)
+            || (draft.originalItem != nil && (current?.revision != draft.originalItem?.revision || current?.readIssue != nil)) {
+            editorRecoveryMessage = "The original item or your access changed. Your unsaved changes are still here."
+        } else {
+            isRestoredEditorShown = true
+        }
+    }
+
+    func recoverEditorCopy() {
+        guard var draft = retainedEditor, let vault = Self.chooseCredentialImportVault(allVault.filter(Self.isWritableVault)) else { return }
+        draft.sourceVaultID = vault.id
+        draft.chosenVaultID = vault.id
+        draft.originalItem = nil
+        draft.item.id = ""
+        draft.item.revision = ""
+        draft.item.allPasskey = []
+        retainedEditor = draft
+        editorRecoveryMessage = nil
+        isRestoredEditorShown = true
+    }
 
     var receivedInvitationCount: Int { allReceivedInvitation.count }
+    var peopleInvitationCount: Int { receivedInvitationCount + allReviewInvitation.count }
     var organizationInvitationCount: Int { allOrganizationInvitation.count }
 
     var autoLockInterval: TimeInterval { TimeInterval(status.autoLockSeconds) }
@@ -94,6 +179,7 @@ final class AppModel: ObservableObject {
     private var allPasskey: [StoredPasskey] = []
     private let credentialIdentityStore: CredentialIdentityUpdating
     private let getCurrentDate: () -> Date
+    private let checkAutoFillEnabled: @MainActor () async -> Bool
     private let receiveExportedCredentials: @MainActor (UUID) async throws -> Data
     private var enteredBackgroundAt: Date?
     private var noticeTask: Task<Void, Never>?
@@ -122,23 +208,33 @@ final class AppModel: ObservableObject {
         credentialIdentityStore: CredentialIdentityUpdating, getCurrentDate: @escaping () -> Date = Date.init,
         receiveExportedCredentials: @escaping @MainActor (UUID) async throws -> Data = { try await AppModel.importExportedCredentials(token: $0) },
         notificationCenter: NotificationScheduling = SystemNotificationCenter(),
-        registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
+        registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
+        checkAutoFillEnabled: @escaping @MainActor () async -> Bool = { await AutoFillSettings.checkIsEnabled() }
     ) {
         self.credentialIdentityStore = credentialIdentityStore
         self.getCurrentDate = getCurrentDate
         self.receiveExportedCredentials = receiveExportedCredentials
         self.notificationCenter = notificationCenter
         self.registerForRemoteNotifications = registerForRemoteNotifications
+        self.checkAutoFillEnabled = checkAutoFillEnabled
+    }
+
+    func beginStartupRetry() -> Bool {
+        guard case .failed = screen, backend == nil else { return false }
+        screen = .starting
+        return true
     }
 
     /// Returns the work start() begins, the first refresh and the version check, or nil when the backend failed. The app
     /// lets it run; a test awaits it, so its own changes come after the first lists.
     @discardableResult
     func start(createBackend: () throws -> VaultBackend) -> Task<Void, Never>? {
+        guard backend == nil else { return nil }
         do {
             let backend = try createBackend()
             self.backend = backend
             isMacApprovalAllowed = backend.isMacApprovalAllowed()
+            isExactHostMatch = backend.isExactHostMatch()
             isWebsiteIconsEnabled = backend.isWebsiteIconsEnabled()
             theme = backend.getTheme()
             applyStatus(backend.getStatus())
@@ -177,22 +273,49 @@ final class AppModel: ObservableObject {
     }
 
     func openInviteLink(_ link: InviteLink) {
-        if status.isSignedIn {
+        if !status.isSignedIn {
+            pendingInviteLink = link
+            return
+        }
+        guard let invitation = link.invitation else {
             inviteLinkMessage = "You're signed in as \(status.email). Sign out to create an account with this invite."
             return
         }
-        pendingInviteLink = link
+        // Both servers went through resolveServer, so they compare as written, the host's case aside.
+        if link.email != status.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            || link.server.lowercased() != status.server.lowercased() {
+            let serverLabel = link.server.hasPrefix("https://") ? String(link.server.dropFirst("https://".count)) : link.server
+            inviteLinkMessage = "This invitation is for \(link.email) on \(serverLabel). You're signed in as \(status.email)."
+            return
+        }
+        let destination: SettingsDestination = invitation == InviteLink.invitationOrganization ? .organizations : .people
+        if status.isUnlocked {
+            selectedTab = .settings
+            requestedSettingsDestination = destination
+            return
+        }
+        settingsAfterUnlock = destination
+        inviteLinkMessage = "Unlock Hisar to see the invitation."
     }
 
     private func applyStatus(_ newStatus: VaultStatus) {
         let wasUnlocked = status.isUnlocked
         let wasSignedIn = status.isSignedIn
+        if !newStatus.isSignedIn || status.email != newStatus.email || status.server != newStatus.server {
+            interruptedKitOperationID = nil
+            onboardingStep = nil
+            discardEditor()
+        }
         if status.state != newStatus.state || status.email != newStatus.email || status.server != newStatus.server {
             lifecycleEpoch += 1
             clearPendingRecoveryExport()
         }
+        if wasUnlocked && newStatus.state == VaultStatus.stateLocked && onboardingStep == .kit {
+            interruptedKitOperationID = status.emergencyKit?.operationId
+        }
         status = newStatus
         if wasSignedIn && !newStatus.isSignedIn {
+            settingsAfterUnlock = nil
             Task { await credentialIdentityStore.removeAllIdentity() }
         }
         switch newStatus.state {
@@ -205,18 +328,21 @@ final class AppModel: ObservableObject {
             clearAllApproval()
         }
         if wasUnlocked && !newStatus.isUnlocked {
+            editorNeedsRestoration = retainedEditor != nil
+            isRestoredEditorShown = false
+            editorRecoveryMessage = nil
             allVault = []
             allItemByVaultID = [:]
             allPasskey = []
             lockCount += 1
             allReceivedInvitation = []
             allWaitingInvitation = []
+            allReviewInvitation = []
             allRemovedVaultNotice = []
             allOrganization = []
             allOrganizationInvitation = []
             waitingVaultKeys = WaitingVaultKeys()
-            newSecretKey = nil
-            isBiometricOfferShown = false
+            onboardingStep = nil
             selectedTab = .vaults
             clearAllApproval()
             forgetWebsiteIcons()
@@ -226,15 +352,41 @@ final class AppModel: ObservableObject {
         if newStatus.state != VaultStatus.stateLocked {
             allShareAwaitingUnlock = []
         }
+        if !wasUnlocked && newStatus.isUnlocked, let interruptedKitOperationID {
+            if newStatus.emergencyKit?.operationId == interruptedKitOperationID { onboardingStep = .kit }
+            self.interruptedKitOperationID = nil
+        }
+        if !wasUnlocked && newStatus.isUnlocked, let destination = settingsAfterUnlock {
+            settingsAfterUnlock = nil
+            selectedTab = .settings
+            requestedSettingsDestination = destination
+        }
         if !wasUnlocked && newStatus.isUnlocked && isInForeground && newStatus.updateRequired == nil {
             startApprovalPolling()
         }
         handlePendingCredentialImport()
+        syncApprovalPushVerifier()
+    }
+
+    // syncApprovalPushVerifier mirrors the account's approval push verifier into the shared keychain, where the
+    // notification service extension reads it to check a locked phone's approval previews. It writes when the
+    // verifier changed (the signing key outlasts a lock) and clears it on sign-out, off the main thread.
+    private func syncApprovalPushVerifier() {
+        guard let backend else { return }
+        Task {
+            guard let verifier = try? await runInBackground({ try backend.getApprovalPushVerifier() }),
+                  verifier != lastApprovalPushVerifier else { return }
+            lastApprovalPushVerifier = verifier
+            let accessGroup = HisarConfiguration.current.keychainAccessGroup
+            try? await runInBackground { try ApprovalPushVerifierStore(accessGroup: accessGroup).write(verifier) }
+        }
     }
 
     private func applyShareInvitations(_ shareInvitations: ShareInvitations) {
+        guard status.isUnlocked else { return }
         allReceivedInvitation = shareInvitations.allReceived
         allWaitingInvitation = shareInvitations.allWaiting
+        allReviewInvitation = shareInvitations.allRequiringReview
     }
 
     private func applyOrganizations(_ organizations: Organizations) {
@@ -251,8 +403,9 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func perform<Value>(isBusyShown: Bool = true, _ operation: @escaping (VaultBackend) throws -> Value) async -> Value? {
+    private func perform<Value>(isBusyShown: Bool = true, ignoredErrorCodes: Set<String> = [], onFailure: ((String) -> Void)? = nil, _ operation: @escaping (VaultBackend) throws -> Value) async -> Value? {
         guard let backend else { return nil }
+        lastErrorCode = nil
         if isBusyShown { isBusy = true }
         defer { if isBusyShown { isBusy = false } }
         do {
@@ -260,7 +413,14 @@ final class AppModel: ObservableObject {
             errorMessage = nil
             return value
         } catch {
-            errorMessage = describeError(error)
+            lastErrorCode = (error as? BackendError)?.code
+            if let code = (error as? BackendError)?.code, ignoredErrorCodes.contains(code) {
+                errorMessage = nil
+            } else {
+                let message = describeError(error)
+                errorMessage = message
+                onFailure?(message)
+            }
             return nil
         }
     }
@@ -271,6 +431,7 @@ final class AppModel: ObservableObject {
 
     func showNotice(_ message: String) {
         noticeMessage = message
+        AccessibilityNotification.Announcement(message).post()
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -296,40 +457,144 @@ final class AppModel: ObservableObject {
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let result = await perform({ try $0.signUp(inviteLink: inviteLink, email: email, name: name, password: password) }) else { return false }
-        if !result.pendingOperationId.isEmpty {
+        return await finishSignUp(result)
+    }
+
+    /// signUpWithoutInvite creates an account on a server whose admin opened registration; the server refuses with its
+    /// own sentence when sign-ups are closed.
+    @discardableResult
+    func signUpWithoutInvite(server: String, email: String, name: String, password: String) async -> Bool {
+        let server = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let result = await perform({ try $0.signUpWithoutInvite(server: server, email: email, name: name, password: password) }) else { return false }
+        return await finishSignUp(result)
+    }
+
+    private func finishSignUp(_ result: SignUpResult) async -> Bool {
+        if !result.pendingOperationId.isEmpty && result.status.emergencyKit == nil {
             refreshStatus()
             // The backend's first sync can report its change before this status arrives, when it is ignored.
             if status.isUnlocked { await refreshAll() }
             await refreshPendingRecovery()
-            if !allPendingRecovery.isEmpty { isPendingRecoveryShown = true }
+            openPendingRecovery(operationID: result.pendingOperationId)
             errorMessage = result.problems.isEmpty ? nil : result.problems.joined(separator: "\n")
             return true
         }
-        newSecretKey = result.secretKey
         applyStatus(result.status)
+        onboardingStep = .kit
         await refreshAll()
+        await refreshPendingRecovery(isPresenting: false)
         return true
     }
 
-    func finishNewSecretKey() {
-        if status.biometricAvailable && !status.biometricEnabled {
-            clearError()
-            isBiometricOfferShown = true
-        } else {
-            dismissNewSecretKey()
+    func revealNewAccountSecretKey() async -> String? {
+        let epoch = lifecycleEpoch
+        let revealed = await perform(isBusyShown: false) { try $0.revealNewAccountSecretKey() }
+        guard let revealed, epoch == lifecycleEpoch else { return nil }
+        return revealed.secretKey
+    }
+
+    func exportNewAccountEmergencyKit() async -> EmergencyKitExport? {
+        let epoch = lifecycleEpoch
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("EmergencyKit-\(UUID().uuidString)", isDirectory: true)
+        let result = await perform(isBusyShown: false) { try $0.exportNewAccountEmergencyKit(directory: directory) }
+        guard let result, epoch == lifecycleEpoch else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
         }
+        return result
+    }
+
+    func openEmergencyKit() {
+        guard status.isUnlocked, status.emergencyKit != nil else { return }
+        clearError()
+        onboardingStep = .kit
+    }
+
+    func closeEmergencyKit() {
+        onboardingStep = nil
+        interruptedKitOperationID = nil
+    }
+
+    @discardableResult
+    func authorizeEmergencyKit(password: String? = nil) async -> Bool {
+        let epoch = lifecycleEpoch
+        guard status.isUnlocked, status.emergencyKit != nil else { return false }
+        let authorized = await perform {
+            if let password { try $0.authorizeNewAccountEmergencyKit(password: password) }
+            else { try $0.authorizeNewAccountEmergencyKitWithBiometric() }
+        }
+        guard authorized != nil, epoch == lifecycleEpoch else { return false }
+        refreshStatus()
+        return status.emergencyKit?.isAuthorized == true
+    }
+
+    var emergencyKitDeliveryEpoch: UInt64 { lifecycleEpoch }
+
+    @discardableResult
+    func recordEmergencyKitDelivery(exportID: String, method: String?, epoch: UInt64) async -> Bool {
+        guard let method, epoch == lifecycleEpoch, status.isUnlocked,
+              onboardingStep == .kit, status.emergencyKit?.isAuthorized == true else { return false }
+        guard await perform({ try $0.recordNewAccountEmergencyKitDelivery(exportID: exportID, method: method) }) != nil,
+              epoch == lifecycleEpoch else { return false }
+        refreshStatus()
+        return true
+    }
+
+    @discardableResult
+    func finishNewSecretKey() async -> Bool {
+        let epoch = lifecycleEpoch
+        guard status.emergencyKit?.isAuthorized == true,
+              await perform({ try $0.acknowledgeNewAccountRecovery() }) != nil,
+              epoch == lifecycleEpoch else { return false }
+        refreshStatus()
+        await refreshPendingRecovery(isPresenting: false)
+        finishKitStep()
+        return true
+    }
+
+    func postponeNewSecretKey() async {
+        let epoch = lifecycleEpoch
+        guard await perform({ try $0.postponeNewAccountEmergencyKit() }) != nil,
+              epoch == lifecycleEpoch else { return }
+        refreshStatus()
+        finishKitStep()
+    }
+
+    private func finishKitStep() {
+        guard status.isUnlocked else { return }
+        if status.biometricOfferAvailable { onboardingStep = .biometric }
+        else { dismissNewSecretKey() }
     }
 
     func dismissNewSecretKey() {
-        newSecretKey = nil
-        isBiometricOfferShown = false
+        onboardingStep = nil
+        interruptedKitOperationID = nil
         guard let backend else { return }
         Task { try? await runInBackground { backend.forgetNewAccountSecretKey() } }
     }
 
+    func hideEmergencyKitReminder() {
+        guard let backend else { return }
+        backend.hideEmergencyKitReminder()
+        refreshStatus()
+    }
+
+    func getSignUpPolicy(server: String) async throws -> SignUpPolicy {
+        guard let backend else { throw BackendError(message: "Hisar is still starting.") }
+        do { return try await runInBackground { try backend.getSignUpPolicy(server: server) } }
+        catch {
+            refreshStatus()
+            throw error
+        }
+    }
+
     @discardableResult
     func turnOnBiometricUnlockFromOffer() async -> Bool {
-        guard let newStatus = await perform({ try $0.enableNewAccountBiometricUnlock() }) else { return false }
+        let epoch = lifecycleEpoch
+        guard let newStatus = await perform({ try $0.enableNewAccountBiometricUnlock() }),
+              epoch == lifecycleEpoch else { return false }
         applyStatus(newStatus)
         dismissNewSecretKey()
         showNotice("\(BiometricKeychain(accessGroup: nil).getBiometryName()) unlock is on")
@@ -338,20 +603,23 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func unlock(password: String) async -> Bool {
+        clearError()
         guard let newStatus = await perform({ try $0.unlock(password: password) }) else { return false }
         applyStatus(newStatus)
         await refreshAll()
+        await refreshPendingRecovery(isPresenting: false)
         return true
     }
 
     @discardableResult
     func unlockWithBiometric() async -> Bool {
-        guard status.biometricReady, let newStatus = await perform({ try $0.unlockWithBiometric() }) else {
+        guard status.biometricReady, let newStatus = await perform(ignoredErrorCodes: [BackendError.biometricCancelled, BackendError.biometricNeedsPassword], { try $0.unlockWithBiometric() }) else {
             refreshStatus()
             return false
         }
         applyStatus(newStatus)
         await refreshAll()
+        await refreshPendingRecovery(isPresenting: false)
         return true
     }
 
@@ -418,8 +686,16 @@ final class AppModel: ObservableObject {
         if kind == .security { requestedSettingsDestination = .devices }
     }
 
+    func refreshExternalSetupStatus() async {
+        let enabled = await checkAutoFillEnabled()
+        let becameEnabled = !isAutoFillEnabled && enabled
+        isAutoFillEnabled = enabled
+        await notifications.refresh()
+        if becameEnabled && status.isUnlocked { await refreshAll() }
+    }
+
     func handleWillEnterForeground() {
-        notifications.clearApprovalReminder()
+        Task { await notifications.clearApprovalReminder() }
         Task { await checkMinimumVersion() }
         isInForeground = true
         defer {
@@ -444,23 +720,23 @@ final class AppModel: ObservableObject {
 
     // A remote change that comes while a refresh lists may be missing from its lists, so that refresh lists again, whoever
     // started it: the first refresh, an unlock or a pull to refresh as much as a remote change.
-    func refreshAll() async {
+    func refreshAll(onFailure: ((String) -> Void)? = nil) async {
         repeat {
             isRefreshRequestedAgain = false
-            await refreshAllOnce()
+            await refreshAllOnce(onFailure: onFailure)
         } while isRefreshRequestedAgain && status.isUnlocked
     }
 
     // Listing the share invitations also completes the shares people accepted, and listing the waiting vault keys gives
     // team members the keys of the organization vaults this user owns, as the Mac's sync does. Both run before the vaults
     // are listed, so a vault rotated meanwhile is listed with its new key.
-    private func refreshAllOnce() async {
+    private func refreshAllOnce(onFailure: ((String) -> Void)? = nil) async {
         guard status.isUnlocked else { return }
         startedRefreshCount += 1
         let refresh = startedRefreshCount
         isRefreshing = true
         defer { isRefreshing = false }
-        guard let result = await perform(isBusyShown: false, { backend -> RefreshResult in
+        guard let result = await perform(isBusyShown: false, onFailure: onFailure, { backend -> RefreshResult in
             let shareInvitations = try? backend.listAllShareInvitation()
             let waitingVaultKeys = try? backend.listAllWaitingVaultKey()
             let organizations = try? backend.listAllOrganization()
@@ -489,6 +765,7 @@ final class AppModel: ObservableObject {
             shownRefresh = refresh
             allVault = result.allVault.sorted { Self.sortVault($0, $1) }
             allItemByVaultID = result.allItemByVaultID
+            restoreEditorAfterUnlock()
             if let passkeys = result.allPasskey { allPasskey = passkeys }
             if let shareInvitations = result.shareInvitations {
                 applyShareInvitations(shareInvitations)
@@ -547,8 +824,19 @@ final class AppModel: ObservableObject {
 
     /// Lists one vault again. Its summary takes the healthy count and the records that did not open from this listing,
     /// so a record that stopped opening is disclosed even though the item list hides it.
-    func refreshVault(vaultID: String) async {
-        guard let allItem = await perform(isBusyShown: false, { try $0.listAllItem(vaultID: vaultID) }) else {
+    func refreshVault(vaultID: String, onFailure: ((String) -> Void)? = nil) async {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        let shouldFailForUITest = onFailure != nil && !hasFailedManualRefreshForUITest
+            && arguments.contains("-HisarUITest") && arguments.contains("-HisarBrowseFailure-refresh")
+        if shouldFailForUITest { hasFailedManualRefreshForUITest = true }
+        #endif
+        guard let allItem = await perform(isBusyShown: false, onFailure: onFailure, { backend in
+            #if DEBUG
+            if shouldFailForUITest { throw BackendError(message: "This action couldn't reach the Hisar server. Try again.") }
+            #endif
+            return try backend.listAllItem(vaultID: vaultID)
+        }) else {
             refreshStatus()
             return
         }
@@ -565,6 +853,10 @@ final class AppModel: ObservableObject {
         allVault.first { $0.id == vaultID }
     }
 
+    var readIssueSummary: ReadIssueSummary {
+        ReadIssueSummary(issues: allVault.flatMap(\.readIssues))
+    }
+
     func listAllItemReference(vaultID: String? = nil) -> [VaultItemReference] {
         let allSelectedVault = allVault.filter { vaultID == nil || $0.id == vaultID }
         let allReference = allSelectedVault.flatMap { vault in
@@ -579,8 +871,8 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool) async -> Bool {
-        guard await perform(isBusyShown: false, { try $0.setItemFavorite(vaultID: vaultID, itemID: itemID, isFavorite: isFavorite) }) != nil else { return false }
+    func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool, onFailure: ((String) -> Void)? = nil) async -> Bool {
+        guard await perform(isBusyShown: false, onFailure: onFailure, { try $0.setItemFavorite(vaultID: vaultID, itemID: itemID, isFavorite: isFavorite) }) != nil else { return false }
         if let index = allItemByVaultID[vaultID]?.firstIndex(where: { $0.id == itemID }) {
             allItemByVaultID[vaultID]?[index].isFavorite = isFavorite
         }
@@ -603,7 +895,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Deletes the unreadable record the user reviewed, named by its revision; a changed record is refused.
-    func deleteUnreadableRecord(_ issue: ReadIssue) async {
+    @discardableResult
+    func deleteUnreadableRecord(_ issue: ReadIssue) async -> Bool {
         let deleted: Void? = await perform { backend in
             if let itemID = issue.itemId {
                 try backend.deleteUnreadableItem(vaultID: issue.vaultId, itemID: itemID, revision: issue.revision ?? "")
@@ -611,7 +904,9 @@ final class AppModel: ObservableObject {
                 try backend.deleteUnreadableVault(vaultID: issue.vaultId, revision: issue.revision ?? "")
             }
         }
-        if deleted != nil { await refreshAll() }
+        guard deleted != nil else { return false }
+        await refreshAll()
+        return true
     }
 
     /// Names a vault whose name did not open, only while its record is still the one the user reviewed.
@@ -629,6 +924,21 @@ final class AppModel: ObservableObject {
 
     func loadAllPerson() async -> [Member]? {
         await perform(isBusyShown: false) { try $0.listAllPerson() }
+    }
+
+    struct PeopleSnapshot {
+        var allPerson: [Member]
+        var invitations: ShareInvitations
+    }
+
+    func loadPeople(previous: PeopleSnapshot?) async -> PeopleSnapshot? {
+        let actionError = errorMessage
+        let loaded = await perform(isBusyShown: false) { backend in
+            PeopleSnapshot(allPerson: try backend.listAllPerson(), invitations: try backend.listAllShareInvitation())
+        }
+        if let loaded { applyShareInvitations(loaded.invitations) }
+        if let actionError { errorMessage = actionError }
+        return loaded ?? previous
     }
 
     @discardableResult
@@ -664,12 +974,18 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func cancelShareInvitation(invitationID: String) async -> Bool {
-        await perform({ try $0.cancelShareInvitation(invitationID: invitationID) }) != nil
+        guard await perform({ try $0.cancelShareInvitation(invitationID: invitationID) }) != nil else { return false }
+        allReviewInvitation.removeAll { $0.id == invitationID }
+        _ = await loadShareInvitations()
+        return true
     }
 
     @discardableResult
     func confirmShareRecipient(_ invitation: SentShareInvitation) async -> Bool {
-        await perform({ try $0.confirmShareRecipient(invitationID: invitation.id, reviewToken: invitation.reviewToken ?? "") }) != nil
+        guard await perform({ try $0.confirmShareRecipient(invitationID: invitation.id, reviewToken: invitation.reviewToken ?? "") }) != nil else { return false }
+        allReviewInvitation.removeAll { $0.id == invitation.id }
+        _ = await loadShareInvitations()
+        return true
     }
 
     func loadAllVaultMember(vaultID: String) async -> [Member]? {
@@ -700,13 +1016,14 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    func renameVault(vaultID: String, name: String) async -> Bool {
-        guard let renamed = await perform({ try $0.renameVault(vaultID: vaultID, name: name) }) else { return false }
+    func renameVault(vaultID: String, name: String, onFailure: ((String) -> Void)? = nil) async -> Bool {
+        let oldName = findVault(vaultID: vaultID)?.name ?? ""
+        guard let renamed = await perform(onFailure: onFailure, { try $0.renameVault(vaultID: vaultID, name: name) }) else { return false }
         if let index = allVault.firstIndex(where: { $0.id == vaultID }) {
             allVault[index].name = renamed.name
             allVault.sort { Self.sortVault($0, $1) }
         }
-        showNotice("Renamed the vault to \(renamed.name)")
+        showNotice("Renamed \(oldName) to \(renamed.name). Secret references that use \(oldName) need the new name.")
         return true
     }
 
@@ -1206,6 +1523,7 @@ final class AppModel: ObservableObject {
         }
         allItemByVaultID[vaultID] = allItem
         await publishAllCredentialIdentity()
+        discardEditor()
         return savedItem
     }
 
@@ -1218,14 +1536,30 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    func moveDestinations(vaultID: String) -> [VaultSummary] {
+        guard let source = findVault(vaultID: vaultID), Self.isWritableVault(source) else { return [] }
+        return allVault.filter { $0.id != vaultID && Self.isWritableVault($0) }
+    }
+
+    func moveItem(vaultID: String, itemID: String, targetVaultID: String) async -> ItemDetail? {
+        guard moveDestinations(vaultID: vaultID).contains(where: { $0.id == targetVaultID }) else {
+            errorMessage = "Choose another writable vault."
+            return nil
+        }
+        guard let moved = await perform({ try $0.moveItem(vaultID: vaultID, itemID: itemID, targetVaultID: targetVaultID) }) else { return nil }
+        await refreshAll()
+        showNotice("Item moved.")
+        return moved
+    }
+
     /// The brand, last four digits and warnings for a card being typed; nil when the backend cannot answer.
     func describeCard(number: String, expiry: String) async -> CardDescription? {
         guard let backend else { return nil }
         return try? await runInBackground { try backend.describeCard(number: number, expiry: expiry) }
     }
 
-    func convertToSecureNote(vaultID: String, itemID: String) async -> ItemDetail? {
-        guard let convertedItem = await perform({ try $0.convertToSecureNote(vaultID: vaultID, itemID: itemID) }) else { return nil }
+    func convertToSecureNote(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let convertedItem = await perform(onFailure: onFailure, { try $0.convertToSecureNote(vaultID: vaultID, itemID: itemID) }) else { return nil }
         if let index = allItemByVaultID[vaultID]?.firstIndex(where: { $0.id == itemID }) {
             allItemByVaultID[vaultID]?[index].category = convertedItem.category
             allItemByVaultID[vaultID]?[index].revision = convertedItem.revision
@@ -1235,8 +1569,8 @@ final class AppModel: ObservableObject {
         return convertedItem
     }
 
-    func deletePasskey(vaultID: String, itemID: String, credentialID: String) async -> ItemDetail? {
-        guard let updatedItem = await perform({ try $0.deletePasskey(vaultID: vaultID, itemID: itemID, credentialID: credentialID) }) else { return nil }
+    func deletePasskey(vaultID: String, itemID: String, credentialID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let updatedItem = await perform(onFailure: onFailure, { try $0.deletePasskey(vaultID: vaultID, itemID: itemID, credentialID: credentialID) }) else { return nil }
         if let index = allItemByVaultID[vaultID]?.firstIndex(where: { $0.id == itemID }) {
             allItemByVaultID[vaultID]?[index].allPasskey = updatedItem.allPasskey
         }
@@ -1251,16 +1585,16 @@ final class AppModel: ObservableObject {
         return try? await runInBackground { try backend.getOneTimeCode(vaultID: vaultID, itemID: itemID) }
     }
 
-    func copyField(vaultID: String, itemID: String, fieldName: String, label: String) async {
-        guard await perform(isBusyShown: false, { try $0.copyField(vaultID: vaultID, itemID: itemID, fieldName: fieldName) }) != nil else { return }
+    func copyField(vaultID: String, itemID: String, fieldName: String, label: String, onFailure: ((String) -> Void)? = nil) async {
+        guard await perform(isBusyShown: false, onFailure: onFailure, { try $0.copyField(vaultID: vaultID, itemID: itemID, fieldName: fieldName) }) != nil else { return }
         copyCount += 1
         showNotice("\(label) copied. It clears in 90 seconds.")
     }
 
-    func copySecretReference(vaultID: String, itemID: String, fieldName: String) async {
-        guard await perform(isBusyShown: false, { try $0.copySecretReference(vaultID: vaultID, itemID: itemID, fieldName: fieldName) }) != nil else { return }
+    func copySecretReference(vaultID: String, itemID: String, fieldName: String, onFailure: ((String) -> Void)? = nil) async {
+        guard let reference = await perform(isBusyShown: false, onFailure: onFailure, { try $0.copySecretReference(vaultID: vaultID, itemID: itemID, fieldName: fieldName) }) else { return }
         copyCount += 1
-        showNotice("Secret reference copied.")
+        showNotice("Copied \(reference).")
     }
 
     // Not secret, so it stays on the pasteboard and may reach other devices: support details and diagnostics.
@@ -1289,14 +1623,26 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func revokeDevice(_ device: Device) async -> Bool {
-        guard await perform({ try $0.revokeDevice(deviceID: device.id) }) != nil else { return false }
+        deviceOperationErrorMessage = nil
+        errorMessage = nil
+        guard await perform({ try $0.revokeDevice(deviceID: device.id) }) != nil else {
+            deviceOperationErrorMessage = errorMessage
+            errorMessage = nil
+            return false
+        }
         showNotice("\(device.name) is signed out.")
         return true
     }
 
     func exportEmergencyKit(password: String) async -> EmergencyKitExport? {
+        let epoch = lifecycleEpoch
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("EmergencyKit-\(UUID().uuidString)", isDirectory: true)
-        return await perform { try $0.exportEmergencyKit(password: password, directory: directory) }
+        let result = await perform { try $0.exportEmergencyKit(password: password, directory: directory) }
+        guard let result, epoch == lifecycleEpoch else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return result
     }
 
     func removeEmergencyKit(_ export: EmergencyKitExport) {
@@ -1323,7 +1669,7 @@ final class AppModel: ObservableObject {
         if !result.pendingOperationId.isEmpty {
             refreshStatus()
             await refreshPendingRecovery()
-            if !allPendingRecovery.isEmpty { isPendingRecoveryShown = true }
+            openPendingRecovery(operationID: result.pendingOperationId)
             var seen = Set<String>()
             let problems = (result.problems + [result.localError, result.keychainError]).filter { !$0.isEmpty && seen.insert($0).inserted }
             errorMessage = problems.isEmpty ? nil : problems.joined(separator: "\n")
@@ -1336,29 +1682,36 @@ final class AppModel: ObservableObject {
     }
 
     func replaceSecretKey(password: String) async -> CredentialChangeResult? {
+        let epoch = lifecycleEpoch
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("EmergencyKit-\(UUID().uuidString)", isDirectory: true)
         guard let result = await perform({ try $0.replaceSecretKey(password: password, directory: directory) }) else { return nil }
+        guard epoch == lifecycleEpoch else {
+            removeEmergencyKitFile(path: result.emergencyKitPath)
+            await refreshPendingRecovery()
+            return nil
+        }
+        if result.status.emergencyKit != nil {
+            removeEmergencyKitFile(path: result.emergencyKitPath)
+            applyStatus(result.status)
+            await refreshPendingRecovery(isPresenting: false)
+            openEmergencyKit()
+            return result
+        }
         if !result.pendingOperationId.isEmpty {
             removeEmergencyKitFile(path: result.emergencyKitPath)
             refreshStatus()
             await refreshPendingRecovery()
-            if !allPendingRecovery.isEmpty { isPendingRecoveryShown = true }
+            openPendingRecovery(operationID: result.pendingOperationId)
             var seen = Set<String>()
             let problems = (result.problems + [result.localError, result.keychainError]).filter { !$0.isEmpty && seen.insert($0).inserted }
             errorMessage = problems.isEmpty ? nil : problems.joined(separator: "\n")
             return result
         }
-        isNewSecretKeyShown = true
+        removeEmergencyKitFile(path: result.emergencyKitPath)
         applyStatus(result.status)
         return result
     }
 
-    func finishSecretKeyReplacement(_ result: CredentialChangeResult) {
-        isNewSecretKeyShown = false
-        removeEmergencyKitFile(path: result.emergencyKitPath)
-        guard let backend else { return }
-        Task { try? await runInBackground { backend.forgetNewAccountSecretKey() } }
-    }
 
     func loadAccountDeletionPreview() async -> AccountDeletionPreview? {
         await perform(isBusyShown: false) { try $0.previewAccountDeletion() }
@@ -1372,7 +1725,7 @@ final class AppModel: ObservableObject {
         }
         applyStatus(newStatus)
         await credentialIdentityStore.removeAllIdentity()
-        newSecretKey = nil
+        onboardingStep = nil
         pendingSignInLink = nil
         showNotice("Your Hisar account was deleted.")
         return true
@@ -1383,7 +1736,8 @@ final class AppModel: ObservableObject {
         applyStatus(backend.dismissSignedOutReason())
     }
 
-    func refreshPendingRecovery() async {
+    // isPresenting false reloads the records for the recovery bar without covering the screen, as for a clean sign-up.
+    func refreshPendingRecovery(isPresenting: Bool = true) async {
         guard let backend else { return }
         let records: [PendingRecovery]
         do {
@@ -1393,9 +1747,27 @@ final class AppModel: ObservableObject {
             return
         }
         let hadNone = allPendingRecovery.isEmpty
-        allPendingRecovery = records
-        if records.isEmpty { closePendingRecovery() }
-        else if hadNone { isPendingRecoveryShown = true }
+        let attention = records.filter { $0.operationId != status.emergencyKit?.operationId }
+        allPendingRecovery = attention
+        let validSelection = selectedPendingRecoveryID.flatMap { id in attention.contains { $0.operationId == id } ? id : nil }
+        selectPendingRecovery(validSelection ?? (attention.count == 1 ? attention[0].operationId : nil))
+        if attention.isEmpty { closePendingRecovery() }
+        else if hadNone && isPresenting && onboardingStep == nil { isPendingRecoveryShown = true }
+    }
+
+    func selectPendingRecovery(_ operationID: String?) {
+        guard selectedPendingRecoveryID != operationID else { return }
+        clearPendingRecoveryExport()
+        selectedPendingRecoveryID = operationID
+    }
+
+    func openPendingRecovery(operationID: String? = nil) {
+        if let operationID, allPendingRecovery.contains(where: { $0.operationId == operationID }) {
+            selectPendingRecovery(operationID)
+        } else if allPendingRecovery.count == 1 {
+            selectPendingRecovery(allPendingRecovery[0].operationId)
+        }
+        isPendingRecoveryShown = !allPendingRecovery.isEmpty
     }
 
     func clearPendingRecoveryExport() {
@@ -1409,7 +1781,8 @@ final class AppModel: ObservableObject {
         isPendingRecoveryShown = false
     }
 
-    func resumePendingRecovery(operationID: String, password: String, secretKey: String = "", priorSecretKey: String = "") async {
+    @discardableResult
+    func resumePendingRecovery(operationID: String, password: String, secretKey: String = "", priorSecretKey: String = "") async -> Bool {
         let epoch = lifecycleEpoch
         let result = await perform {
             if secretKey.isEmpty { return try $0.resumePendingRecovery(operationID: operationID, password: password) }
@@ -1422,21 +1795,27 @@ final class AppModel: ObservableObject {
             let recoveryError = errorMessage
             await refreshPendingRecovery()
             if let recoveryError { errorMessage = recoveryError }
-            return
+            return false
         }
         refreshStatus()
         if status.isUnlocked { await refreshAll() }
         await refreshPendingRecovery()
+        if status.emergencyKit?.operationId == operationID { openEmergencyKit() }
         if !result.problems.isEmpty { errorMessage = result.problems.joined(separator: "\n") }
+        return result.setupState == "delivery-pending"
     }
 
-    func discardPreparedRecovery(operationID: String, password: String) async {
-        guard await perform({ try $0.discardPreparedRecovery(operationID: operationID, password: password) }) != nil else { return }
+    @discardableResult
+    func discardPreparedRecovery(operationID: String, password: String) async -> Bool {
+        guard await perform({ try $0.discardPreparedRecovery(operationID: operationID, password: password) }) != nil else { return false }
         clearPendingRecoveryExport()
         await refreshPendingRecovery()
+        return true
     }
 
-    func exportPendingRecoveryKit(operationID: String, password: String) async {
+    @discardableResult
+    func exportPendingRecoveryKit(operationID: String, password: String) async -> Bool {
+        selectPendingRecovery(operationID)
         clearPendingRecoveryExport()
         let epoch = lifecycleEpoch
         let generation = pendingDeliveryGeneration
@@ -1449,25 +1828,29 @@ final class AppModel: ObservableObject {
             if result != nil && epoch != lifecycleEpoch {
                 errorMessage = "Hisar locked, signed out or switched accounts while it prepared the Emergency Kit. Prepare it again."
             }
-            return
+            return false
         }
         pendingRecoveryExport = result
         await refreshPendingRecovery()
+        return true
     }
 
-    func acknowledgePendingRecovery(operationID: String, password: String) async {
+    func recordPendingKitDelivery(method: String?, path: String) async {
+        guard let method, let export = pendingRecoveryExport, export.path == path, let exportID = export.exportId else { return }
         let epoch = lifecycleEpoch
-        let recovery = allPendingRecovery.first { $0.operationId == operationID }
-        guard await perform({ try $0.acknowledgePendingRecovery(operationID: operationID, password: password) }) != nil else { return }
-        guard epoch == lifecycleEpoch else { return }
+        guard await perform({ try $0.recordPendingRecoveryEmergencyKitDelivery(exportID: exportID, method: method) }) != nil,
+              epoch == lifecycleEpoch else { return }
+        await refreshPendingRecovery(isPresenting: false)
+    }
+
+    @discardableResult
+    func acknowledgePendingRecovery(operationID: String, password: String) async -> Bool {
+        let epoch = lifecycleEpoch
+        guard await perform({ try $0.acknowledgePendingRecovery(operationID: operationID, password: password) }) != nil else { return false }
+        guard epoch == lifecycleEpoch else { return false }
         clearPendingRecoveryExport()
         await refreshPendingRecovery()
-        if epoch == lifecycleEpoch, recovery?.kind == "signup", recovery?.phase == "delivery-pending",
-           recovery?.manualUnlock == false, recovery?.email == status.email,
-           recovery?.origin == status.server, status.isUnlocked && status.biometricAvailable && !status.biometricEnabled {
-            newSecretKey = ""
-            isBiometricOfferShown = true
-        }
+        return !allPendingRecovery.contains { $0.operationId == operationID }
     }
 
     // setTheme shows the theme at once and goes back to the one in use when it cannot be saved.
@@ -1518,15 +1901,12 @@ final class AppModel: ObservableObject {
 
     static let unreadablePhotoMessage = "Hisar can't read this photo. Choose another one."
 
-    /// prepareItemIcon turns a chosen photo into the icon image an item keeps, or shows why it can't. Photos come as the
-    /// library keeps them (HEIC from the camera, TIFF, PNG…), which the backend does not all read, so the phone decodes
-    /// and shrinks the photo first and hands it a PNG or JPEG.
-    func prepareItemIcon(_ photo: Data) async -> Data? {
+    func prepareItemIcon(_ photo: Data) async throws -> Data {
         guard let upload = Self.convertPhotoForIcon(photo) else {
-            errorMessage = Self.unreadablePhotoMessage
-            return nil
+            throw BackendError(message: Self.unreadablePhotoMessage)
         }
-        return await perform { try $0.prepareItemIcon(upload) }
+        guard let backend else { throw BackendError(message: "Hisar is not ready. Try again.") }
+        return try await runInBackground { try backend.prepareItemIcon(upload) }
     }
 
     /// convertPhotoForIcon decodes any image UIKit reads, applies its orientation, scales it down to maxSide and encodes
@@ -1547,8 +1927,20 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
+    func setExactHostMatch(_ isExact: Bool) async -> Bool {
+        guard await perform(isBusyShown: false, { try $0.setExactHostMatch(isExact) }) != nil else { return false }
+        isExactHostMatch = isExact
+        return true
+    }
+
     func setMacApprovalAllowed(_ isAllowed: Bool) async -> Bool {
-        guard await perform(isBusyShown: false, { try $0.setMacApprovalAllowed(isAllowed) }) != nil else { return false }
+        macApprovalErrorMessage = nil
+        errorMessage = nil
+        guard await perform(isBusyShown: false, { try $0.setMacApprovalAllowed(isAllowed) }) != nil else {
+            macApprovalErrorMessage = errorMessage
+            errorMessage = nil
+            return false
+        }
         isMacApprovalAllowed = isAllowed
         if isAllowed {
             await refreshPendingApproval()
@@ -1557,6 +1949,8 @@ final class AppModel: ObservableObject {
                 allFinishedApprovalID.insert(approval.requestID)
             }
             allPendingApproval = []
+            approvalListState = .unchecked
+            approvalRememberChoices = [:]
             allAnnouncedApproval = []
             shownApprovalList = startedApprovalListCount
             presentedApproval = nil
@@ -1573,6 +1967,20 @@ final class AppModel: ObservableObject {
 
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) async -> String? {
         await perform(isBusyShown: false) { try $0.generatePassword(length: length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded) }
+    }
+
+    /// core/item's rating of a password for the strength meter, or the empty rating without a backend.
+    func ratePassword(_ password: String) async -> PasswordStrength {
+        guard let backend, let strength = try? await runInBackground({ try backend.ratePassword(password) }) else { return PasswordStrength() }
+        return strength
+    }
+
+    /// core/item's rule for a new master password; a password it could not rate counts as refused.
+    func checkMasterPassword(_ password: String) async -> MasterPasswordFeedback {
+        guard let backend, let feedback = try? await runInBackground({ try backend.checkMasterPassword(password) }) else {
+            return MasterPasswordFeedback(isBlocking: true)
+        }
+        return feedback
     }
 
     // Phone approvals: the Mac's open requests, listed while unlocked and in the foreground.
@@ -1599,17 +2007,29 @@ final class AppModel: ObservableObject {
         guard status.isUnlocked, isInForeground, isMacApprovalAllowed, let backend else { return }
         startedApprovalListCount += 1
         let approvalList = startedApprovalListCount
-        guard let allApproval = try? await runInBackground({ try backend.listAllPendingApproval() }) else { return }
+        if allPendingApproval.isEmpty, approvalListState != .loaded { approvalListState = .loading }
+        let allApproval: [PhoneApproval]
+        do {
+            allApproval = try await runInBackground { try backend.listAllPendingApproval() }
+        } catch {
+            guard status.isUnlocked, approvalList > shownApprovalList else { return }
+            shownApprovalList = approvalList
+            approvalListState = .failed
+            return
+        }
         // Listings run at once and can finish out of order: a poll that started before a request's own listing must not
         // take that request back off the list and close its sheet.
         guard status.isUnlocked, approvalList > shownApprovalList else { return }
         shownApprovalList = approvalList
+        if approvalListState != .loaded { approvalListState = .loaded }
         let now = getCurrentDate()
+        removeAllExpiredApproval()
         let allOpenApproval = allApproval.filter { !allFinishedApprovalID.contains($0.requestID) && !$0.isExpired(at: now) }
         // Assigning publishes even an equal list, and the poll would then redraw every screen every 15 seconds. A switch
         // whose tap ends during that redraw ignores the tap.
         if allOpenApproval != allPendingApproval {
             allPendingApproval = allOpenApproval
+            approvalRememberChoices = approvalRememberChoices.filter { requestID, _ in allOpenApproval.contains { $0.requestID == requestID } }
         }
         openAnnouncedApproval(listedIn: approvalList)
         closeSheetOfFinishedApproval()
@@ -1647,7 +2067,7 @@ final class AppModel: ObservableObject {
 
     private func presentApproval(_ approval: PhoneApproval) {
         if presentedApproval?.requestID != approval.requestID {
-            isApprovalPasswordRequired = false
+            isApprovalPasswordRequired = !status.biometricAvailable
             approvalErrorMessage = nil
         }
         presentedApproval = approval
@@ -1663,6 +2083,7 @@ final class AppModel: ObservableObject {
 
     private func removeApproval(requestID: String) {
         allFinishedApprovalID.insert(requestID)
+        approvalRememberChoices.removeValue(forKey: requestID)
         allPendingApproval.removeAll { $0.requestID == requestID }
         allAnnouncedApproval.removeAll { $0.requestID == requestID }
         closeSheetOfFinishedApproval()
@@ -1671,6 +2092,9 @@ final class AppModel: ObservableObject {
     func removeAllExpiredApproval() {
         let now = getCurrentDate()
         for approval in allPendingApproval where approval.isExpired(at: now) {
+            if presentedApproval?.requestID == approval.requestID {
+                showNotice("This request expired. Start it again on your Mac if you still need it.")
+            }
             removeApproval(requestID: approval.requestID)
         }
     }
@@ -1711,6 +2135,8 @@ final class AppModel: ObservableObject {
         approvalExpiryTask?.cancel()
         approvalExpiryTask = nil
         allPendingApproval = []
+        approvalListState = .unchecked
+        approvalRememberChoices = [:]
         allAnnouncedApproval = []
         // A listing still running started before the clear and must not bring the requests back.
         shownApprovalList = startedApprovalListCount
@@ -1720,15 +2146,23 @@ final class AppModel: ObservableObject {
         approvalErrorMessage = nil
     }
 
-    // isRemembered is the sheet's switch; it counts only for a request that offers remembering.
+    func rememberChoice(for approval: PhoneApproval) -> Bool {
+        approval.resolveRememberChoice(approvalRememberChoices[approval.requestID])
+    }
+
+    func setRememberChoice(_ isRemembered: Bool, for approval: PhoneApproval) {
+        approvalRememberChoices[approval.requestID] = approval.isRememberable && isRemembered
+    }
+
     func approvePendingApproval(isRemembered: Bool) async {
         guard let approval = presentedApproval else { return }
         await approve(approval, isRemembered: isRemembered)
     }
 
-    func approvePendingApproval(password: String, isRemembered: Bool) async {
+    func approvePendingApproval(password: String, isRemembered: Bool? = nil) async {
         guard let approval = presentedApproval else { return }
-        let isApprovalRemembered = approval.isRememberable && isRemembered
+        if let isRemembered { setRememberChoice(isRemembered, for: approval) }
+        let isApprovalRemembered = rememberChoice(for: approval)
         await answerApproval(approval, successMessage: "Approved on your Mac") { backend, requestID in
             try backend.approveApprovalWithPassword(requestID: requestID, password: password, isRemembered: isApprovalRemembered)
         }
@@ -1739,10 +2173,14 @@ final class AppModel: ObservableObject {
         await deny(approval)
     }
 
-    // Approve asks for Face ID; when the master password is needed instead, the request's sheet opens and asks for it.
-    // The Vaults card has no remember switch, so it approves as the switch starts: remembered when the Mac's checkbox would be.
     func approve(_ approval: PhoneApproval, isRemembered: Bool? = nil) async {
-        let isApprovalRemembered = approval.resolveRememberChoice(isRemembered)
+        if let isRemembered { setRememberChoice(isRemembered, for: approval) }
+        let isApprovalRemembered = rememberChoice(for: approval)
+        if !status.biometricAvailable {
+            presentApproval(approval)
+            isApprovalPasswordRequired = true
+            return
+        }
         await answerApproval(approval, successMessage: "Approved on your Mac") { backend, requestID in
             try backend.approveApproval(requestID: requestID, isRemembered: isApprovalRemembered)
         }

@@ -26,6 +26,9 @@ type Status struct {
 	BiometricEnabled    bool   `json:"biometricEnabled"`
 	BiometricReady      bool   `json:"biometricReady"`
 	BiometricSetupError string `json:"biometricSetupError,omitempty"`
+	// BiometricUnavailableReason says why biometric unlock is unavailable when the platform can tell ("No fingerprint is
+	// enrolled…"); empty when it is available or the platform cannot say.
+	BiometricUnavailableReason string `json:"biometricUnavailableReason,omitempty"`
 	// IsOffline: the server could not be reached, so vaults and items come from this device's encrypted cache.
 	IsOffline bool `json:"isOffline"`
 	// AutoLockSeconds is how long Hisar stays unlocked without activity.
@@ -34,7 +37,53 @@ type Status struct {
 	SignedOutReason string `json:"signedOutReason"`
 	// UpdateRequired is set once the server refused this version; nothing works until Hisar updates.
 	UpdateRequired *UpdateRequirement `json:"updateRequired"`
+	// EmergencyKit is the Emergency Kit this device still owes for the installed account; nil when none is owed.
+	EmergencyKit *EmergencyKitStatus `json:"emergencyKit,omitempty"`
+	// BiometricOfferAvailable: the optional biometric offer after a new account's kit screen can turn biometric unlock on
+	// without the master password, because this unlock still holds the account unlock key and biometric unlock is off.
+	BiometricOfferAvailable bool `json:"biometricOfferAvailable,omitempty"`
 }
+
+// EmergencyKitStatus is the Emergency Kit this device still owes for the installed account: the account's own sign-up or
+// Secret Key replacement, kept in protected storage, whose kit delivery is not acknowledged yet.
+type EmergencyKitStatus struct {
+	OperationID string `json:"operationId"`
+	// Kind is "signup" or "replace-secret-key".
+	Kind string `json:"kind"`
+	// SavedBy is how the platform confirmed a delivery: "file", "print" or "share"; "" before one.
+	SavedBy string `json:"savedBy"`
+	// PostponedAt is when the kit was first left unsaved, RFC 3339 in UTC: the first Save later, or the first unlock that
+	// found it still owed; "" before either.
+	PostponedAt string `json:"postponedAt"`
+	// Reminder is "new", "3-days" or "14-days" after PostponedAt.
+	Reminder string `json:"reminder"`
+	// IsAuthorized: this unlock may show the Secret Key, save the kit and acknowledge it without asking again.
+	IsAuthorized bool `json:"isAuthorized"`
+	// IsReminderHidden: Not now hid the reminder until the next lock.
+	IsReminderHidden bool `json:"isReminderHidden"`
+}
+
+const (
+	EmergencyKitSavedByFile  = "file"
+	EmergencyKitSavedByPrint = "print"
+	EmergencyKitSavedByShare = "share"
+
+	EmergencyKitReminderNew          = "new"
+	EmergencyKitReminderThreeDays    = "3-days"
+	EmergencyKitReminderFourteenDays = "14-days"
+)
+
+// SignUpPolicy is who may create an account on a server without an invitation.
+type SignUpPolicy struct {
+	// Server is the canonical server address, with its path prefix, e.g. http://127.0.0.1:19400/sub.
+	Server string `json:"server"`
+	// Host is the server as the forms show it, without https://.
+	Host string `json:"host"`
+	// Mode is "open", "invite", "setup" or "unknown" (a server without the policy route, or a mode this app does not know).
+	Mode string `json:"mode"`
+}
+
+const SignUpModeUnknown = "unknown"
 
 // Biometric is the platform's user-presence check and keychain storage for the biometric unlock key.
 type Biometric interface {
@@ -57,6 +106,19 @@ type BiometricKeyPreparer interface {
 type BiometricKeyMigrator interface {
 	IsKeyProtected(accountID string) bool
 	MigrateKey(accountID string, sealedUnlockKey []byte) error
+}
+
+// BiometricSessionKeyStore is a Biometric whose keys last only as long as the process, so nothing that opens the vault
+// is at rest: Linux, where no keyring item can require the fingerprint. HasKey must not prompt. Until a password unlock
+// seals the account unlock key with a new key, biometric unlock waits for the master password, as it does after every
+// launch anyway.
+type BiometricSessionKeyStore interface {
+	HasKey(accountID string) bool
+}
+
+// BiometricAvailabilityReporter says why the biometric check is unavailable, in a sentence the user can act on.
+type BiometricAvailabilityReporter interface {
+	GetUnavailableReason() string
 }
 
 type VaultSummary struct {
@@ -92,6 +154,8 @@ type OrganizationInvitation struct {
 type Organizations struct {
 	Organizations []OrganizationSummary    `json:"organizations"`
 	Invitations   []OrganizationInvitation `json:"invitations"`
+	// IsCached means only saved organization IDs and names are available, not live membership or invitations.
+	IsCached bool `json:"isCached,omitempty"`
 }
 
 // OrganizationMember: SecurityCode and IsKeyChanged as for Person.
@@ -518,6 +582,9 @@ type Config struct {
 	IsEventStreamDisabled bool
 	// OnThemeChange runs after SetTheme saved a new theme, outside the service mutex; every window applies it.
 	OnThemeChange func(theme Theme)
+	// OnWebsiteIconsChange runs after SetWebsiteIconsEnabled saved the setting, outside the service mutex; every window
+	// applies it.
+	OnWebsiteIconsChange func(isEnabled bool)
 	// FileSaver asks where to save a file; it returns "" when the user cancels.
 	FileSaver FileSaver
 	// FileOpener asks which file to open; it returns "" when the user cancels.
@@ -532,8 +599,7 @@ type Config struct {
 	// DescribeApp names an app bundle and gives its icon as a data URL, for the coding agent sessions and agent hosts that
 	// Settings lists; nil names it by its file name, without an icon.
 	DescribeApp func(bundlePath string) (name string, iconURL string)
-	// SignInDriver fills browser windows for agent sign-in; nil where agents cannot sign in to websites (every platform
-	// but the Mac).
+	// SignInDriver fills browser windows for agent sign-in; nil where agents cannot sign in to websites (the phones).
 	SignInDriver signin.Driver
 	// AgentGrantHeads keeps the head of the saved agent grants; nil keeps a harness's grants for one session only, as the
 	// approval dialog then offers.

@@ -19,6 +19,14 @@ var (
 	ErrBiometricCancelled    = errors.New("biometric authentication was cancelled")
 )
 
+type biometricResetError struct {
+	message string
+	cause   error
+}
+
+func (err *biometricResetError) Error() string { return err.message }
+func (err *biometricResetError) Unwrap() error { return err.cause }
+
 func buildBiometricContext(accountID string) []byte {
 	return []byte("hisar/v1/biometric-unlock:" + accountID)
 }
@@ -37,6 +45,9 @@ func (s *Service) isBiometricReady() bool {
 		return false
 	}
 	if migrator, ok := s.config.Biometric.(BiometricKeyMigrator); ok && !migrator.IsKeyProtected(s.state.AccountID) {
+		return false
+	}
+	if store, ok := s.config.Biometric.(BiometricSessionKeyStore); ok && !store.HasKey(s.state.AccountID) {
 		return false
 	}
 	if !s.hasPasswordUnlockSinceLaunch && !s.config.IsBiometricAllowedAfterLaunch {
@@ -67,6 +78,35 @@ func (s *Service) recordPasswordUnlock() {
 	now := s.config.Now()
 	s.biometricClock = biometricPasswordClock{highestObserved: now, deadline: now.Add(s.config.BiometricPasswordInterval)}
 	s.state.LastPasswordUnlockAt = now.UTC()
+	s.state.Save()
+}
+
+// needsSessionBiometricKey reports a biometric unlock whose key, kept only by this process, is gone: the next password
+// unlock seals the account unlock key again (rearmSessionBiometricKey).
+func (s *Service) needsSessionBiometricKey() bool {
+	store, ok := s.config.Biometric.(BiometricSessionKeyStore)
+	return ok && len(s.state.BiometricUnlock) > 0 && s.state.AccountID != "" && !store.HasKey(s.state.AccountID)
+}
+
+// rearmSessionBiometricKey needs s.mutex and an unlock of the account the state holds: it seals accountUnlockKey with a
+// new key the platform keeps for this process only, so biometric unlock works again until Hisar quits. Biometric unlock
+// stays on but waits for the next password unlock when that fails.
+func (s *Service) rearmSessionBiometricKey(accountUnlockKey []byte) {
+	if !s.needsSessionBiometricKey() || len(accountUnlockKey) == 0 {
+		return
+	}
+	wrappingKey := crypt.GenerateKey()
+	defer clear(wrappingKey)
+	sealed, err := crypt.Seal(wrappingKey, accountUnlockKey, buildBiometricContext(s.state.AccountID))
+	if err != nil {
+		return
+	}
+	if err := s.config.Biometric.StoreKey(s.state.AccountID, wrappingKey); err != nil {
+		s.biometricSetupError = fmt.Sprintf("could not save the %s key: %v", s.config.BiometricName, err)
+		return
+	}
+	s.biometricSetupRevision++
+	s.state.BiometricUnlock = sealed
 	s.state.Save()
 }
 
@@ -117,7 +157,7 @@ func (s *Service) EnableNewAccountBiometricUnlock() (Status, error) {
 
 func (s *Service) enableBiometricUnlock(password string, isNewAccount bool) (Status, error) {
 	s.mutex.Lock()
-	if isNewAccount && len(s.newAccountUnlockKey) == 0 {
+	if isNewAccount && (s.kitGrant == nil || len(s.kitGrant.unlockKey) == 0) {
 		s.mutex.Unlock()
 		return Status{}, ErrNoNewAccountUnlockKey
 	}
@@ -129,7 +169,7 @@ func (s *Service) enableBiometricUnlock(password string, isNewAccount bool) (Sta
 	server, token, accountCache := s.state.Server, s.state.Token, s.unlockedSession.Cache
 	var accountUnlockKey []byte
 	if isNewAccount {
-		accountUnlockKey = bytes.Clone(s.newAccountUnlockKey)
+		accountUnlockKey = bytes.Clone(s.kitGrant.unlockKey)
 	}
 	s.mutex.Unlock()
 	defer func() { clear(accountUnlockKey) }()
@@ -171,14 +211,15 @@ func (s *Service) enableBiometricUnlock(password string, isNewAccount bool) (Sta
 	s.biometricSetupError = ""
 	s.recordPasswordUnlock()
 	if isNewAccount {
-		clear(s.newAccountUnlockKey)
-		s.newAccountUnlockKey = nil
+		s.dropKitUnlockKey()
 	}
 	return s.buildStatus(), s.state.Save()
 }
 
 // storeBiometricUnlock needs biometricMutex, but never the service mutex while waiting on the OS. isStored reports that
-// the keychain now holds the new key, even when err is set.
+// the keychain now holds the new key, even when err is set. A key the platform keeps in memory only
+// (BiometricSessionKeyStore) is stored without a prompt: no OS store needs the finger to take it, and the master
+// password the setup took already proves who is there.
 func (s *Service) storeBiometricUnlock(setup biometricSetup, accountUnlockKey []byte, reason string) (sealed []byte, isStored bool, err error) {
 	check := func() error {
 		s.mutex.Lock()
@@ -188,7 +229,7 @@ func (s *Service) storeBiometricUnlock(setup biometricSetup, accountUnlockKey []
 	if err := check(); err != nil {
 		return nil, false, err
 	}
-	if reason != "" {
+	if _, isSessionKey := s.config.Biometric.(BiometricSessionKeyStore); reason != "" && !isSessionKey {
 		if preparer := s.config.BiometricKeyPreparer; preparer != nil {
 			if err := preparer.PrepareStoreKey(setup.accountID); err != nil {
 				return nil, false, fmt.Errorf("could not create the biometric unlock key: %w", err)
@@ -259,29 +300,9 @@ func (s *Service) unlockWithBiometric(authenticate func() error) (Status, error)
 
 	s.biometricMutex.Lock()
 	defer s.biometricMutex.Unlock()
-	if !s.isSessionEpoch(epoch) {
-		return Status{}, errUnlockInterrupted
-	}
-
-	if preparer != nil {
-		if err := preparer.PrepareLoadKey(accountID); err != nil {
-			return Status{}, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the biometric unlock key can no longer be used: %w", err))
-		}
-	}
-	if err := authenticate(); err != nil {
+	accountUnlockKey, err := s.openBiometricUnlockKey(accountID, sealedUnlockKey, epoch, preparer, authenticate)
+	if err != nil {
 		return Status{}, err
-	}
-	wrappingKey, err := s.config.Biometric.LoadKey(accountID)
-	if err != nil {
-		if errors.Is(err, ErrBiometricCancelled) {
-			return Status{}, err
-		}
-		return Status{}, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the %s key is missing: %w", s.config.BiometricName, err))
-	}
-	defer clear(wrappingKey)
-	accountUnlockKey, err := crypt.Open(wrappingKey, sealedUnlockKey, buildBiometricContext(accountID))
-	if err != nil {
-		return Status{}, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the %s key does not match", s.config.BiometricName))
 	}
 	defer clear(accountUnlockKey)
 
@@ -295,7 +316,7 @@ func (s *Service) unlockWithBiometric(authenticate func() error) (Status, error)
 		return s.GetStatus(), nil
 	}
 	if errors.Is(err, session.ErrBadCredentials) {
-		return Status{}, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, errors.New("your master password changed"))
+		return Status{}, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, session.ErrBadCredentials)
 	}
 	if err != nil {
 		return Status{}, convertError(err)
@@ -309,6 +330,35 @@ func (s *Service) unlockWithBiometric(authenticate func() error) (Status, error)
 	return s.buildStatus(), nil
 }
 
+// openBiometricUnlockKey needs biometricMutex: it runs the biometric check and opens the account unlock key that
+// sealedUnlockKey keeps for accountID in the session of epoch. A key the OS no longer has turns biometric unlock off.
+func (s *Service) openBiometricUnlockKey(accountID string, sealedUnlockKey []byte, epoch uint64, preparer BiometricKeyPreparer, authenticate func() error) ([]byte, error) {
+	if !s.isSessionEpoch(epoch) {
+		return nil, errUnlockInterrupted
+	}
+	if preparer != nil {
+		if err := preparer.PrepareLoadKey(accountID); err != nil {
+			return nil, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the biometric unlock key can no longer be used: %w", err))
+		}
+	}
+	if err := authenticate(); err != nil {
+		return nil, err
+	}
+	wrappingKey, err := s.config.Biometric.LoadKey(accountID)
+	if err != nil {
+		if errors.Is(err, ErrBiometricCancelled) {
+			return nil, err
+		}
+		return nil, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the %s key is missing: %w", s.config.BiometricName, err))
+	}
+	defer clear(wrappingKey)
+	accountUnlockKey, err := crypt.Open(wrappingKey, sealedUnlockKey, buildBiometricContext(accountID))
+	if err != nil {
+		return nil, s.resetBiometricAfterFailure(accountID, sealedUnlockKey, fmt.Errorf("the %s key does not match", s.config.BiometricName))
+	}
+	return accountUnlockKey, nil
+}
+
 // resetBiometricAfterFailure turns off the biometric unlock that failed, sealedUnlockKey of accountID, unless another
 // account or a newer setup replaced it meanwhile.
 func (s *Service) resetBiometricAfterFailure(accountID string, sealedUnlockKey []byte, cause error) error {
@@ -319,7 +369,11 @@ func (s *Service) resetBiometricAfterFailure(accountID string, sealedUnlockKey [
 	}
 	s.forgetBiometricUnlock()
 	s.state.Save()
-	return fmt.Errorf("%v; %s unlock was turned off, unlock with your master password and turn it on again", cause, s.config.BiometricName)
+	message := fmt.Sprintf("%s unlock was turned off. Unlock with your master password, then turn it on again in Settings, Security.", s.config.BiometricName)
+	if errors.Is(cause, session.ErrBadCredentials) {
+		message = "Your master password changed. " + message
+	}
+	return &biometricResetError{message: message, cause: cause}
 }
 
 // SetBiometricKeyPreparer is for apps that create the preparer after the service (hisarkit); it must run right after

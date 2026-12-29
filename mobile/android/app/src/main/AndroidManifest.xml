@@ -26,6 +26,7 @@
     <application
         android:name=".HisarApplication"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -69,6 +70,9 @@
             android:exported="false" />
         <receiver
             android:name=".notifications.ApprovalReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ui.settings.FileShareReceiver"
             android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"

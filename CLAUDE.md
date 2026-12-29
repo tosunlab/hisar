@@ -31,10 +31,10 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 
 | Package | What it holds |
 |---|---|
-| `crypt` | Every cryptographic operation and AAD label: sealing, Argon2id/HKDF, keyset, vault keys, items, approvals, share links, exports, Secret Key, Web Push message encryption (RFC 8291). `vectors_test.go` freezes the formats |
+| `crypt` | Every cryptographic operation and AAD label: sealing, Argon2id/HKDF, keyset, vault keys, items, approvals, share links, exports, Secret Key, Web Push message encryption (RFC 8291). `vectors_test.go` freezes the formats. `NewAccountArgon2Params` is what sign-ups and credential changes use: the defaults, or the minimum under the test-only build tag `hisar_fast_test_kdf` (`newaccount_fast_test_kdf.go`) |
 | `pake` | The OPAQUE configuration shared by apps and server |
 | `apitypes` | JSON wire types of `/api/v1`, event names, roles, platform headers, share-link limits, `IsValidVaultRole`, `NormalizeEmail` |
-| `apiclient` | Typed HTTP client of `/api/v1` and its event stream |
+| `apiclient` | Typed HTTP client of `/api/v1` and its event stream; `GetRegistrationPolicy` discovers sign-up policy without redirects |
 | `session` | A signed-in account: sign-up, login, unlock, item sync and encryption, rotation, sharing, share links, organization vaults (`CompleteVaultKeyRequests`, `RotatePendingVaults`), account changes, `Reauthenticate` (the OPAQUE proof that account changes carry), the account preferences record with the favorites, `GetVaultPermissions` |
 | `item` | The plaintext item model and its categories (`schema.go`: types kept as named fields; `card.go`, `identity.go`, `apicredential.go`, `license.go`, `server.go`, `database.go`, `address.go`, whose fields identities and cards share), the chosen icon and its presets (`icon.go`), the Android apps a login fills into, stored among its URLs as `androidapp://<package>?sha256=<certificate>` so older apps keep them (`androidapp.go`), `LookupField`, the password generator |
 | `itemicon` | Icon images: normalizing uploads and website icons into small PNGs, and fetching website icons from public https sites only |
@@ -46,7 +46,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 | `cliprotocol` | The CLI ↔ app protocol on `~/.hisar/cli.sock`: messages, results, framing, `Client` |
 | `clisocket` | The app side of that socket: server, approval scopes (terminal session, signed app, connection), coding-agent grants, launcher approvals, peer credentials |
 | `agentharness` | The table of coding agent harnesses (omp, Claude Code, Codex, Hermes) and how each is recognized, the process chain snapshot and `Find`, and `Sessions`, the live agent sessions both sockets share. A new harness is a row in `harnesses` (`harness.go`) with a test from its measured chain |
-| `signin` | Agent sign-in's policy and transaction (`Signer.Inspect`, `Signer.Run`): the `Driver` and `Snapshot` a platform implements, `Origin`, `Secret`, the browser signatures and Team IDs (`browsers.go`; adding a browser requires a real-browser sign-in test), the form classifier (`form.go`), and cleanup evidence and refusals (`Cleanup`, `Refusal`, `Reason`). Page fixtures in `testdata/pages/<browser>` |
+| `signin` | Agent sign-in's policy and transaction (`Signer.Inspect`, `Signer.Run`): the `Driver` and `Snapshot` a platform implements, `Origin`, `Secret`, the browser signatures and Team IDs on the Mac and packaged executables on Linux (`browsers.go`, with the `platform` `NewSigner` picks; adding a browser requires a real-browser sign-in test), the form classifier (`form.go`), and cleanup evidence and refusals (`Cleanup`, `Refusal`, `Reason`). Page fixtures in `testdata/pages/<browser>` |
 | `browserprotocol` | The extension ↔ app native-messaging protocol, `Handler`, `Answer`, URL matching |
 | `localsocket` | Unix sockets only the user can reach, and the process on the other end |
 | `sshagent` | The read-only SSH agent with approvals and session binding |
@@ -68,6 +68,9 @@ agent harnesses may do without asking, sealed into `state.json` with a head that
 `phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
 `browseritems.go` (the extension popup's vault: items, vaults, new items), `browserunlock.go` (the popup's master password unlock),
 `organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server).
+`emergencykit.go` owns the installed account's memory-only kit grant, export-bound delivery recording, postponement and reminders.
+`pendingrecovery.go` owns separately protected unfinished operations and their kit exports. `auth.go` exposes `GetSignUpPolicy`;
+`Status.emergencyKit` distinguishes an installed account's owed kit from operations that need Finish account setup.
 Shared test fixtures are in `helpers_test.go`, the in-memory API in `fakeapi_test.go`. `Config` (`types.go`) has
 `BiometricName`, the name Go's sentences give the biometric check: "Touch ID" on the Mac and in iOS hisarkit (Swift
 replaces it with the device's Face ID or Touch ID), "biometric" on Android.
@@ -88,6 +91,9 @@ replaces it with the device's Face ID or Touch ID), "biometric" on Android.
 | `internal/mail`, `internal/desktopupdate`, `internal/serverupdate` | SMTP; the Sparkle appcast from GitHub Releases; the newest server release for Overview |
 | `cmd/hisar-fake-github`, `cmd/hisar-smtp-sink`, `cmd/hisar-share-link-page-fixture`, `cmd/hisar-admin-page-fixture`, `cmd/hisar-sign-in-site-fixture` (the sign-in pages `desktop/axfill`'s real-browser test fills), `internal/desktopupdate/fakegithub`, `internal/mail/mailtest` | Fakes and fixtures for the end-to-end and browser tests; `internal/fixturedatabase` keeps the two page fixtures' secrets, one file per database, so a restart on the same database works |
 
+`GET /api/v1/auth/register/policy` is public, minimum-version guarded, rate limited and not cached.
+`internal/service/auth.go` uses one `registrationMode` for its `open`, `invite` and `setup` answer and sign-up enforcement.
+
 ### cli
 
 | Package | What it holds |
@@ -103,15 +109,16 @@ replaces it with the device's Face ID or Touch ID), "biometric" on Android.
 |---|---|
 | root (`main`) | Wails wiring: `main.go`, `adapters.go`, `windows.go`, `events.go`, `tray.go` (the menu bar item; its Quit Hisar Completely is the only quit), `appmenu.go` (the macOS menus, whose ⌘Q closes the window), `touchid.go`, `helpers*.go` (where the browser host and `hisar` are: in Hisar.app, or at the Linux package's fixed paths) |
 | `agent` | SSH agent in the app and the approval queue (`approver*.go`, `presenter.go`, `purpose.go`, `sshconfig.go`) |
-| `appinfo` | The app behind a process (`resolver.go`, `chain.go`, `findapp.go`, `bundle.go`) |
-| `axfill` | The macOS `signin.Driver` (cgo, Objective-C): reads a browser window's pages through Accessibility and enters, submits and clears fields, checking the window, process and frame origin before each action; `New` returns nil elsewhere. `TestIntegrationSignIn` signs in to `hisar-sign-in-site-fixture` in the browsers `HISAR_TEST_SIGN_IN_BROWSERS` names, and `TestIntegrationRecordPages -update` writes `core/signin`'s page fixtures |
+| `appinfo` | The app behind a process (`resolver.go`, `chain.go`, `findapp.go`, `bundle.go`); on Linux the app a desktop entry names, by executable or systemd unit, for display only (`desktopapp.go`) |
+| `axfill` | The `signin.Driver`, checking the window, process and frame origin before each action. On the Mac (cgo, Objective-C) it reads a browser window's pages through Accessibility and enters, submits and clears fields; on Linux (`*_linux.go`, pure Go) it reads them over AT-SPI on the accessibility bus (`atspipage.go`, shared with its tests) and types through XTest into the focused field of the active X11 window (`keyboard.go` plans the keys); `New` returns nil elsewhere. `TestIntegrationSignIn` (`integration_test.go`, both systems) signs in to `hisar-sign-in-site-fixture` in the browsers `HISAR_TEST_SIGN_IN_BROWSERS` names (apps on the Mac, executables on Linux), and `TestIntegrationRecordPages -update` writes `core/signin`'s page fixtures (`linux-<browser>` for Linux) |
 | `browser` | Native host, socket server and manifests for the extension |
 | `commandline` | Installing `hisar`, Settings → Command-line tool and its approved launchers, and the signed app behind a caller without a terminal (`identity.go`) |
-| `harness` | The agents Settings → Coding agents connects: one row per agent in `service.go` (where its tool is installed, its connector), bound as `ListAgents`, `Connect(id)`, `Disconnect(id)`. omp (`omp.go`) links or unlinks the omp plugin in `Hisar.app/Contents/Resources/omp-plugin` (the repository's `omp/` in a development build); Claude Code (`claudecode.go`), Codex (`codex.go`) and Hermes (`hermes.go`) get `Contents/Helpers/hisar mcp --no-reveal`, through `claude mcp add --scope user`, through Hisar's own table in Codex's `config.toml` (`codextoml.go`, a table-level editor that keeps every other byte) and through Hisar's own entry in the `config.yaml` that `hermes config path` names (`hermesyaml.go`, which places its lines with a YAML parser and refuses an edit that changes anything else). `configfile.go` resolves, reads and replaces those files. A `hisar` server Hisar did not add is a conflict and never changed |
-| `portable` | Running from an AppImage or a Flatpak: copies the browser host and `hisar` out, with the `hisar-app` launcher |
+| `harness` | The agents Settings → Coding agents connects: one row per agent in `service.go` (where its tool is installed, its connector), bound as `ListAgents`, `Connect(id)`, `Disconnect(id)`. omp (`omp.go`) links or unlinks the omp plugin in `Hisar.app/Contents/Resources/omp-plugin`, a Linux package's `share/hisar/omp-plugin` (copied to `~/.local/share/hisar/omp-plugin` from an AppImage or a Flatpak), or the repository's `omp/` in a development build; `scripts/stage-omp-plugin.sh` stages it into every package. Claude Code (`claudecode.go`), Codex (`codex.go`) and Hermes (`hermes.go`) get `Contents/Helpers/hisar mcp --no-reveal`, through `claude mcp add --scope user`, through Hisar's own table in Codex's `config.toml` (`codextoml.go`, a table-level editor that keeps every other byte) and through Hisar's own entry in the `config.yaml` that `hermes config path` names (`hermesyaml.go`, which places its lines with a YAML parser and refuses an edit that changes anything else). `configfile.go` resolves, reads and replaces those files. A `hisar` server Hisar did not add is a conflict and never changed |
+| `portable` | Running from an AppImage or a Flatpak: copies the browser host, `hisar` and the omp plugin out, with the `hisar-app` launcher |
 | `loginitem`, `background` | Open at login; login item, Dock icon, appearance |
-| `biometric`, `systemidle`, `windowplacement`, `updater`, `pasteboard` | Touch ID and keychain, idle time (D-Bus on Linux), window placement, Sparkle (`Notifier` announces versions on Linux), the clipboard (copies concealed from clipboard managers) |
-| `granthead` | The saved agent grants' head (`app.AgentGrantHeadStore`) in a login keychain item whose default access list trusts the creating Hisar. Another program's read prompts for Keychain access; overwrite or deletion only drops grants. Written through Security.framework from the app itself; no store on Linux |
+| `biometric`, `systemidle`, `windowplacement`, `updater`, `pasteboard` | Touch ID and keychain (on Linux fprintd over D-Bus, `fingerprint.go`, with the unlock key in memory only: `app.BiometricSessionKeyStore`), idle time (D-Bus on Linux), window placement, Sparkle (on Linux `Notifier` finds versions and, in a copy from a package, installs the release's signed package: `install.go`), the Mac clipboard (copies concealed from clipboard managers) |
+| `secretclipboard` | The Linux clipboard on a display connection of its own (cgo: Xlib, Wayland data control with generated `*-client-protocol.h`), so copies carry `x-kde-passwordManagerHint` "secret", which GTK cannot send; the root's `clipboard_linux.go` falls back to GTK on GNOME. Not in `make test`: the desktop-linux job tests it on Xvfb and sway |
+| `granthead` | The saved agent grants' head (`app.AgentGrantHeadStore`) in a login keychain item whose default access list trusts the creating Hisar. Another program's read prompts for Keychain access; overwrite or deletion only drops grants. Written through Security.framework from the app itself; on Linux a Secret Service item through go-keyring, which any program of the user may read |
 | `cmd/hisar-browser-host`, `cmd/hisar-update-key` | Helper binaries |
 | `cmd/hisar-agent-sign-in-test` | The local Mac website sign-in end-to-end driver for `scripts/test-agent-sign-in.sh`: isolated desktop and browsers, real approval UI, MCP calls, and canary scanning with Vision OCR |
 
@@ -135,6 +142,9 @@ only Android calls:
 
 `cmd/hisar-ui-test-mac` plays the user's Mac in the Android phone approval UI test, which `scripts/test-android-ui.sh`
 starts it for: it signs up, sends the phone real approval requests, and saves each answer it verified in the Personal vault.
+`cmd/hisar-ui-test-partner` plays the sharing and organization partner of both phones' UI tests, which
+`scripts/ui-test-partner.sh` starts it for: it signs up, writes a ready file and answers every 2 seconds, so the run
+derives the partner's keys once and the UI tests never run the `hisar` CLI.
 
 ### mobile/android
 
@@ -168,7 +178,7 @@ starts it for: it signs up, sends the phone real approval requests, and saves ea
 |---|---|
 | `package.json` | The omp manifest (`omp.extensions`) and the `@oh-my-pi/pi-coding-agent` version the plugin typechecks against, the one Tern ships |
 | `mcp.json` | The `hisar` MCP server omp starts for the plugin: `bin/run-hisar mcp --no-reveal`, with no client timeout so an approval can take its time. Its instructions reach the system prompt, so the extension adds no guidance of its own |
-| `bin/run-hisar` | Runs the `hisar` beside the plugin in `Hisar.app` (`Contents/Resources/omp-plugin`), else the first on `PATH`, else the one in `/Applications` or `~/Applications`; omp roots a `./` command at the plugin |
+| `bin/run-hisar` | Runs the `hisar` packaged beside the plugin (`Hisar.app`'s `Contents/Helpers/hisar`, a Linux package's `bin/hisar` or the copy in `~/.local/share/hisar/bin`), else the first on `PATH`, else the one in `/Applications` or `~/Applications`; omp roots a `./` command at the plugin |
 | `src/index.ts` | The extension: `session_start` finds `hisar` and probes its state, `before_agent_start` names `hisar`'s full path when the shell's `PATH` lacks it, `tool_call` runs the bash guard, `tool_result` refreshes the state after a `hisar` command, and `/hisar` |
 | `src/bash.ts` | `classifyBashCommand`, the pure guard that blocks `hisar read`, `get`, `export` and `run --no-masking` in a `bash` call; it catches accidents, and the app's approvals are the enforcement |
 | `src/status.ts` | The probe, `HISAR_NO_LAUNCH=1 hisar status --json`, and the status line texts |
@@ -251,11 +261,12 @@ exported method is callable from the UI. After changing a bound type, run
 ```sh
 docker run -d --name hisar-pg -e POSTGRES_PASSWORD=hisar -e POSTGRES_DB=hisar -p 127.0.0.1:55432:5432 postgres:18
 export HISAR_TEST_DATABASE_URL="postgres://postgres:hisar@127.0.0.1:55432/hisar?sslmode=disable"
-make vet test            # every module; -p 1 because database tests share one schema
+make vet test            # every module; server with -p 1 because its database tests share one schema, the rest beside it
 make build build-cli-all # hisar-server with the admin dashboard (needs Node 24), and hisar; the CLI for every OS
 make test-end-to-end     # needs HISAR_DATABASE_URL to an empty database
-make test-desktop-frontend
+make test-desktop-frontend # includes the reminder-banner layout test; needs Playwright's Chromium
 make test-agent-sign-in  # local Mac only, not CI; terminal Accessibility and Screen Recording, hisar-pg, official test browsers, yabai and two Spaces
+make test-agent-sign-in-linux # as root on Debian, as in CI: Chromium on Xvfb with openbox and a session bus
 make test-extension-firefox-end-to-end # the extension in a pinned Firefox through geckodriver; HISAR_TEST_FIREFOX=esr_140.17.0esr for the oldest supported
 make test-raycast        # the Raycast extension's typecheck, tests, lint and build; it never installs into Raycast
 make test-docs           # the docs site's typecheck and build; make build-docs builds it alone
@@ -272,6 +283,9 @@ gofmt -l $(git ls-files '*.go')
 
 Make selects the exact `go.work` toolchain even if `GOTOOLCHAIN` is set in your environment or Make arguments.
 The first use needs network access unless that release is already cached.
+
+For the desktop frontend's browser tests, install its locked dependencies with `npm ci` in `desktop/frontend`,
+then run `npx playwright install chromium` there. CI's combined web job installs Chromium and its Linux dependencies.
 
 The Android targets need `ANDROID_HOME` (the SDK, with the command-line tools in `cmdline-tools/latest`),
 `ANDROID_NDK_HOME` (`$ANDROID_HOME/ndk/30.0.16248370`) and JDK 21 for the Gradle daemon
@@ -322,12 +336,30 @@ check cache repair, concurrent reuse and Python failures.
   `fun test…` in `mobile/android/*/src/test` and `src/androidTest`. Each iPhone test needs an Android test of the same
   name, a row in its `renamed` table, or a reason in `notApplicable`. `model/src/test/resources/ios-test-parity-expected-missing.txt`
   lists the iPhone tests not ported yet and only shrinks: a ported test fails the check until its line is deleted.
+- The device UI tests (iPhone `Tests/UI`, Android `src/androidTest`) keep only the journeys a user depends on end to end
+  and the security checks only a device can make; a screen's logic gets unit tests (`HisarTests`, `:model`) instead. A
+  security assertion leaves a deleted UI test only by moving into a kept one.
 - `make test-android-ui` (`scripts/test-android-ui.sh`) starts `hisar-server`, the SMTP sink and the sharing partner
-  through `scripts/ui-test-partner.sh`, which `make test-ios-ui` shares, plus `hisar-ui-test-mac` and
-  `answer_as_other_device`, the `hisar` CLI as the user's other device in `CrossDeviceSyncUITests`. Each test reads its
+  through `scripts/ui-test-partner.sh`, which `make test-ios-ui` shares, plus `hisar-ui-test-mac`. Each test reads its
   account as `HISAR_UI_TEST_<NAME>_INVITE_LINK` and `_EMAIL`, the iPhone's names; invites are single-use, so a new
   server test adds a `ui_test_add_account` line. The test orchestrator runs each test in a new process with the app's
   data cleared. `ANDROID_UI_TESTS=<class or test names>` or `ANDROID_UI_TESTS=smoke` runs a subset.
-- CI runs the iPhone UI tests in three jobs and the Android instrumented tests in two, split by the test classes' measured
+- CI runs the iPhone UI tests in three parts and the Android instrumented tests in three, split by the test classes' measured
   run times in `scripts/ui-test-parts.sh` (`IOS_UI_TEST_PART`, `ANDROID_UI_TEST_PART`); a class missing from its table runs
-  in the last part.
+  in the last part. iPhone part 1 runs in the build job on its warm simulator; parts 2 and 3 start alongside the build and
+  wait for its artifact. The Android jobs build `HisarKit.aar` and the APKs in the background while the emulator boots
+  (`test-android-ui.sh --build-apks`, `ANDROID_UI_TEST_APK_BUILD`).
+- A failed iPhone UI test runs once more. `scripts/test-ios-ui.sh` reads the failed tests from the result bundle
+  (`mobile/ios/scripts/failed-ui-tests.py`), empties the database with `psql` and starts a new server and partner
+  (`ui_test_restart`), then runs only those tests. A test fails the job only when it fails both times. Every test that
+  needed the second run is in the log, the job summary and a GitHub warning (passed) or error (failed again), and the job
+  uploads both result bundles. xcodebuild's `-retry-tests-on-failure` cannot do this: its second attempt finds the test's
+  single-use invite used. The Android instrumented tests have no second run.
+- Tests create accounts with the minimum Argon2 parameters: `make test` passes the build tag `hisar_fast_test_kdf`, and CI's
+  phone UI test jobs build HisarKit with `HISAR_FAST_TEST_KDF=1` (`mobile/fast-test-kdf.sh`, which refuses outside GitHub
+  Actions) into caches of their own. `scripts/check-fast-test-kdf.sh` fails when the tag appears outside its allowlist, so no
+  release build can carry it.
+- Which CI jobs run is decided per pull request by `scripts/detect-app-changes.sh` from `scripts/app-paths.sh`; a new job
+  gets an `is<Area>Changed` output there and a row in `scripts/test-app-paths.sh`. `caches.yml` fills main's caches on every
+  push to `main` (its cache keys must match the steps they stand in for in `ci.yml` and `macos.yml`) and deletes a closed
+  pull request's caches.

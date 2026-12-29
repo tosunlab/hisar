@@ -1,10 +1,25 @@
 import CoreImage
 import XCTest
+import SwiftUI
 @testable import Hisar
 
 final class VaultLogicTests: XCTestCase {
     private func makeReference(_ title: String, username: String = "", allURL: [String] = [], category: String = "login", vaultName: String = "Personal") -> VaultItemReference {
         VaultItemReference(vaultID: vaultName.lowercased(), vaultName: vaultName, item: ItemDetail(id: title.lowercased(), category: category, title: title, username: username, allURL: allURL))
+    }
+
+    @MainActor
+    func testCrossVaultRowsReserveSourceLine() {
+        let item = ItemDetail(id: "database", title: "Production", username: String(repeating: "long-host.", count: 20))
+        let model = AppModel(credentialIdentityStore: FakeCredentialIdentityStore())
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let ordinary = UIHostingController(rootView: ItemRow(item: item).environmentObject(model).dynamicTypeSize(size))
+            let personal = UIHostingController(rootView: ItemRow(item: item, vaultName: "Personal").environmentObject(model).dynamicTypeSize(size))
+            let shared = UIHostingController(rootView: ItemRow(item: item, vaultName: "Organization production credentials").environmentObject(model).dynamicTypeSize(size))
+            let proposed = CGSize(width: 280, height: 1000)
+            XCTAssertGreaterThan(personal.sizeThatFits(in: proposed).height, ordinary.sizeThatFits(in: proposed).height)
+            XCTAssertGreaterThanOrEqual(shared.sizeThatFits(in: proposed).height, personal.sizeThatFits(in: proposed).height)
+        }
     }
 
     func testFilterMatchesEveryWordAcrossFields() {
@@ -18,6 +33,33 @@ final class VaultLogicTests: XCTestCase {
         XCTAssertEqual(VaultLogic.filterAllItem(allItem, searchText: "alice github.com").map(\.item.title), ["GitHub"])
         XCTAssertEqual(VaultLogic.filterAllItem(allItem, searchText: "family").map(\.item.title), ["Netflix"])
         XCTAssertTrue(VaultLogic.filterAllItem(allItem, searchText: "nothing").isEmpty)
+    }
+
+    func testSearchRefinesCategoryAndTagScopes() {
+        var login = makeReference("Production", username: "alice")
+        login.item.allTag = ["work"]
+        var note = makeReference("Production", category: ItemDetail.categorySecureNote)
+        note.item.allTag = ["work"]
+        let other = makeReference("Production", username: "bob")
+        let allItem = [login, note, other]
+        XCTAssertEqual(VaultLogic.filterAllItem(allItem.filter { ItemCategoryDestination.logins.includes($0.item) }, searchText: "alice").map(\.item.username), ["alice"])
+        XCTAssertEqual(VaultLogic.filterAllItem(VaultLogic.filterAllItem(allItem, tag: "work"), searchText: "alice").map(\.item.username), ["alice"])
+        XCTAssertTrue(VaultLogic.filterAllItem(VaultLogic.filterAllItem(allItem, tag: "work"), searchText: "bob").isEmpty)
+    }
+
+    func testQuickCopyOffersOnlyAvailableFields() {
+        var login = ItemDetail(id: "login", username: "alice", password: "secret")
+        login.hasOneTimePassword = true
+        XCTAssertEqual(ItemCopyAction.available(for: login).map(\.fieldName), ["username", "password", "one-time code"])
+        var ssh = ItemDetail(id: "key", category: ItemDetail.categorySSHKey)
+        ssh.publicKey = "ssh-ed25519 public"
+        ssh.allField = [ItemField(name: "private key", value: "never copy", concealed: true)]
+        XCTAssertEqual(ItemCopyAction.available(for: ssh).map(\.fieldName), ["public key"])
+        var card = ItemDetail(id: "card", category: ItemDetail.categoryCreditCard)
+        XCTAssertTrue(ItemCopyAction.available(for: card).isEmpty)
+        card.card = ItemCard()
+        card.card?.number = "4111111111111111"
+        XCTAssertEqual(ItemCopyAction.available(for: card).map(\.fieldName), [CardFieldName.number])
     }
 
     func testTagsAreListedWithCountsAndFilterItems() {
@@ -254,16 +296,21 @@ final class VaultLogicTests: XCTestCase {
     }
 
     func testInviteLinkFromInvitePage() {
-        let expectedByLink = [
-            "hisar://invite/abc_DEF-123": "abc_DEF-123",
-            " hisar://invite/abc_DEF-123?server=https%3A%2F%2Feu.tryhisar.com ": "abc_DEF-123",
-            "HISAR://INVITE/abc?server=https%3A%2F%2Fhisar.example.com": "https://hisar.example.com/invite/abc",
-            "hisar://invite/abc?server=http%3A%2F%2F127.0.0.1%3A19400": "http://127.0.0.1:19400/invite/abc",
-            "hisar://invite/abc?server=hisar.example.com": "https://hisar.example.com/invite/abc",
-            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com%2F&other=yes": "https://hisar.example.com/invite/abc",
+        let expectedByLink: [String: InviteLink] = [
+            "hisar://invite/abc_DEF-123": InviteLink(invite: "abc_DEF-123"),
+            " hisar://invite/abc_DEF-123?server=https%3A%2F%2Feu.tryhisar.com ": InviteLink(invite: "abc_DEF-123"),
+            "HISAR://INVITE/abc?server=https%3A%2F%2Fhisar.example.com": InviteLink(invite: "https://hisar.example.com/invite/abc", server: "https://hisar.example.com"),
+            "hisar://invite/abc?server=http%3A%2F%2F127.0.0.1%3A19400": InviteLink(invite: "http://127.0.0.1:19400/invite/abc", server: "http://127.0.0.1:19400"),
+            "hisar://invite/abc?server=hisar.example.com": InviteLink(invite: "https://hisar.example.com/invite/abc", server: "https://hisar.example.com"),
+            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com%2F&other=yes": InviteLink(invite: "https://hisar.example.com/invite/abc", server: "https://hisar.example.com"),
+            // An organization invitation carries the kind and the normalized address.
+            "hisar://invite/abc?invitation=organization&email=Alice%40Example.com": InviteLink(invite: "abc", invitation: "organization", email: "alice@example.com"),
+            "hisar://invite/abc?server=https%3A%2F%2Fhisar.example.com&invitation=share&email=%20Bob%40Example.com%20": InviteLink(invite: "https://hisar.example.com/invite/abc", server: "https://hisar.example.com", invitation: "share", email: "bob@example.com"),
+            "hisar://invite/abc?email=Alice%40Example.com": InviteLink(invite: "abc", email: "alice@example.com"),
+            "hisar://invite/abc?invitation=team&email=alice%40example.com": InviteLink(invite: "abc", email: "alice@example.com"),
         ]
         for (link, expected) in expectedByLink {
-            XCTAssertEqual(InviteLink.parse(link), InviteLink(invite: expected), link)
+            XCTAssertEqual(InviteLink.parse(link), expected, link)
         }
         for link in ["", "hisar://invite/", "hisar://invite/a/b", "hisar://sign-in?server=x", "https://eu.tryhisar.com/invite/abc", "hisar://invite/a%20b", "hisar://invite/abc?server=ftp%3A%2F%2Fx"] {
             XCTAssertNil(InviteLink.parse(link), link)
@@ -289,6 +336,14 @@ final class VaultLogicTests: XCTestCase {
         XCTAssertEqual(LoginMatch.parseRecordIdentifier(recordIdentifier)?.itemID, "item/with/slash")
         XCTAssertNil(LoginMatch.parseRecordIdentifier("nothing"))
         XCTAssertNil(LoginMatch.parseRecordIdentifier("/item"))
+    }
+
+    func testAFieldValueNeedsAName() {
+        XCTAssertTrue(ItemField(name: "", value: "recovery-code-1", concealed: true).isNameMissing)
+        XCTAssertTrue(ItemField(name: " \t\n", value: "recovery-code-1", concealed: false).isNameMissing)
+        XCTAssertFalse(ItemField(name: "", value: "", concealed: false).isNameMissing, "an empty row is left out, not refused")
+        XCTAssertFalse(ItemField(name: "Recovery code", value: "recovery-code-1", concealed: true).isNameMissing)
+        XCTAssertFalse(ItemField(name: "PIN", value: "", concealed: false).isNameMissing)
     }
 }
 
@@ -346,6 +401,19 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(CardInput.formatNumber("36227206271667"), "3622 720627 1667")
         XCTAssertEqual(CardInput.formatNumber("3056930009020004"), "3056 9300 0902 0004")
         XCTAssertEqual(CardInput.formatNumber("Store card #12"), "Store card #12")
+    }
+
+    func testInvitationLifetimeShowsExpiryAndClosesAcceptanceAtItsDeadline() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let formatter = ISO8601DateFormatter()
+        let lifetime = InvitationLifetime(formatter.string(from: now.addingTimeInterval(5 * 86400)))
+        XCTAssertEqual(lifetime.describe(at: now), "Expires in 5 days")
+        XCTAssertFalse(lifetime.isExpired(at: now))
+        XCTAssertFalse(lifetime.exactDate.isEmpty)
+        XCTAssertEqual(lifetime.describe(at: now.addingTimeInterval(4 * 86400)), "Expires tomorrow")
+        XCTAssertEqual(lifetime.describe(at: now.addingTimeInterval(5 * 86400)), "Expired")
+        XCTAssertTrue(lifetime.isExpired(at: now.addingTimeInterval(5 * 86400)))
+        XCTAssertNotNil(InvitationLifetime("2027-01-15T12:00:00.123Z").date)
     }
 
     func testExpiryIsWrittenAsMonthAndYearAsTyped() {

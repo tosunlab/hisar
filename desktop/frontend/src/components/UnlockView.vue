@@ -1,16 +1,40 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api";
 import { loadShareAwaitingUnlockQuietly, signOut, store, unlock, unlockWithBiometric } from "../store";
-import { describePerson } from "../util";
+import { biometricReauthReason, biometricUnavailableNow, biometricWaitingStatus, describePerson, getSignOutCopy, isMacPlatform, unlockWithBiometric as unlockWithBiometricLabel } from "../util";
 import AppIcon from "./AppIcon.vue";
 import HisarLogo from "./HisarLogo.vue";
+import PendingRecoveryReminder from "./PendingRecoveryReminder.vue";
+import CredentialField from "./CredentialField.vue";
+import SecretKeyHelp from "./SecretKeyHelp.vue";
 
+const signOutCopy = computed(() => getSignOutCopy(true, store.status.emergencyKit));
+const isHelpShown = ref(false);
+const kitReminder = computed(() => store.interruptedKitOperationID
+  ? "Hisar locked while you were saving your Emergency Kit. Unlock to continue."
+  : store.status.emergencyKit?.savedBy
+    ? "Your Emergency Kit needs confirmation. Unlock Hisar to continue."
+    : "Your Emergency Kit isn't saved yet. Unlock Hisar to save it.");
 const password = ref("");
 const isConfirmingSignOut = ref(false);
 const isWaitingForTouchID = ref(false);
 const promptSlot = ref<HTMLElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
+const signOutLink = ref<HTMLButtonElement | null>(null);
+const cancelSignOutButton = ref<HTMLButtonElement | null>(null);
+
+async function confirmSignOut(): Promise<void> {
+  isConfirmingSignOut.value = true;
+  await nextTick();
+  cancelSignOutButton.value?.focus();
+}
+
+async function cancelSignOut(): Promise<void> {
+  isConfirmingSignOut.value = false;
+  await nextTick();
+  signOutLink.value?.focus();
+}
 
 function sendPromptFrame(): void {
   const slot = promptSlot.value;
@@ -31,7 +55,9 @@ async function startTouchID(): Promise<void> {
   await unlockWithBiometric();
   isWaitingForTouchID.value = false;
   api.clearTouchIDPromptFrame().catch(() => undefined);
-  nextTick(() => passwordInput.value?.focus());
+  nextTick(() => {
+    if (!isConfirmingSignOut.value) passwordInput.value?.focus();
+  });
 }
 
 function cancelTouchID(): void {
@@ -48,15 +74,26 @@ async function submitUnlock(): Promise<void> {
 
 const layoutObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sendPromptFrame);
 
+// On Linux the fingerprint reader must not be claimed while the window is unfocused, and fprintd shows no prompt of its
+// own, so Hisar starts the scan only while focused and stops it on blur. The Mac starts it immediately.
+function resumeFingerprintOnFocus(): void {
+  if (store.status.biometricReady && !isWaitingForTouchID.value) {
+    startTouchID();
+  }
+}
+
 onMounted(() => {
   loadShareAwaitingUnlockQuietly();
   window.addEventListener("focus", loadShareAwaitingUnlockQuietly);
   window.addEventListener("resize", sendPromptFrame);
   layoutObserver?.observe(document.body);
-  if (store.status.biometricReady) {
+  passwordInput.value?.focus();
+  if (store.status.biometricReady && (isMacPlatform() || document.hasFocus())) {
     startTouchID();
-  } else {
-    passwordInput.value?.focus();
+  }
+  if (!isMacPlatform()) {
+    window.addEventListener("blur", cancelTouchID);
+    window.addEventListener("focus", resumeFingerprintOnFocus);
   }
 });
 
@@ -65,6 +102,10 @@ onBeforeUnmount(() => {
   store.allShareAwaitingUnlock = [];
   window.removeEventListener("resize", sendPromptFrame);
   layoutObserver?.disconnect();
+  if (!isMacPlatform()) {
+    window.removeEventListener("blur", cancelTouchID);
+    window.removeEventListener("focus", resumeFingerprintOnFocus);
+  }
   cancelTouchID();
   api.clearTouchIDPromptFrame().catch(() => undefined);
 });
@@ -80,10 +121,12 @@ onBeforeUnmount(() => {
           <h1>Hisar is locked</h1>
           <p class="muted" data-testid="locked-account">{{ store.status.email }} · {{ store.status.server.replace(/^https?:\/\//, "") }}</p>
         </div>
+        <p v-if="store.status.emergencyKit" class="muted" data-testid="locked-kit-reminder">{{ kitReminder }}</p>
+        <PendingRecoveryReminder />
         <ul v-if="store.allShareAwaitingUnlock.length > 0" class="awaiting-list" data-testid="share-awaiting-unlock">
           <li v-for="awaiting in store.allShareAwaitingUnlock" :key="awaiting.invitationId" class="awaiting" role="status">
             <AppIcon name="users" :size="15" />
-            <span><strong>{{ describePerson(awaiting.recipientName, awaiting.recipientEmail) }}</strong> accepted your invitation to a vault — unlock to finish sharing</span>
+            <span><strong>{{ describePerson(awaiting.recipientName, awaiting.recipientEmail) }}</strong> accepted your invitation to a vault. Unlock to finish sharing.</span>
           </li>
         </ul>
         <p v-if="store.errorMessage" class="error" role="alert">{{ store.errorMessage }}</p>
@@ -92,6 +135,7 @@ onBeforeUnmount(() => {
         <form class="unlock-form" @submit.prevent="submitUnlock">
           <label class="password-field">
             <AppIcon name="lock" />
+            <CredentialField>
             <input
               ref="passwordInput"
               v-model="password"
@@ -102,12 +146,14 @@ onBeforeUnmount(() => {
               autocomplete="current-password"
               required
             />
+            </CredentialField>
             <button
               v-if="store.status.biometricReady"
               type="button"
               class="touch-id-button"
               :class="{ waiting: isWaitingForTouchID }"
-              aria-label="Use Touch ID"
+              :aria-label="unlockWithBiometricLabel()"
+              :title="unlockWithBiometricLabel()"
               data-testid="use-touch-id"
               @click="startTouchID"
             >
@@ -116,18 +162,23 @@ onBeforeUnmount(() => {
               </span>
             </button>
           </label>
+          <p v-if="store.status.biometricEnabled && !store.status.biometricReady && !store.status.biometricSetupError" class="muted" data-testid="biometric-password-reason">
+            {{ store.status.biometricAvailable ? biometricReauthReason() : biometricUnavailableNow() }}
+          </p>
           <button class="primary" type="submit" :disabled="store.isBusy">{{ store.isBusy ? "Unlocking…" : "Unlock" }}</button>
         </form>
         <p class="muted status" aria-live="polite" data-testid="unlock-status">
-          {{ isWaitingForTouchID ? "Touch ID is waiting. Or type your master password." : "Enter your master password." }}
+          {{ isWaitingForTouchID ? biometricWaitingStatus() : "" }}
         </p>
+        <button class="link" @click="isHelpShown = true">Can't find your Secret Key?</button>
 
         <div class="sign-out">
-          <button v-if="!isConfirmingSignOut" class="link" @click="isConfirmingSignOut = true">Sign out of this device</button>
-          <div v-else class="card confirm">
-            <p>You will need your Secret Key to sign in again.</p>
+          <button v-if="!isConfirmingSignOut" ref="signOutLink" class="link" @click="confirmSignOut">Sign out of this device</button>
+          <div v-else class="card confirm" @keydown.esc.stop.prevent="cancelSignOut">
+            <p><strong>{{ signOutCopy.title }}</strong></p>
+            <p>{{ signOutCopy.message }}</p>
             <div class="row">
-              <button class="ghost" @click="isConfirmingSignOut = false">Cancel</button>
+              <button ref="cancelSignOutButton" class="ghost" @click="cancelSignOut">Cancel</button>
               <button class="danger-solid" data-testid="confirm-sign-out" @click="signOut"><AppIcon name="signOut" /> Sign out</button>
             </div>
           </div>
@@ -135,6 +186,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
   </div>
+  <SecretKeyHelp v-if="isHelpShown" @close="isHelpShown = false" />
 </template>
 
 <style scoped>
@@ -156,7 +208,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius);
   background: var(--color-surface);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   line-height: 1.4;
 }
 
@@ -187,13 +239,13 @@ onBeforeUnmount(() => {
 
 h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--font-size-17);
   font-weight: 600;
 }
 
 .heading p {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .unlock-form {
@@ -262,7 +314,7 @@ h1 {
 
 .status {
   margin: -6px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .error {
@@ -273,7 +325,7 @@ h1 {
 .sign-out {
   margin-top: 6px;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .confirm {

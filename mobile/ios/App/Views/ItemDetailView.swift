@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ItemDetailView: View {
-    var vaultID: String
+    @State var vaultID: String
     var itemID: String
 
     @EnvironmentObject private var model: AppModel
@@ -9,8 +9,11 @@ struct ItemDetailView: View {
     @State private var item: ItemDetail?
     @State private var isPasswordRevealed = false
     @State private var allRevealedFieldName = Set<String>()
+    @State private var allRevealedCustomIndex = Set<Int>()
     @State private var isEditorShown = false
     @State private var passkeyToDelete: ItemPasskey?
+    @State private var actionErrorMessage: String?
+    @State private var isMoveShown = false
 
     private var vault: VaultSummary? { model.findVault(vaultID: vaultID) }
 
@@ -54,15 +57,31 @@ struct ItemDetailView: View {
                         .accessibilityIdentifier("edit-item")
                 }
             }
+            if item != nil, !model.moveDestinations(vaultID: vaultID).isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Move to vault…") { model.clearError(); isMoveShown = true }
+                        .accessibilityIdentifier("move-item")
+                }
+            }
         }
         .sheet(isPresented: $isEditorShown) {
             if let item {
-                ItemEditorView(vaultID: vaultID, originalItem: item) { savedItem in
+                ItemEditorView(vaultID: vaultID, originalItem: item) { savedItem, _ in
                     if let savedItem {
                         self.item = savedItem
                     } else {
                         dismiss()
                     }
+                }
+                .environmentObject(model)
+            }
+        }
+        .sheet(isPresented: $isMoveShown) {
+            if let item {
+                MoveItemSheet(sourceVaultID: vaultID, item: item) { moved, destinationID in
+                    self.vaultID = destinationID
+                    self.item = moved
+                    isMoveShown = false
                 }
                 .environmentObject(model)
             }
@@ -73,12 +92,25 @@ struct ItemDetailView: View {
             titleVisibility: .visible,
             presenting: passkeyToDelete
         ) { passkey in
-            Button("Delete Passkey", role: .destructive) {
+            Button("Delete passkey", role: .destructive) {
                 Task { await deletePasskey(passkey) }
             }
             .accessibilityIdentifier("confirm-delete-passkey")
         } message: { passkey in
-            Text("You can no longer sign in to \(passkey.relyingPartyID) as \(passkey.userName) with it.")
+            Text(passkey.deletionMessage(vault: vault))
+        }
+        .alert("Could not complete the action", isPresented: Binding(
+            get: { actionErrorMessage != nil },
+            set: { if !$0 { actionErrorMessage = nil } }
+        )) {
+            Button("OK") { actionErrorMessage = nil }
+        } message: {
+            Text(actionErrorMessage ?? "")
+        }
+        .onChange(of: item?.revision) { _, _ in
+            isPasswordRevealed = false
+            allRevealedFieldName = []
+            allRevealedCustomIndex = []
         }
         .task { await loadItem() }
         .onDisappear {
@@ -88,7 +120,7 @@ struct ItemDetailView: View {
     }
 
     private func toggleFavorite(_ shownItem: ItemDetail) async {
-        if await model.setItemFavorite(vaultID: vaultID, itemID: shownItem.id, isFavorite: !shownItem.isFavorite) {
+        if await model.setItemFavorite(vaultID: vaultID, itemID: shownItem.id, isFavorite: !shownItem.isFavorite, onFailure: { actionErrorMessage = $0 }) {
             item?.isFavorite = !shownItem.isFavorite
         }
     }
@@ -101,16 +133,7 @@ struct ItemDetailView: View {
     private func buildContent(item: ItemDetail) -> some View {
         List {
             Section {
-                HStack(spacing: 14) {
-                    AppItemIcon(item: item, size: 56)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(.title2.weight(.bold))
-                        Text("\(vault?.name ?? "") · \(describeCategory(item: item))")
-                            .font(.subheadline)
-                            .foregroundStyle(.themeSecondary)
-                    }
-                }
+                ItemDetailHeader(item: item, subtitle: "\(vault?.name ?? "") · \(describeCategory(item: item))")
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 if !item.allTag.isEmpty {
@@ -161,39 +184,60 @@ struct ItemDetailView: View {
                 }
             }
             if !item.allField.isEmpty {
-                Section("Other fields") {
-                    ForEach(Array(item.allField.enumerated()), id: \.offset) { _, field in
+                Section {
+                    ForEach(Array(item.allField.enumerated()), id: \.offset) { index, field in
                         SecretFieldRow(
-                            label: field.name, value: field.value, isConcealed: field.concealed,
-                            isRevealed: allRevealedFieldName.contains(field.name),
-                            toggleReveal: { toggleReveal(fieldName: field.name) },
-                            copy: { copy(fieldName: field.name, label: field.name) },
+                            label: field.name, isCustomField: true, value: field.value, isConcealed: field.concealed,
+                            isRevealed: allRevealedCustomIndex.contains(index),
+                            toggleReveal: {
+                                if !allRevealedCustomIndex.insert(index).inserted { allRevealedCustomIndex.remove(index) }
+                            },
+                            copy: { model.copyText(field.value, label: field.name) },
                             copyReference: { copyReference(fieldName: field.name) }
                         )
                     }
+                } header: {
+                    Text("Other fields")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if !item.allURL.isEmpty {
-                Section(item.isServer ? "Admin console" : item.allURL.count == 1 ? "Website" : "Websites") {
+                Section {
                     ForEach(Array(item.allURL.enumerated()), id: \.offset) { _, url in
-                        if let openableURL = VaultLogic.convertToOpenableURL(url) {
-                            Link(destination: openableURL) {
-                                Label(url, systemImage: "safari")
+                        HStack(spacing: 0) {
+                            CopyFieldButton(label: "website", value: url, copy: { model.copyText(url, label: "Website") }) {
+                                Text(url)
                                     .lineLimit(1)
                             }
-                            .contextMenu {
-                                Button {
-                                    model.copyText(url, label: "Website")
-                                } label: {
-                                    Label("Copy", systemImage: "doc.on.doc")
+                            if let openableURL = VaultLogic.convertToOpenableURL(url) {
+                                Link(destination: openableURL) {
+                                    Image(systemName: "safari")
+                                        .iconButtonHitArea()
+                                        .padding(.trailing, 20)
+                                        .frame(maxHeight: .infinity)
+                                        .contentShape(.rect)
                                 }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Open website")
+                                .accessibilityIdentifier("open-website")
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowInsets(EdgeInsets())
+                        .contextMenu {
+                            Button {
+                                model.copyText(url, label: "Website")
+                            } label: {
+                                Label("Copy", systemImage: "doc.on.doc")
+                            }
+                            if let openableURL = VaultLogic.convertToOpenableURL(url) {
                                 ShareLink(item: openableURL)
                             }
-                            .accessibilityIdentifier("open-website")
-                        } else {
-                            Text(url)
                         }
                     }
+                } header: {
+                    Text(item.isServer ? "Admin console" : item.allURL.count == 1 ? "Website" : "Websites")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if !item.allAndroidApp.isEmpty {
@@ -203,35 +247,42 @@ struct ItemDetailView: View {
                     }
                 } header: {
                     Text(item.allAndroidApp.count == 1 ? "Android app" : "Android apps")
+                        .foregroundStyle(.themeSecondary)
                 } footer: {
                     Text("Linked on an Android phone. AutoFill there offers this login in these apps.")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if !item.allPasskey.isEmpty {
-                Section("Passkeys") {
+                Section {
                     ForEach(item.allPasskey) { passkey in
                         buildPasskeyRow(passkey)
                     }
+                } header: {
+                    Text("Passkeys")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if !item.notes.isEmpty && !item.isSecureNote {
                 Section {
-                    Text(item.notes)
-                        .textSelection(.enabled)
-                        .contextMenu {
-                            Button {
-                                copy(fieldName: "notes", label: "Notes")
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                            }
-                            Button {
-                                copyReference(fieldName: "notes")
-                            } label: {
-                                Label("Copy Secret Reference", systemImage: "terminal")
-                            }
+                    CopyFieldButton(label: "notes", value: item.notes, copy: { copy(fieldName: "notes", label: "Notes") }) {
+                        Text(item.notes)
+                    }
+                    .contextMenu {
+                        Button {
+                            copy(fieldName: "notes", label: "Notes")
+                        } label: {
+                            Label("Copy", systemImage: "doc.on.doc")
                         }
+                        Button {
+                            copyReference(fieldName: "notes")
+                        } label: {
+                            Label("Copy secret reference", systemImage: "terminal")
+                        }
+                    }
                 } header: {
                     Text("Notes")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if isWritable && item.canConvertToSecureNote {
@@ -245,6 +296,7 @@ struct ItemDetailView: View {
                     .accessibilityIdentifier("convert-to-secure-note")
                 } footer: {
                     Text("This login has no username, password or website. As a secure note, it opens straight to its notes and fields.")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
             if let referenceField = getReferenceField(item: item) {
@@ -257,7 +309,8 @@ struct ItemDetailView: View {
                     .foregroundStyle(.primary)
                     .accessibilityIdentifier("copy-secret-reference")
                 } footer: {
-                    Text("A hisar:// reference to the \(referenceField), for hisar run and hisar read. Touch and hold a field for its own reference.")
+                    Text("For hisar run and hisar read on your Mac.")
+                        .foregroundStyle(.themeSecondary)
                 }
             }
         }
@@ -269,27 +322,21 @@ struct ItemDetailView: View {
     @ViewBuilder
     private func buildServerSection(server: ItemServer) -> some View {
         if !server.host.isEmpty || !server.port.isEmpty || !server.sshKeyID.isEmpty {
-            Section("Server") {
+            Section {
                 if !server.host.isEmpty {
                     SecretFieldRow(
-                        label: ServerFieldName.host, value: server.address, isConcealed: false, isRevealed: true, toggleReveal: nil,
+                        label: ServerFieldName.host, value: server.host, isConcealed: false, isRevealed: true, toggleReveal: nil,
                         copy: { copy(fieldName: ServerFieldName.host, label: ServerFieldName.host) },
                         copyReference: { copyReference(fieldName: ServerFieldName.host) }
                     )
                 }
                 if !server.port.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        SecretFieldRow(
-                            label: ServerFieldName.port, value: server.port, isConcealed: false, isRevealed: true, toggleReveal: nil,
-                            copy: { copy(fieldName: ServerFieldName.port, label: ServerFieldName.port) },
-                            copyReference: { copyReference(fieldName: ServerFieldName.port) }
-                        )
-                        if !server.portWarning.isEmpty {
-                            Text(server.portWarning)
-                                .font(.footnote)
-                                .foregroundStyle(.orange)
-                        }
-                    }
+                    SecretFieldRow(
+                        label: ServerFieldName.port, value: server.port, isConcealed: false, isRevealed: true, toggleReveal: nil,
+                        copy: { copy(fieldName: ServerFieldName.port, label: ServerFieldName.port) },
+                        copyReference: { copyReference(fieldName: ServerFieldName.port) },
+                        warning: server.portWarning
+                    )
                 }
                 if !server.sshKeyID.isEmpty {
                     if server.sshKeyTitle.isEmpty {
@@ -311,6 +358,9 @@ struct ItemDetailView: View {
                         .accessibilityIdentifier("server-ssh-key")
                     }
                 }
+            } header: {
+                Text("Server")
+                    .foregroundStyle(.themeSecondary)
             }
         }
     }
@@ -333,6 +383,7 @@ struct ItemDetailView: View {
                         copy: { copy(fieldName: "password", label: "Password") },
                         copyReference: { copyReference(fieldName: "password") }
                     )
+                    ItemPasswordStrengthMeter(password: item.password)
                 }
                 if item.hasOneTimePassword {
                     OneTimeCodeRow(vaultID: vaultID, itemID: item.id) {
@@ -357,8 +408,6 @@ struct ItemDetailView: View {
         return item.password.isEmpty ? nil : "password"
     }
 
-    /// The line under the title: the category, or a card's, identity's, API credential's, address's or software license's
-    /// summary.
     /// A database's engine, by its name, host, port, name and options, each with copy and copy reference.
     private func buildDatabaseSection(database: ItemDatabase) -> some View {
         buildNamedSection(title: "Database", emptyText: "This database has no details yet.", allRow: [
@@ -380,18 +429,20 @@ struct ItemDetailView: View {
                 copy: { copy(fieldName: DatabaseFieldName.connectionString, label: "Connection string") },
                 copyReference: { copyReference(fieldName: DatabaseFieldName.connectionString) }
             )
-            .accessibilityIdentifier("database-connection-string")
         } footer: {
             Text("Built from the fields above, so it always has the current password.")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
+    /// The line under the title: the category, or a card's, identity's, address's, software license's, server's or
+    /// database's summary. An API credential's summary repeats its Service and Host rows, so it shows the category.
     private func describeCategory(item: ItemDetail) -> String {
         if item.isSSHKey { return "SSH key" }
         if item.isSecureNote { return "Secure note" }
         if item.isCreditCard { return (item.card ?? ItemCard()).summary }
         if item.isIdentity { return (item.identity ?? ItemIdentity()).summary }
-        if item.isAPICredential { return (item.apiCredential ?? ItemAPICredential()).summary }
+        if item.isAPICredential { return "API credential" }
         if item.isAddress { return (item.address ?? ItemAddress()).summary }
         if item.isSoftwareLicense { return (item.softwareLicense ?? ItemSoftwareLicense()).summary }
         if item.isServer { return (item.server ?? ItemServer()).summary(username: item.username) }
@@ -483,24 +534,18 @@ struct ItemDetailView: View {
                     .foregroundStyle(.themeSecondary)
             }
             ForEach(allShownRow, id: \.label) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    SecretFieldRow(
-                        label: row.label, value: row.value, isConcealed: row.isConcealed,
-                        isRevealed: !row.isConcealed || allRevealedFieldName.contains(row.label),
-                        toggleReveal: row.isConcealed ? { toggleReveal(fieldName: row.label) } : nil,
-                        copy: { copy(fieldName: row.label, label: row.label) },
-                        copyReference: { copyReference(fieldName: row.label) }
-                    )
-                    if !row.warning.isEmpty {
-                        Text(row.warning)
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
-                            .accessibilityIdentifier("card-warning-\(row.label)")
-                    }
-                }
+                SecretFieldRow(
+                    label: row.label, value: row.value, isConcealed: row.isConcealed,
+                    isRevealed: !row.isConcealed || allRevealedFieldName.contains(row.label),
+                    toggleReveal: row.isConcealed ? { toggleReveal(fieldName: row.label) } : nil,
+                    copy: { copy(fieldName: row.label, label: row.label) },
+                    copyReference: { copyReference(fieldName: row.label) },
+                    warning: row.warning
+                )
             }
         } header: {
             Text(title)
+                .foregroundStyle(.themeSecondary)
         }
     }
 
@@ -511,29 +556,36 @@ struct ItemDetailView: View {
                 Text("This note is empty.")
                     .foregroundStyle(.themeSecondary)
             } else {
-                Text(item.notes)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("secure-note-notes")
-                Button {
-                    copy(fieldName: "notes", label: "Notes")
-                } label: {
-                    Label("Copy notes", systemImage: "doc.on.doc")
+                CopyFieldButton(label: "notes", value: item.notes, identifier: "secure-note-notes", copy: { copy(fieldName: "notes", label: "Notes") }) {
+                    Text(item.notes)
                 }
-                .accessibilityIdentifier("copy-notes")
+                .contextMenu {
+                    Button {
+                        copy(fieldName: "notes", label: "Notes")
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        copyReference(fieldName: "notes")
+                    } label: {
+                        Label("Copy secret reference", systemImage: "terminal")
+                    }
+                }
             }
         } header: {
             Text("Note")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
     private func convertToSecureNote() async {
-        guard let item, let convertedItem = await model.convertToSecureNote(vaultID: vaultID, itemID: item.id) else { return }
+        guard let item, let convertedItem = await model.convertToSecureNote(vaultID: vaultID, itemID: item.id, onFailure: { actionErrorMessage = $0 }) else { return }
         self.item = convertedItem
     }
 
     @ViewBuilder
     private func buildSSHKeySection(item: ItemDetail) -> some View {
-        Section("SSH key") {
+        Section {
             LabeledContent("Key type", value: item.keyType)
             SecretFieldRow(
                 label: "Fingerprint", value: item.fingerprint, isConcealed: false, isRevealed: true, toggleReveal: nil,
@@ -545,6 +597,9 @@ struct ItemDetailView: View {
                 copy: { copy(fieldName: "public key", label: "Public key") },
                 copyReference: { copyReference(fieldName: "public key") }
             )
+        } header: {
+            Text("SSH key")
+                .foregroundStyle(.themeSecondary)
         }
     }
 
@@ -590,6 +645,7 @@ struct ItemDetailView: View {
                     passkeyToDelete = passkey
                 } label: {
                     Image(systemName: "trash")
+                        .iconButtonHitArea()
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.red)
@@ -614,74 +670,236 @@ struct ItemDetailView: View {
 
     private func deletePasskey(_ passkey: ItemPasskey) async {
         passkeyToDelete = nil
-        if let updatedItem = await model.deletePasskey(vaultID: vaultID, itemID: itemID, credentialID: passkey.credentialID) {
+        if let updatedItem = await model.deletePasskey(vaultID: vaultID, itemID: itemID, credentialID: passkey.credentialID, onFailure: { actionErrorMessage = $0 }) {
             item = updatedItem
         }
     }
 
     private func copy(fieldName: String, label: String) {
-        Task { await model.copyField(vaultID: vaultID, itemID: itemID, fieldName: fieldName, label: label) }
+        Task {
+            await model.copyField(vaultID: vaultID, itemID: itemID, fieldName: fieldName, label: label, onFailure: { actionErrorMessage = "Could not copy \(label). \($0)" })
+        }
     }
 
     private func copyReference(fieldName: String) {
-        Task { await model.copySecretReference(vaultID: vaultID, itemID: itemID, fieldName: fieldName) }
+        Task {
+            await model.copySecretReference(vaultID: vaultID, itemID: itemID, fieldName: fieldName, onFailure: { actionErrorMessage = "Could not copy the secret reference. \($0)" })
+        }
     }
 }
 
 struct SecretFieldRow: View {
     var label: String
+    var isCustomField = false
     var value: String
     var isConcealed: Bool
     var isRevealed: Bool
     var toggleReveal: (() -> Void)?
     var copy: () -> Void
     var copyReference: () -> Void
+    var warning = ""
 
     private var isHidden: Bool { isConcealed && !isRevealed }
 
+    private var actionLabel: String {
+        let firstWord = label.prefix { !$0.isWhitespace }
+        if isCustomField || (firstWord.count > 1 && firstWord == firstWord.uppercased()) { return label }
+        return label.prefix(1).lowercased() + label.dropFirst()
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(.footnote)
-                    .foregroundStyle(.themeSecondary)
-                Text(isHidden ? String(repeating: "•", count: 12) : value)
-                    .font(isConcealed ? .body.monospaced() : .body)
-                    .lineLimit(isConcealed ? 3 : 5)
-                    .textSelection(.enabled)
-                    .accessibilityLabel(isHidden ? "Hidden" : value)
-                    .accessibilityIdentifier("\(label.lowercased())-value")
+        HStack(spacing: 0) {
+            CopyFieldButton(label: actionLabel, value: isHidden ? "Hidden" : value, copy: copy) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(label)
+                        .font(.footnote)
+                        .foregroundStyle(.themeSecondary)
+                    Text(isHidden ? String(repeating: "•", count: 12) : value)
+                        .font(isConcealed ? .body.monospaced() : .body)
+                        .lineLimit(isConcealed ? 3 : 5)
+                    if !warning.isEmpty {
+                        Text(warning)
+                            .font(.footnote)
+                            .foregroundStyle(.themeWarning)
+                            .accessibilityIdentifier("card-warning-\(label)")
+                    }
+                }
             }
-            Spacer(minLength: 0)
             if let toggleReveal {
                 Button(action: toggleReveal) {
                     Image(systemName: isRevealed ? "eye.slash" : "eye")
                         .contentTransition(.symbolEffect(.replace))
+                        .iconButtonHitArea()
+                        .frame(maxHeight: .infinity)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(isRevealed ? "Hide \(label)" : "Reveal \(label)")
+                .accessibilityLabel(isRevealed ? "Hide \(actionLabel)" : "Reveal \(actionLabel)")
                 .accessibilityIdentifier("reveal-\(label.lowercased())")
             }
-            Button(action: copy) {
-                Image(systemName: "doc.on.doc")
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Copy \(label)")
-            .accessibilityIdentifier("copy-\(label.lowercased())")
+            CopyIconButton(copy: copy)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .listRowInsets(EdgeInsets())
         .foregroundStyle(.primary)
         .contextMenu {
             Button(action: copy) {
-                Label("Copy \(label)", systemImage: "doc.on.doc")
+                Label("Copy", systemImage: "doc.on.doc")
             }
             Button(action: copyReference) {
-                Label("Copy Secret Reference", systemImage: "terminal")
+                Label("Copy secret reference", systemImage: "terminal")
             }
             if let toggleReveal {
                 Button(action: toggleReveal) {
                     Label(isRevealed ? "Hide" : "Reveal", systemImage: isRevealed ? "eye.slash" : "eye")
                 }
             }
+        }
+    }
+}
+
+/// A field row's label and value, which copy the field on a tap. Assistive technology reads them as the button
+/// "Copy <label>" with the value, or "Hidden" for a secret that is not revealed.
+struct CopyFieldButton<Content: View>: View {
+    var label: String
+    var value: String
+    var identifier: String?
+    var copy: () -> Void
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Button(action: copy) {
+            content
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .accessibilityLabel("Copy \(label)")
+        .accessibilityValue(value)
+        .accessibilityIdentifier(identifier ?? "copy-\(label.lowercased())")
+    }
+}
+
+/// The copy icon at the end of a field row. The row's CopyFieldButton already copies for assistive technology.
+struct CopyIconButton: View {
+    var copy: () -> Void
+
+    var body: some View {
+        Button(action: copy) {
+            Image(systemName: "doc.on.doc")
+                .iconButtonHitArea()
+                .padding(.trailing, 20)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// An icon-only button's 44-point hit area, on its label: a borderless button takes taps only on its label.
+    func iconButtonHitArea() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+    }
+}
+
+private struct MoveItemSheet: View {
+    var sourceVaultID: String
+    var item: ItemDetail
+    var finish: (ItemDetail, String) -> Void
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var targetVaultID = ""
+
+    private var groups: [VaultDestinationGroup] {
+        OrganizationLogic.destinationGroups(model.moveDestinations(vaultID: sourceVaultID), organizations: model.allOrganization)
+    }
+    private var selected: VaultChoice? { groups.flatMap(\.destinations).first { $0.id == targetVaultID } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Move “\(item.title)” from \(model.findVault(vaultID: sourceVaultID)?.name ?? "this vault").")
+                }
+                if let error = model.errorMessage {
+                    Section { ErrorBanner(message: error) }
+                }
+                Picker("Move to", selection: $targetVaultID) {
+                    Text("Choose a vault").tag("")
+                    ForEach(groups) { group in
+                        Section(group.name) {
+                            ForEach(group.destinations) { destination in
+                                Text(destination.label).tag(destination.id)
+                            }
+                        }
+                    }
+                }
+                .accessibilityIdentifier("move-item-target")
+                if let selected {
+                    Section {
+                        Text(selected.context)
+                        Text("Everyone with access to the destination gains access to this item. People with source access but no destination access lose it on their next sync. Copies they retained independently cannot be revoked.")
+                        Text("hisar:// secret references that use the source vault's name need the new vault name.")
+                        if item.isServer, item.server?.sshKeyID.isEmpty == false {
+                            Text("The linked SSH key must exist in the destination vault or be selected again after moving.")
+                        }
+                    } header: {
+                        Text("Who has access")
+                            .foregroundStyle(.themeSecondary)
+                    }
+                    .accessibilityIdentifier("move-item-context")
+                }
+            }
+            .navigationTitle("Move to vault")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(model.isBusy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Move") {
+                        Task {
+                            if let moved = await model.moveItem(vaultID: sourceVaultID, itemID: item.id, targetVaultID: targetVaultID) {
+                                finish(moved, targetVaultID)
+                            }
+                        }
+                    }
+                    .disabled(selected == nil || model.isBusy)
+                    .accessibilityIdentifier("move-item-confirm")
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.isBusy)
+    }
+}
+
+struct ItemDetailHeader: View {
+    var item: ItemDetail
+    var subtitle: String
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(spacing: 14))
+        layout {
+            AppItemIcon(item: item, size: 56, maxSize: 56)
+                .dynamicTypeSize(.large)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.title2.weight(.bold))
+                    .accessibilityIdentifier("item-detail-title")
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.themeSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

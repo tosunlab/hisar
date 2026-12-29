@@ -1,5 +1,6 @@
 import { inject, type InjectionKey } from "vue";
 import type { IconName } from "./components/AppIcon.vue";
+import { unlockWithBiometric } from "./util";
 
 export type SettingsSectionID = "general" | "security" | "ssh" | "developer" | "browser" | "people" | "organizations" | "devices" | "export" | "account" | "help";
 
@@ -28,7 +29,7 @@ export const allSettingsSection: SettingsSection[] = [
       { id: "open-at-login", title: "Open Hisar at login", keywords: "startup login items menu bar launch" },
       { id: "version", title: "Check for updates", keywords: "version update release" },
       { id: "automatic-updates", title: "Automatically check for updates", keywords: "update daily" },
-      { id: "import", title: "Import from another password manager", keywords: "1password bitwarden csv chrome firefox safari edge export" },
+      { id: "password-generator", title: "Password generator", keywords: "generate random password length digits symbols copy" },
     ],
   },
   {
@@ -36,11 +37,12 @@ export const allSettingsSection: SettingsSection[] = [
     label: "Security",
     icon: "lock",
     allRow: [
-      { id: "touch-id", title: "Unlock with Touch ID", keywords: "biometric fingerprint unlock" },
-      { id: "auto-lock", title: "Auto-lock", keywords: "lock idle timeout clipboard minutes" },
+      { id: "touch-id", title: unlockWithBiometric(), keywords: "biometric fingerprint unlock" },
+      { id: "auto-lock", title: "Auto-lock", keywords: "lock idle timeout minutes" },
+      { id: "clipboard", title: "Clear copied values after 90 seconds", keywords: "clipboard copy clear" },
       { id: "change-master-password", title: "Change master password", keywords: "password change new rotate" },
       { id: "replace-secret-key", title: "Replace Secret Key", keywords: "secret key rotate new emergency kit leaked compromised" },
-      { id: "emergency-kit", title: "Emergency Kit", keywords: "secret key pdf recovery backup new device" },
+      { id: "emergency-kit", title: "Emergency Kit", keywords: "show copy scan qr secret key pdf recovery backup new device" },
     ],
   },
   {
@@ -52,7 +54,7 @@ export const allSettingsSection: SettingsSection[] = [
       { id: "ssh-remember", title: "Remember SSH approvals", keywords: "don't ask again hour until locks remember ssh approval duration" },
       { id: "compact-ssh-approvals", title: "Compact SSH approvals", keywords: "approval card notification dialog" },
       { id: "phone-approval", title: "Approve requests on my smart device", keywords: "phone iphone android smart device allow approvals approve requests" },
-      { id: "commit-signing", title: "Remember commit signing", keywords: "git signature sign gpg always asks rebase remember commit tag" },
+      { id: "commit-signing", title: "Set up commit signing and remember approvals", keywords: "git signature sign gpg always asks rebase remember commit tag setup commands ssh key" },
     ],
   },
   {
@@ -63,8 +65,8 @@ export const allSettingsSection: SettingsSection[] = [
       { id: "command-line-tool", title: "hisar command-line tool", keywords: "cli install uninstall path terminal" },
       { id: "command-line-integration", title: "Let the command-line tool use Hisar", keywords: "cli terminal approve session" },
       { id: "command-line-launchers", title: "Launchers", keywords: "raycast launcher approved apps revoke" },
-      { id: "coding-agents", title: "Coding agents", keywords: "hisar mcp claude code codex cursor omp tern plugin connect disconnect agent available to agents vaults" },
-      { id: "agent-sign-in", title: "Website sign-in", keywords: "login website computer use hermes cua accessibility password chrome brave edge" },
+      { id: "coding-agents", title: "Coding agents", keywords: "hisar mcp claude code codex hermes cursor omp tern plugin connect disconnect agent available to agents vaults use always permissions while hisar is locked" },
+      { id: "agent-sign-in", title: "Website sign-in", keywords: "login website computer use hermes cua accessibility password chrome chromium brave edge linux x11 xwayland" },
       { id: "agent-grants", title: "Allowed without asking", keywords: "coding agent remembered approval grant revoke always hour day" },
       { id: "agent-sessions", title: "Running agents", keywords: "omp coding agent session revoke remembered secrets" },
       { id: "agent-hosts", title: "Agent hosts", keywords: "tern omp app forget coding agent command-line approval" },
@@ -109,9 +111,12 @@ export const allSettingsSection: SettingsSection[] = [
   },
   {
     id: "export",
-    label: "Export",
+    label: "Import & Export",
     icon: "export",
-    allRow: [{ id: "export", title: "Export your data", keywords: "export backup json download data encrypted passphrase plain file" }],
+    allRow: [
+      { id: "import", title: "Import a Hisar export or another password manager", keywords: "hisar export .hisar json 1password 1pux bitwarden lastpass csv chrome firefox safari edge" },
+      { id: "export", title: "Export your data", keywords: "export backup json download data encrypted passphrase plain file" },
+    ],
   },
   {
     id: "account",

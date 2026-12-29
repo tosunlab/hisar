@@ -11,6 +11,7 @@ import type {
   BrowserStatus,
   CommandLineStatus,
   Device,
+  EmergencyKitStatus,
   ExportOptions,
   ExportRequest,
   ExportResult,
@@ -25,7 +26,9 @@ import type {
   ItemDetail,
   LauncherApp,
   LoginItemStatus,
+  MasterPasswordFeedback,
   PasswordConfig,
+  PasswordStrength,
   ShareInvitations,
   ShareLink,
   ShareLinkField,
@@ -49,6 +52,7 @@ import type {
   WaitingVaultKeys,
 } from "./api";
 import { getDomain } from "./util";
+import { canonicalServer } from "./signupPolicy";
 
 const previewParameter = new URLSearchParams(window.location.search);
 
@@ -71,6 +75,15 @@ let previewRecovery: PendingRecoverySummary[] = previewParameter.has("recovery")
       revision: 1,
     }]
   : [];
+
+let previewKit: EmergencyKitStatus | undefined = previewParameter.has("emergencyKit") || previewParameter.has("secretKey") ? {
+  operationId: "preview-signup", kind: previewParameter.get("kitKind") ?? "signup",
+  savedBy: previewParameter.get("savedBy") ?? "", postponedAt: "2026-10-01T00:00:00Z",
+  reminder: previewParameter.get("emergencyKit") ?? "new",
+  isAuthorized: previewParameter.get("kitAuthorized") !== "0",
+  isReminderHidden: false,
+} : undefined;
+let previewBiometricOffer = previewParameter.has("touchIdOffer");
 
 const allPreviewVault: VaultSummary[] = [
   { id: "personal", name: "Personal", type: "personal", role: "owner", itemCount: 0 },
@@ -284,6 +297,16 @@ function getInitialState(): string {
   return new URLSearchParams(window.location.search).get("state") ?? "unlocked";
 }
 
+let isPreviewSettingsWindowRequested = previewParameter.get("window") === "settings";
+
+function takePreviewSettingsWindowRequest(): string | null {
+  if (!isPreviewSettingsWindowRequested) {
+    return null;
+  }
+  isPreviewSettingsWindowRequested = false;
+  return previewParameter.get("settingsSection") ?? "";
+}
+
 let previewState = getInitialState();
 let previewSignedOutEmail = "alper@tryhisar.com";
 let isPreviewBiometricEnabled = new URLSearchParams(window.location.search).get("touchId") === "1";
@@ -299,8 +322,8 @@ const previewMinimumVersion = previewParameter.get("updateRequired");
 const previewUpdateRequired = previewMinimumVersion ? { currentVersion: "0.1.0", minimumVersion: previewMinimumVersion, updateURL: "https://tryhisar.com/download" } : null;
 const previewStatus = (): Status => ({
   state: previewState,
-  server: "https://eu.tryhisar.com",
-  email: previewState === "signed-out" ? previewSignedOutEmail : "alper@tryhisar.com",
+  server: previewParameter.get("fresh") === "1" && previewState === "signed-out" ? "" : "https://eu.tryhisar.com",
+  email: previewParameter.get("email") ?? (previewParameter.get("fresh") === "1" && previewState === "signed-out" ? "" : previewState === "signed-out" ? previewSignedOutEmail : "alper@tryhisar.com"),
   name: "Alper",
   biometricAvailable: true,
   biometricEnabled: isPreviewBiometricEnabled,
@@ -309,6 +332,8 @@ const previewStatus = (): Status => ({
   autoLockSeconds: previewAutoLockSeconds,
   signedOutReason: previewState === "signed-out" ? previewSignedOutReason : "",
   updateRequired: previewUpdateRequired,
+  emergencyKit: previewState === "signed-out" || !previewKit ? undefined : { ...previewKit },
+  biometricOfferAvailable: previewBiometricOffer && !isPreviewBiometricEnabled,
 });
 let isPreviewSSHConfigured = new URLSearchParams(window.location.search).get("sshConfigured") === "1";
 let isPreviewCompactApproval = new URLSearchParams(window.location.search).get("compact") === "1";
@@ -672,6 +697,7 @@ const previewAgentSignIn: AgentSignIn = {
   isEnabled: previewParameter.has("agentSignIn"),
   hasAccessibility: previewParameter.get("agentSignIn") !== "noAccess",
 };
+const previewAlwaysAgentAccessWhileLocked = { isAvailable: true, isEnabled: previewParameter.has("alwaysWhileLocked") };
 
 function buildPreviewVaultSummary(vault: VaultSummary): VaultSummary {
   return { ...vault, itemCount: allPreviewItemByVaultID[vault.id]?.length ?? 0 };
@@ -743,6 +769,28 @@ function exportPreviewData(request: ExportRequest): Promise<ExportResult> {
 
 const resolveAfterDelay = <Value>(value: Value): Promise<Value> => new Promise((resolve) => setTimeout(() => resolve(value), 80));
 
+// signUpPreview answers as core does after a clean sign-up: the account is open and its pending record waits for the kit.
+function signUpPreview(): Promise<SignUpResult> {
+  previewState = "unlocked";
+  previewKit = { operationId: "preview-signup", kind: "signup", savedBy: "", postponedAt: "", reminder: "new", isAuthorized: true, isReminderHidden: false };
+  previewBiometricOffer = true;
+  previewRecovery = [...previewRecovery.filter((entry) => entry.operationId !== "preview-signup"), {
+    operationId: "preview-signup",
+    kind: "signup",
+    origin: "https://eu.tryhisar.com",
+    accountId: "preview-account",
+    email: "alper@tryhisar.com",
+    name: "Alper",
+    phase: "delivery-pending",
+    kitSaved: false,
+    manualUnlock: false,
+    problems: [],
+    keychainProtected: true,
+    revision: 1,
+  }];
+  return resolveAfterDelay({ status: previewStatus(), secretKey: "H1-GVC2KA-T5XVY-JQZ1G-42CEY-1C23P-V5F89M", pendingOperationId: "preview-signup", setupState: "delivery-pending", problems: [] });
+}
+
 function createPreviewTerminalRequester(): Pick<
   ApprovalEvent,
   "requesterKind" | "appName" | "appIconURL" | "appPath" | "appSignature" | "appSigner" | "appWarning" | "allChainProcess"
@@ -769,7 +817,7 @@ const allPreviewSigningChainProcess = [
 ];
 
 // applyPreviewApp: &app=iterm (a commit signed in iTerm2), =vscode (Visual Studio Code's git), =unsigned (an "iTerm2" without a signature),
-// =background or =ssh (no app), with &appIcon=<url> for the icon.
+// =konsole (a Linux app its desktop entry names), =background or =ssh (no app), with &appIcon=<url> for the icon.
 function applyPreviewApp(event: ApprovalEvent): ApprovalEvent {
   const appIconURL = previewParameter.get("appIcon") ?? "";
   const allPreviewSigningChain =
@@ -808,6 +856,8 @@ function applyPreviewApp(event: ApprovalEvent): ApprovalEvent {
       };
     case "background":
       return { ...event, requesterKind: "background", appName: "A background process", appIconURL: "", appPath: "", appSignature: "", appSigner: "", allChainProcess: [...allPreviewSigningChain, { name: "nightly-release", commandLine: "/Users/developer/bin/nightly-release" }] };
+    case "konsole":
+      return { ...event, requesterKind: "desktop-app", appName: "Konsole", appIconURL, appPath: "", appSignature: "", appSigner: "", allChainProcess: [...allPreviewSigningChain, { name: "zsh", commandLine: "-zsh" }] };
     case "ssh":
       return { ...event, requesterKind: "ssh-session", appName: "An SSH session from 192.0.2.10", appIconURL: "", appPath: "", appSignature: "", appSigner: "", allChainProcess: [...allPreviewSigningChain, { name: "zsh", commandLine: "-zsh" }] };
   }
@@ -892,7 +942,7 @@ function createPreviewShareLinkFromRequest(request: ShareLinkRequest): ShareLink
   return createPreviewShareLink({ ...common, title: detail.title, vaultID: request.vaultID, itemID: request.itemID, fieldLabels });
 }
 
-const previewNoAgentChoice = { requiresPresence: false, allGrantDuration: [], grantDuration: "", grantScope: "", website: "", browserName: "", allLogin: [], loginIndex: 0 };
+const previewNoAgentChoice = { requiresPresence: false, allGrantDuration: [], grantDuration: "", grantScope: "", grantHolderScope: "", harnessProgramPath: "", harnessProgramEntrypoint: "", phoneApprovalState: previewParameter.get("phoneState") ?? "", website: "", browserName: "", allLogin: [], loginIndex: 0 };
 
 // createPreviewCommandLineApproval: &approval=cli, plus &cliLocked=1 (Touch ID unlocks) or &cliPassword=1 (master password unlocks),
 // &coverage=app (hisar without a terminal in a signed app) or =connection (in no app Hisar can verify).
@@ -923,8 +973,11 @@ function createPreviewCommandLineApproval(): ApprovalEvent {
     isCompact: false,
     isTouchIDApproval: previewParameter.get("noTouchID") !== "1",
     timeoutAt: new Date(Date.now() + 60_000).toISOString(),
+    timeoutMilliseconds: 60_000,
     terminalName: coverage === "terminal-session" ? "ttys003" : "",
     coverage,
+    allowance: "Read secrets and one-time codes\nAdd, change and delete items\nManage vaults, sharing, invitations, organizations and devices\nShare links and exports still ask each time.",
+    lifetime: "",
     isUnlockRequired: isLocked,
     isPasswordUnlock: previewParameter.get("cliPassword") === "1",
     isPhoneApproval: previewParameter.get("phone") === "1" && !isLocked,
@@ -946,6 +999,22 @@ function createPreviewCommandLineApproval(): ApprovalEvent {
   };
 }
 
+// applyPreviewLifetime words a command-line request's lifetime as describeCommandLineLifetime in desktop/agent does,
+// once &app= has named the app.
+function applyPreviewLifetime(event: ApprovalEvent): ApprovalEvent {
+  if (event.kind !== "command-line") {
+    return event;
+  }
+  switch (event.coverage) {
+    case "app":
+      return { ...event, lifetime: `until 10 minutes after the last request from ${event.appName}, or until Hisar locks` };
+    case "connection":
+      return { ...event, lifetime: "for this connection only, at most until 10 minutes after its last request or until Hisar locks" };
+    default:
+      return { ...event, lifetime: "until 10 minutes after this terminal’s last command, or until Hisar locks" };
+  }
+}
+
 // createPreviewSSHApproval is "Terminal wants to push to git.tryhisar.com"; the parameters below change it.
 function createPreviewSSHApproval(): ApprovalEvent {
   const isLocked = previewParameter.get("approvalLocked") === "1" || previewParameter.get("approvalPassword") === "1";
@@ -956,6 +1025,7 @@ function createPreviewSSHApproval(): ApprovalEvent {
     kind: "ssh-key",
     terminalName: "",
     coverage: "",
+    lifetime: "",
     isUnlockRequired: isLocked,
     isPasswordUnlock: previewParameter.get("approvalPassword") === "1",
     ...createPreviewTerminalRequester(),
@@ -981,6 +1051,7 @@ function createPreviewSSHApproval(): ApprovalEvent {
     isPhoneApproval: previewParameter.get("phone") === "1" && !isLocked,
     isTooLongForPhone: previewParameter.get("phone") === "long" && !isLocked,
     timeoutAt: new Date(Date.now() + 60_000).toISOString(),
+    timeoutMilliseconds: 60_000,
     allSecretName: [],
     moreSecretCount: 0,
     agentName: "",
@@ -1021,6 +1092,7 @@ function createPreviewAgentApproval(kind: string): ApprovalEvent {
     isPhoneApproval: previewParameter.get("phone") === "1" && !isLocked,
     isTooLongForPhone: previewParameter.get("phone") === "long" && !isLocked,
     requiresPresence: true,
+    grantHolderScope: "connection",
   };
   const allGrantDuration = ["once", "hour"];
   if (kind === "run") {
@@ -1033,7 +1105,7 @@ function createPreviewAgentApproval(kind: string): ApprovalEvent {
       allSecretName: ["Work › Postgres staging › password", "Work › Stripe › api key"],
       allGrantDuration,
       grantDuration: "once",
-      grantScope: "A longer choice covers only these secrets.",
+      grantScope: "A longer choice lets Claude Code run any command with these secrets, in any folder, without asking again.",
       isConnectionApproval: false,
     };
   }
@@ -1075,6 +1147,9 @@ function createPreviewHarnessApproval(kind: string): ApprovalEvent {
     agentName: "omp in Tern",
     harnessName: "omp",
     agentNameSource: kind === "unsigned" ? "process" : "signature",
+    grantHolderScope: "harness",
+    harnessProgramPath: kind === "unsigned" ? "/opt/homebrew/bin/bun" : "",
+    harnessProgramEntrypoint: kind === "unsigned" ? "script:/Users/alice/.bun/bin/omp" : "",
     projectName: "hisarapp-core",
     projectPath: "~/Chore/hisarapp-core",
     clientName: "hisar",
@@ -1108,17 +1183,22 @@ function createPreviewHarnessApproval(kind: string): ApprovalEvent {
     workingDirectory: "~/Chore/hisarapp-core",
     allSecretName: ["Agents › Deploy token › password"],
     allGrantDuration: ["once", "hour", "day", "always"],
-    grantScope: "A longer choice covers only this secret.",
+    grantScope: "A longer choice lets omp in Tern run any command with this secret, in any folder, without asking again.",
   };
 }
 
 // createPreviewSignInApproval: &approval=sign-in (Hermes signs in to tosunlab.com in Google Chrome with one login), &logins=2 (the user
-// picks one), &agentLocked=1 (Hisar unlocks first, before it lists logins), &noTouchID=1 (the master password approves).
+// picks one; any larger number lists that many), &agentLocked=1 (Hisar unlocks first, before it lists logins), &noTouchID=1 (the master
+// password approves).
 function createPreviewSignInApproval(): ApprovalEvent {
   const isLocked = previewParameter.get("agentLocked") === "1";
   const allLogin = [{ vaultName: "Agents", title: "Tosun Lab", username: "user@example.com" }];
-  if (previewParameter.get("logins") === "2") {
+  const loginCount = Number(previewParameter.get("logins") ?? "1");
+  if (loginCount >= 2) {
     allLogin.push({ vaultName: "Agents", title: "Tosun Lab admin", username: "ops@example.com" });
+  }
+  for (let index = 3; index <= loginCount; index++) {
+    allLogin.push({ vaultName: "Agents", title: `Tosun Lab ${index}`, username: `user${index}@example.com` });
   }
   return {
     ...createPreviewHarnessApproval("run"),
@@ -1156,7 +1236,7 @@ function createPreviewSignInApproval(): ApprovalEvent {
 // plus &approvalLocked=1 (Touch ID unlocks), &approvalPassword=1 (master password unlocks), &compact=1, &forwarded=1, &noTouchID=1,
 // &phone=1 (the account's smart device can approve too).
 function listAllPreviewApproval(): ApprovalEvent[] {
-  return listAllPreviewApprovalWithoutApp().map(applyPreviewApp);
+  return listAllPreviewApprovalWithoutApp().map(applyPreviewApp).map(applyPreviewLifetime);
 }
 
 function listAllPreviewApprovalWithoutApp(): ApprovalEvent[] {
@@ -1273,9 +1353,11 @@ const previewBrowserStatus: BrowserStatus = {
 };
 
 // updates=development: a build without Sparkle; updates=signed-out: no session to check with; updates=notify: a Linux
-// build that has not checked yet; updates=available: one that found a newer version.
+// build that has not checked yet; updates=available: one that found a newer version to download; updates=appimage and
+// updates=deb: one that found it and installs it.
 const previewUpdateMode = previewParameter.get("updates") ?? "";
-const isPreviewNotifyOnly = previewUpdateMode === "notify" || previewUpdateMode === "available";
+const isPreviewNotifyOnly = ["notify", "available", "appimage", "deb"].includes(previewUpdateMode);
+const isPreviewUpdateFound = ["available", "appimage", "deb"].includes(previewUpdateMode);
 const previewUpdateStatus: UpdateStatus = {
   version: previewUpdateMode === "development" ? "development" : "0.2.1",
   buildNumber: previewUpdateMode === "development" || isPreviewNotifyOnly ? "" : "2001",
@@ -1284,9 +1366,10 @@ const previewUpdateStatus: UpdateStatus = {
   isSignedIn: previewUpdateMode !== "signed-out",
   isAutomaticCheckEnabled: true,
   isNotifyOnly: isPreviewNotifyOnly,
-  hasChecked: previewUpdateMode === "available",
-  availableVersion: previewUpdateMode === "available" ? "0.3.0" : "",
-  downloadURL: previewUpdateMode === "available" ? "https://github.com/tosunlab/hisar/releases/tag/desktop-0.3.0" : "",
+  hasChecked: isPreviewUpdateFound,
+  availableVersion: isPreviewUpdateFound ? "0.3.0" : "",
+  downloadURL: isPreviewUpdateFound ? "https://github.com/tosunlab/hisar/releases/tag/desktop-0.3.0" : "",
+  installKind: previewUpdateMode === "appimage" || previewUpdateMode === "deb" ? previewUpdateMode : "",
 };
 
 // loginItem=requires-approval | not-registered | off | development
@@ -1452,6 +1535,8 @@ function buildPreviewImportProgress(): ImportProgress {
     leftBehindCount: allPreviewImportSkipped.length,
     isDone: previewImportRun.allQueued.length === 0,
     allFailed: [],
+    allSkipped: allPreviewImportSkipped,
+    allDuplicateOutcomes: [],
     isSourceKept: false,
   };
 }
@@ -1472,7 +1557,27 @@ function continuePreviewImport(): Promise<ImportProgress> {
   );
 }
 
+// The preview has no Go backend, so it rates by length and two common patterns; the app rates with core/item.
+function ratePreviewPassword(password: string): PasswordStrength {
+  const bits = /password|1234/i.test(password) ? 8 : password.length * 3;
+  if (password === "") return { level: "", label: "", bits: 0 };
+  if (bits < 40) return { level: "weak", label: "Weak", bits };
+  if (bits < 60) return { level: "fair", label: "Fair", bits };
+  if (bits < 90) return { level: "good", label: "Good", bits };
+  return { level: "strong", label: "Strong", bits };
+}
+
+function checkPreviewMasterPassword(password: string): MasterPasswordFeedback {
+  const strength = ratePreviewPassword(password);
+  const feedback = { ...strength, message: "A few random words you can remember make a strong master password.", isBlocking: false };
+  if (password !== "" && password.length < 10) return { ...feedback, message: "Use at least 10 characters.", isBlocking: true };
+  if (password !== "" && strength.bits < 28) return { ...feedback, message: "This password is too easy to guess. Add a few more words or characters.", isBlocking: true };
+  if (strength.level === "weak") return { ...feedback, message: "You can use it, but another word or a few more characters make it much harder to guess." };
+  return feedback;
+}
+
 export const previewApi = {
+  openEmergencyKit: () => Promise.reject(new Error("Opening an Emergency Kit requires the Mac app.")),
   listAllImportFormat: () =>
     resolveAfterDelay([
       { id: "1pux", name: "1Password export (.1pux)" },
@@ -1512,16 +1617,39 @@ export const previewApi = {
     previewState = "unlocked";
     return resolveAfterDelay(previewStatus());
   },
-  signUp: (): Promise<SignUpResult> => {
-    previewState = "unlocked";
-    return resolveAfterDelay({ status: previewStatus(), secretKey: "H1-GVC2KA-T5XVY-JQZ1G-42CEY-1C23P-V5F89M", pendingOperationId: "", setupState: "", problems: [] });
+  signUp: signUpPreview,
+  signUpWithoutInvite: signUpPreview,
+  getSignUpPolicy: (server: string) => previewParameter.get("policy") === "error"
+    ? Promise.reject(new Error(`Hisar can't reach ${server.replace(/^https:\/\//, "")}. Check your internet connection and the server address.`))
+    : resolveAfterDelay({ server: canonicalServer(server), host: server.replace(/^https:\/\//, ""), mode: previewParameter.get("policy") ?? "open" }),
+  authorizeNewAccountEmergencyKit: (password: string) => {
+    if (password.length < 10) return Promise.reject(new Error("The master password is incorrect."));
+    if (previewKit) previewKit.isAuthorized = true;
+    return Promise.resolve();
+  },
+  authorizeNewAccountEmergencyKitWithBiometric: () => {
+    if (previewKit) previewKit.isAuthorized = true;
+    return Promise.resolve();
+  },
+  revealNewAccountSecretKey: () => previewKit?.isAuthorized
+    ? Promise.resolve({ secretKey: "H1-GVC2KA-T5XVY-JQZ1G-42CEY-1C23P-V5F89M", qrPayload: "", qrCode: "" })
+    : Promise.reject(new Error("Unlock Hisar to save your Emergency Kit.")),
+  postponeNewAccountEmergencyKit: () => {
+    if (previewKit && !previewKit.postponedAt) previewKit.postponedAt = new Date().toISOString();
+    return Promise.resolve();
+  },
+  hideEmergencyKitReminder: () => {
+    if (previewKit) previewKit.isReminderHidden = true;
+    return Promise.resolve();
   },
   unlock: () => {
     previewState = "unlocked";
+    if (previewKit) previewKit.isAuthorized = true;
     return resolveAfterDelay(previewStatus());
   },
   lock: () => {
     previewState = "locked";
+    if (previewKit) { previewKit.isAuthorized = false; previewKit.isReminderHidden = false; }
     return resolveAfterDelay(previewStatus());
   },
   signOut: () => {
@@ -1648,6 +1776,7 @@ export const previewApi = {
     vault.readIssues = vault.readIssues?.filter((issue) => issue.itemId);
     return resolveAfterDelay(buildPreviewVaultSummary(vault));
   },
+  ratePassword: (password: string) => Promise.resolve(ratePreviewPassword(password)),
   generatePassword: (config: PasswordConfig) => {
     const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ" + (config.digits ? "23456789" : "") + (config.symbols ? "!@#$%^&*-_=+?" : "");
     const allRandom = crypto.getRandomValues(new Uint32Array(config.length || 24));
@@ -1911,6 +2040,7 @@ export const previewApi = {
     return resolveAfterDelay(undefined);
   },
   listAllPendingSSHApproval: () => resolveAfterDelay(listAllPreviewApproval()),
+  listMissingAgentKeys: () => resolveAfterDelay(previewParameter.has("missingAgentKey") ? [{ sessionID: 1, agentName: "omp" }] : []),
   respondApprovalWithPassword: (requestID: string, password: string) => {
     if (password !== "correct horse battery") {
       setTimeout(() => import("./approval").then(({ failApproval }) => failApproval(requestID, "Incorrect master password.")), 400);
@@ -1943,6 +2073,11 @@ export const previewApi = {
   setAgentSignInEnabled: (isEnabled: boolean) => {
     previewAgentSignIn.isEnabled = isEnabled;
     return resolveAfterDelay({ ...previewAgentSignIn });
+  },
+  getAlwaysAgentAccessWhileLocked: () => resolveAfterDelay({ ...previewAlwaysAgentAccessWhileLocked }),
+  setAlwaysAgentAccessWhileLocked: (isEnabled: boolean) => {
+    previewAlwaysAgentAccessWhileLocked.isEnabled = isEnabled;
+    return resolveAfterDelay({ ...previewAlwaysAgentAccessWhileLocked });
   },
   forgetAgentHost: (path: string, teamID: string) => {
     allPreviewAgentHost = allPreviewAgentHost.filter((host) => host.path !== path || host.teamID !== teamID);
@@ -2015,6 +2150,7 @@ export const previewApi = {
           return;
         }
         previewState = "unlocked";
+        if (previewKit) previewKit.isAuthorized = false;
         resolve(previewStatus());
       }, 1500);
     }),
@@ -2055,15 +2191,36 @@ export const previewApi = {
     return resolveAfterDelay(previewAgentStatus());
   },
   fitSSHApprovalWindow: () => Promise.resolve(),
+  // The preview runs in one browser tab, so Settings stays an overlay there. Its Settings window entry point,
+  // ?window=settings, opens at once at settingsSection (its last section without one), as if Go had asked it to.
+  showSettingsWindow: () => Promise.resolve(false),
+  hideSettingsWindow: () => Promise.resolve(),
+  takeSettingsWindowRequest: () => Promise.resolve(takePreviewSettingsWindowRequest()),
+  openInMainWindow: () => Promise.resolve(),
   setApprovalTouchIDFrame: () => Promise.resolve(),
   clearApprovalTouchIDFrame: () => Promise.resolve(),
   cancelApprovalTouchID: () => Promise.resolve(),
   cancelTouchIDPrompt: () => Promise.resolve(),
   hasNativeTouchIDView: false,
-  saveNewAccountEmergencyKit: () => resolveAfterDelay("/Users/you/Documents/Hisar Emergency Kit.pdf"),
+  saveNewAccountEmergencyKit: () => {
+    previewRecovery = previewRecovery.map((entry) => entry.operationId === "preview-signup" ? { ...entry, kitSaved: true } : entry);
+    if (previewKit) previewKit.savedBy = "file";
+    return resolveAfterDelay("/Users/you/Documents/Hisar Emergency Kit.pdf");
+  },
   saveEmergencyKit: (password: string) =>
     password.length < 4 ? Promise.reject(new Error("incorrect email, master password or Secret Key")) : resolveAfterDelay("/Users/you/Documents/Hisar Emergency Kit.pdf"),
-  forgetNewAccountSecretKey: () => Promise.resolve(),
+  revealSecretKey: (password: string) => password.length < 4
+    ? Promise.reject(new Error("incorrect email, master password or Secret Key"))
+    : resolveAfterDelay({"qrCode":"iVBORw0KGgoAAAANSUhEUgAAAUAAAAFAAQMAAAD3XjfpAAAABlBMVEX///8AAABVwtN+AAAEG0lEQVR42uyaQW7srBKFP8sDhiyBnZiNWWlHvTF7JyyBIQPL56kK5yb3zt7gl5pWyIx8aglTVJ06wO/4Hb/jPxtBkg4ddWGqs7b01Jmg5ZbbwmT/rW8IFgh7UF3iFZ8ybC5BQW0JqlOFeSRQCju5TrogqqycqDRa1lGn+tBzMPDQHo/6EVVJz3ImFe0NlngMCUqXbWElSVJLYW+Ei+ltQQhHmyRtEJ/aOAmlZV0O/h3hrw56SmmL7/Wzrr7XBgaf/Df3vDYIwNSmmusHa5SvGqRmk/wzXhwMhRzUptpnV4/HoDsas1Tn+n4gtNwmzz2PunpdkEB7m3TFHaLGAYNaDhdg8yePMuuE1DwAtH//3hBg0c6ko2Z91pU1bUDzT2Fw/V71ACBg2SNL+qywQiKpBOnwTfz8g70XaLttkkTSZoFb5gIeACYpLbuOA6awh8tElz5lVeHkTCTQ0YjX9ykcAQwKe5taVs8eD19zKF3X10kb8zggKSgcMgX5Kd9AfU024qGNlfcDQ5G1Lnv0nHlXBYkcrnD5Xm/jgH7g5GJ4iyezNlQa0CYdUh0KNPHR++NKPOOGJxSv16ZIvFSMA/qKvT3bmCWLx9Qc9fbzU+cbgiRTjy3XXgBmPQXyaKYn0oHAIO3BwvbwAqeyJmj2NzXiUSeNBBa4Q9djNJ3prgq558c4FOgqSvU+iUk6aelWI3KF/I5gEJYzD5vrLWlS/zxL3HnUdRzQq8Khi+wFwMwCqSVwhewd2zhgX7VtY/2AuKWNk4Z3NNiqtY0EGuSn8IobD0lnMkzqEfm96ncCFdTAciZgLanb3LffM3WHdRyw5XDLf9kpPJPU0l0VLh71MRJIJrtY9KrAmkC9nwEgPkcCwx4OS/bRwaQiqZD15ZGevB9IcifOnQFt0fTj3G1F9QYgbuOAlkjNLIhWmmX2FV6vMZub6WenOQIIbWFx3fusD0l3P2Pt5/FXc/by4H0XZBcQk82mExKY3NduKUXnm4JtAQ/cp9up9L226YUfTtzrg6G0+0KsPqwusKa5tAT0VX98B+7rg9DwWWtdTD+enL3TzHaxpM+vEjcEmMjhIltCkSrMApV+S6aLj+/++q1AiaWbbqzxWUhz8YOZGz+fcowABgXpCjsAcJ9C6FWBHy3AACCpQa8KH1H9kQ2to14VWAcCcSV1RXOvt3j23I/va3cBzrcE78wj86niaS1pain0VwQ7H39uKgYA70dfO0uU3FYsBjbuJzo/+pkBwK9HX93o7u9S3CpYwFc9FKj7FsgTfY9HU8hAlnT9vBp6L3APh9/4AWYWKBi8M9Xl78umMUAWsmRPOcpcvswCj2jVRx0IBF8g1jbHM7lDivaWG+S//fCXB/88+tKFv3X1dQeRG/Fbo7wX+Dt+x+/4P8b/BgDJaaF9o90vAgAAAABJRU5ErkJggg==","qrPayload":"HISARKIT1 eyJzZXJ2ZXIiOiJodHRwczovL3ByZXZpZXcuaGlzYXIudGVzdCIsImVtYWlsIjoicHJldmlld0BleGFtcGxlLmNvbSIsInNlY3JldEtleSI6IkgxLUdWQzJLQS1UNVhWWS1KUVoxRy00MkNFWS0xQzIzUC1WNUY4OU0ifQ","secretKey":"H1-GVC2KA-T5XVY-JQZ1G-42CEY-1C23P-V5F89M"}),
+  forgetNewAccountSecretKey: () => { previewBiometricOffer = false; return Promise.resolve(); },
+  acknowledgeNewAccountRecovery: () => {
+    if (!previewKit?.savedBy) {
+      return Promise.reject(new Error("finish setup and save the Emergency Kit before acknowledging delivery"));
+    }
+    previewRecovery = previewRecovery.filter((entry) => entry.operationId !== "preview-signup");
+    previewKit = undefined;
+    return resolveAfterDelay(undefined);
+  },
   listPendingRecovery: () => resolveAfterDelay(previewRecovery.map((entry) => ({ ...entry }))),
   resumePendingRecovery: (_operationID: string, password: string): Promise<SignUpResult> => {
     if (password.length < 4) return Promise.reject(new Error("The password could not open this preview recovery operation."));
@@ -2078,14 +2235,16 @@ export const previewApi = {
     previewRecovery = [];
     return Promise.resolve();
   },
+  checkMasterPassword: (password: string) => Promise.resolve(checkPreviewMasterPassword(password)),
   changeMasterPassword: (currentPassword: string) =>
     currentPassword.length < 4
       ? Promise.reject(new Error("the master password is not correct"))
       : resolveAfterDelay({ status: previewStatus(), secretKey: "", signedOutDeviceCount: 2, keychainError: "", localError: "" }),
-  replaceSecretKey: (password: string) =>
-    password.length < 4
-      ? Promise.reject(new Error("the master password is not correct"))
-      : resolveAfterDelay({ status: previewStatus(), secretKey: "H1-GVC2KA-8RW2N-QHT4M-0ZKXD-71BJE-P3SV6A", signedOutDeviceCount: 2, keychainError: "", localError: "" }),
+  replaceSecretKey: (password: string) => {
+    if (password.length < 4) return Promise.reject(new Error("the master password is not correct"));
+    previewKit = { operationId: "preview-replacement", kind: "replace-secret-key", savedBy: "", postponedAt: "", reminder: "new", isAuthorized: true, isReminderHidden: false };
+    return resolveAfterDelay({ status: previewStatus(), secretKey: "", signedOutDeviceCount: 2, keychainError: "", localError: "", pendingOperationId: previewKit.operationId, setupState: "delivery-pending" });
+  },
   previewAccountDeletion: () =>
     resolveAfterDelay({
       email: "alper@tryhisar.com",
@@ -2131,11 +2290,23 @@ export const previewApi = {
     return resolveAfterDelay({ ...previewBrowserStatus });
   },
   checkMinimumVersion: () => resolveAfterDelay(previewStatus()),
-  takePendingInvite: () => Promise.resolve(previewParameter.get("invite") ?? ""),
+  // &invite=<code> opens Create account with it; &invitation=organization|share and &email= make it the link of an invitation.
+  takePendingInvite: () => {
+    const invite = previewParameter.get("invite");
+    return Promise.resolve(
+      invite ? { invite, server: previewStatus().server, invitation: previewParameter.get("invitation") ?? "", email: previewParameter.get("email") ?? "" } : null,
+    );
+  },
   getUpdateStatus: () => resolveAfterDelay({ ...previewUpdateStatus }),
   checkForUpdates: () => {
     if (!previewUpdateStatus.isSignedIn) {
       return Promise.reject(new Error("sign in to check for updates"));
+    }
+    return resolveAfterDelay({ ...previewUpdateStatus });
+  },
+  installUpdate: () => {
+    if (previewUpdateStatus.installKind === "appimage") {
+      window.location.reload();
     }
     return resolveAfterDelay({ ...previewUpdateStatus });
   },

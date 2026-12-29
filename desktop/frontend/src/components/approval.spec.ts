@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import {
   createAgentApprovalEvent,
@@ -48,9 +48,101 @@ beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(approvalStore, { allApproval: [], failureMessage: "", isAuthorizing: false, isRemembered: true, isPasswordChosen: false, isExpanded: false });
   api.listAllPendingSSHApproval.mockResolvedValue([]);
+  api.getAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: true, isEnabled: false });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("SSHApprovalWindow", () => {
+  it.each([false, true])("explains Always while locked with the switch %s", async (isEnabled) => {
+    api.getAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: true, isEnabled });
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createSignInApprovalEvent({ allGrantDuration: ["once", "hour", "day", "always"] }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="approval-always-lock-note"]').exists()).toBe(false);
+    const fitCount = api.fitSSHApprovalWindow.mock.calls.length;
+    await wrapper.get('[data-testid="approval-grant-duration-menu"]').setValue("always");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-always-lock-note"]').text()).toBe(
+      isEnabled
+        ? "Agents can use this permission while Hisar is locked, until Hisar quits."
+        : "Hisar still asks after it locks; turn on “Use Always permissions while Hisar is locked” in Settings to allow it.",
+    );
+    expect(api.fitSSHApprovalWindow).toHaveBeenCalledTimes(fitCount + 1);
+    wrapper.unmount();
+  });
+
+  it("refits the Always warning when the locked-access setting arrives", async () => {
+    const setting = Promise.withResolvers<{ isAvailable: boolean; isEnabled: boolean }>();
+    api.getAlwaysAgentAccessWhileLocked.mockReturnValueOnce(setting.promise);
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createSignInApprovalEvent({ allGrantDuration: ["once", "hour", "day", "always"] }));
+    await flushPromises();
+    await wrapper.get('[data-testid="approval-grant-duration-menu"]').setValue("always");
+    await flushPromises();
+    const fitCount = api.fitSSHApprovalWindow.mock.calls.length;
+    setting.resolve({ isAvailable: true, isEnabled: true });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-always-lock-note"]').text()).toBe("Agents can use this permission while Hisar is locked, until Hisar quits.");
+    expect(api.fitSSHApprovalWindow).toHaveBeenCalledTimes(fitCount + 1);
+    wrapper.unmount();
+  });
+
+  it.each([false, true])("counts down to the hard deadline and keeps the denial visible, phone %s", async (isPhoneApproval) => {
+    vi.useFakeTimers({ now: new Date("2026-10-26T12:00:00.321Z") });
+    const lifetime = isPhoneApproval ? 95 : 43;
+    const wrapper = mount(SSHApprovalWindow);
+    expect(vi.getTimerCount()).toBe(0);
+    sendEvent("ssh-approval", createApprovalEvent({ isPhoneApproval, timeoutMilliseconds: lifetime * 1000, timeoutAt: new Date(Date.now() + lifetime * 1000).toISOString() }));
+    await flushPromises();
+    const expiry = () => wrapper.get('[data-testid="approval-expiry"]');
+    expect(expiry().text()).toBe(`Expires in ${lifetime} seconds`);
+    expect(expiry().classes()).not.toContain("is-warning");
+    await vi.advanceTimersByTimeAsync((lifetime - 10) * 1000);
+    expect(expiry().text()).toBe("Expires in 10 seconds");
+    expect(expiry().classes()).not.toContain("is-warning");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(expiry().text()).toBe("Expires in 9 seconds");
+    expect(expiry().classes()).toContain("is-warning");
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(expiry().text()).toBe("Expires in 1 second");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(expiry().text()).toBe(`No answer in ${lifetime} seconds.`);
+    expect(wrapper.get("h1").text()).toBe("Request denied");
+    expect(wrapper.find("button").exists()).toBe(false);
+    const responseCount = api.respondSSHApproval.mock.calls.length;
+    pressKey("Enter");
+    pressKey("Escape");
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenCalledTimes(responseCount);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(expiry().text()).toBe(`No answer in ${lifetime} seconds.`);
+    sendEvent("ssh-approval-closed", "request-1");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="ssh-approval"]').exists()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    wrapper.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("shows the countdown on compact cards and restores the next request's deadline", async () => {
+    vi.useFakeTimers({ now: new Date("2026-10-26T12:00:00Z") });
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ isCompact: true, timeoutMilliseconds: 2000, timeoutAt: new Date(Date.now() + 2000).toISOString() }));
+    sendEvent("ssh-approval", createApprovalEvent({ requestID: "request-2", timeoutAt: new Date(Date.now() + 60_000).toISOString() }));
+    await flushPromises();
+    expect(wrapper.get(".compact-card [data-testid='approval-expiry']").text()).toBe("Expires in 2 seconds");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(wrapper.get('[data-testid="approval-expiry"]').text()).toBe("No answer in 2 seconds.");
+    sendEvent("ssh-approval-closed", "request-1");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-expiry"]').text()).toBe("Expires in 58 seconds");
+    expect(wrapper.find(".expired-notice").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("takes the saved theme and follows a theme chosen in Settings", async () => {
     api.getTheme.mockResolvedValue({ appearance: "light", color: "purple" });
     const wrapper = mount(SSHApprovalWindow);
@@ -73,7 +165,7 @@ describe("SSHApprovalWindow", () => {
     expect(wrapper.find(".subtitle").text()).toBe("with your SSH key “Laptop key”");
     expect(wrapper.find('[data-testid="app-icon"]').attributes("src")).toBe("data:image/png;base64,AA==");
     expect(wrapper.findAll(".detail-line").map((line) => line.text())).toEqual(["git push origin main", "~/src/core · git.tryhisar.com:22"]);
-    expect(wrapper.find(".remember").text()).toBe("Don’t ask again for Terminal for 1 hour");
+    expect(wrapper.find(".remember").text()).toBe("Approve SSH requests from Terminal with this key for up to 1 hour Any host. Ends when Hisar locks.");
     expect((wrapper.find('input[name="isRemembered"]').element as HTMLInputElement).checked).toBe(true);
     expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toContain("Touch ID to approve");
     expect(wrapper.find('[data-testid="use-password"]').text()).toBe("or use your master password");
@@ -172,6 +264,69 @@ describe("SSHApprovalWindow", () => {
     wrapper.unmount();
   });
 
+  it("describes browser verification without an SSH or unlock instruction", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ kind: "passkey", appName: "Your browser", action: "use your passkey for github.com", keyTitle: "", target: "", isRememberable: false }));
+    await flushPromises();
+    expect(wrapper.get("h1").text()).toBe("Your browser wants to use your passkey for github.com");
+    expect(wrapper.get(".subtitle").text()).toBe("Confirm it is you to continue in your browser.");
+    wrapper.unmount();
+  });
+
+  it("opens compact details from the keyboard and focuses the full heading", async () => {
+    const wrapper = mount(SSHApprovalWindow, { attachTo: document.body });
+    sendEvent("ssh-approval", createApprovalEvent({ isCompact: true }));
+    await flushPromises();
+    const details = wrapper.get('[data-testid="show-approval-details"]');
+    expect(details.attributes("aria-expanded")).toBe("false");
+    (details.element as HTMLButtonElement).focus();
+    details.element.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    await flushPromises();
+    expect(wrapper.find(".compact-card").exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get("h1").element);
+    expect(wrapper.get('[data-testid="approval-details"]').text()).toContain("git push");
+    pressKey("Escape");
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenLastCalledWith("request-1", false, false);
+    wrapper.unmount();
+  });
+
+  it("leaves Return to the focused grant duration menu", async () => {
+    const wrapper = mount(SSHApprovalWindow, { attachTo: document.body });
+    sendEvent("ssh-approval", createAgentRunApprovalEvent({ isTouchIDApproval: false }));
+    await flushPromises();
+    const menu = wrapper.get('select[name="grantDuration"]').element;
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    const callsBefore = api.respondSSHApproval.mock.calls.length;
+    menu.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(api.respondSSHApproval).toHaveBeenCalledTimes(callsBefore);
+    wrapper.unmount();
+  });
+
+  it.each([false, true])("denies a queued request without changing the active request or its deadline, compact %s", async (isCompact) => {
+    vi.useFakeTimers({ now: new Date("2026-10-26T12:00:00Z") });
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ isCompact, timeoutAt: new Date(Date.now() + 60_000).toISOString() }));
+    sendEvent("ssh-approval", createApprovalEvent({ requestID: "request-2", appName: "Visual Studio Code", timeoutAt: new Date(Date.now() + 30_000).toISOString() }));
+    await flushPromises();
+    const queue = wrapper.get('[data-testid="approval-queue"]');
+    expect(queue.text()).toContain("Visual Studio Code");
+    expect(queue.text()).toContain("push to git.tryhisar.com");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(queue.text()).toContain("Expires in 28 seconds");
+    await queue.get("button").trigger("click");
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenLastCalledWith("request-2", false, false);
+    expect(api.respondSSHApproval).toHaveBeenCalledTimes(2);
+    expect(approvalStore.isAuthorizing).toBe(true);
+    expect(wrapper.get('[data-testid="approval-app"]').text()).toContain("Terminal");
+    expect(wrapper.find(".compact-card").exists()).toBe(isCompact);
+    expect(wrapper.get('[data-testid="approval-expiry"]').text()).toBe("Expires in 58 seconds");
+    expect(wrapper.find('[data-testid="approval-queue"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("unlocks a locked Hisar with Touch ID", async () => {
     const wrapper = mount(SSHApprovalWindow);
     sendEvent("ssh-approval", createApprovalEvent({ isUnlockRequired: true, keyTitle: "" }));
@@ -259,7 +414,7 @@ describe("SSHApprovalWindow", () => {
     const denyButton = wrapper.find('[data-testid="deny-approval"]');
     expect(denyButton.classes()).toContain("primary");
     expect(document.activeElement).toBe(denyButton.element);
-    expect(wrapper.find('[data-testid="authorize-approval"]').text()).toBe("Allow once");
+    expect(wrapper.find('[data-testid="authorize-approval"]').text()).toBe("Approve once");
     await wrapper.find('[data-testid="authorize-approval"]').trigger("click");
     await flushPromises();
     expect(api.respondSSHApproval).toHaveBeenCalledWith("forwarded-1", true, false);
@@ -277,12 +432,12 @@ describe("SSHApprovalWindow", () => {
     const wrapper = mount(SSHApprovalWindow);
     sendEvent("ssh-approval", createApprovalEvent({ rememberPeriod: "until Hisar locks" }));
     await flushPromises();
-    expect(wrapper.find(".remember").text()).toBe("Don’t ask again for Terminal until Hisar locks");
+    expect(wrapper.find(".remember").text()).toBe("Approve SSH requests from Terminal with this key until Hisar locks Any host.");
     expect(api.respondSSHApproval).toHaveBeenCalledWith("request-1", true, true);
     sendEvent("ssh-approval-closed", "request-1");
     sendEvent("ssh-approval", createApprovalEvent({ requestID: "request-2", isCompact: true, rememberPeriod: "until Hisar locks" }));
     await flushPromises();
-    expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toBe("Touch ID to allow until Hisar locks");
+    expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toBe("Touch ID to approve until Hisar locks");
     wrapper.unmount();
   });
 
@@ -292,7 +447,7 @@ describe("SSHApprovalWindow", () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="approval-compact-title"]').text()).toBe("Terminal · Push");
     expect(wrapper.find(".compact-subtitle").text()).toBe("git.tryhisar.com with “Laptop key”");
-    expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toBe("Touch ID to allow for 1 hour");
+    expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toBe("Touch ID to approve for 1 hour");
     expect(wrapper.find("h1").exists()).toBe(false);
     expect(api.respondSSHApproval).toHaveBeenCalledWith("request-1", true, true);
     expect(api.fitSSHApprovalWindow).toHaveBeenLastCalledWith(true, expect.any(Number));
@@ -310,6 +465,9 @@ describe("SSHApprovalWindow", () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="approval-touch-id"]').text()).toContain("Touch ID to approve");
     expect(wrapper.find('[data-testid="approval-phone"]').text()).toBe("or approve on your smart device");
+    expect(wrapper.findAll('.request-header [data-testid="approval-phone"]')).toHaveLength(1);
+    expect(wrapper.find('.footer-bar [data-testid="approval-phone"]').exists()).toBe(false);
+    expect(wrapper.get('.touch-id-text [data-testid="use-password"]').text()).toBe("or use your master password");
     sendEvent("ssh-approval-closed", "request-1");
     await flushPromises();
     expect(wrapper.find('[data-testid="ssh-approval"]').exists()).toBe(false);
@@ -339,6 +497,8 @@ describe("SSHApprovalWindow", () => {
     sendEvent("ssh-approval", createApprovalEvent({ isTooLongForPhone: true }));
     await flushPromises();
     expect(wrapper.find('[data-testid="approval-phone"]').text()).toBe("This request is too long to approve on your phone.");
+    expect(wrapper.find('.request-header [data-testid="approval-phone"]').exists()).toBe(true);
+    expect(wrapper.find('.footer-bar [data-testid="approval-phone"]').exists()).toBe(false);
     sendEvent("ssh-approval-closed", "request-1");
     await flushPromises();
 
@@ -407,7 +567,14 @@ describe("SSHApprovalWindow", () => {
     const wrapper = mount(SSHApprovalWindow);
     sendEvent(
       "ssh-approval",
-      createCommandLineApprovalEvent({ appName: "Visual Studio Code", appPath: "/Applications/Visual Studio Code.app", terminalName: "", coverage: "app", isUnlockRequired: true }),
+      createCommandLineApprovalEvent({
+        appName: "Visual Studio Code",
+        appPath: "/Applications/Visual Studio Code.app",
+        terminalName: "",
+        coverage: "app",
+        lifetime: "until 10 minutes after the last request from Visual Studio Code, or until Hisar locks",
+        isUnlockRequired: true,
+      }),
     );
     await flushPromises();
     expect(wrapper.find("#approval-title").text()).toBe("hisar in Visual Studio Code wants to use Hisar");
@@ -430,13 +597,16 @@ describe("SSHApprovalWindow", () => {
         appSigner: "",
         terminalName: "",
         coverage: "connection",
+        lifetime: "for this connection only, at most until 10 minutes after its last request or until Hisar locks",
         isUnlockRequired: true,
       }),
     );
     await flushPromises();
     expect(wrapper.find("#approval-title").text()).toBe("hisar in a background process wants to use Hisar");
     expect(wrapper.find('[data-testid="approval-unlock-note"]').text()).toBe("Hisar is locked; unlocking it also approves this connection.");
-    expect(wrapper.find('[data-testid="approval-duration"]').text()).toBe("Lasts for this connection only; Hisar cannot verify the app it comes from.");
+    expect(wrapper.find('[data-testid="approval-duration"]').text()).toBe(
+      "Lasts for this connection only, at most until 10 minutes after its last request or until Hisar locks.",
+    );
     wrapper.unmount();
   });
 
@@ -570,10 +740,12 @@ describe("SSHApprovalWindow", () => {
     expect(wrapper.findAll('[data-testid="approval-secrets"] li').map((line) => line.text())).toEqual(["Work › Stripe › api key", "Work › Postgres staging › password"]);
     expect(wrapper.find(".remember").exists()).toBe(false);
     const menu = wrapper.find('[data-testid="approval-grant-duration-menu"]');
+    expect(menu.attributes("aria-label")).toBe("How long to approve it");
+    expect(wrapper.get('[data-testid="approval-grant-duration"] label').text()).toContain("Approve for");
     expect(menu.findAll("option").map((option) => option.text())).toEqual(["Only this time", "For 1 hour"]);
     expect((menu.element as HTMLSelectElement).value).toBe("once");
     expect(wrapper.find('[data-testid="approval-grant-note"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="approval-grant-scope"]').text()).toBe("A longer choice covers only these secrets.");
+    expect(wrapper.find('[data-testid="approval-grant-scope"]').text()).toBe("A longer choice lets Claude Code run any command with these secrets, in any folder, without asking again.");
     expect(api.respondSSHApproval).toHaveBeenCalledWith("agent-run-1", true, false);
     await menu.setValue("hour");
     expect(api.setSSHApprovalGrantDuration).toHaveBeenCalledWith("agent-run-1", "hour");
@@ -609,6 +781,62 @@ describe("SSHApprovalWindow", () => {
     wrapper.unmount();
   });
 
+  it("replaces the phone sending note after failure without restarting Touch ID", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    const event = createAgentRunApprovalEvent({ isPhoneApproval: true, phoneApprovalState: "pending" });
+    sendEvent("ssh-approval", event);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-phone"]').text()).toBe("Sending to your smart device…");
+    await wrapper.get('select[name="grantDuration"]').setValue("hour");
+    const responseCount = api.respondSSHApproval.mock.calls.length;
+    sendEvent("ssh-approval", { ...event, phoneApprovalState: "failed" });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-phone"]').text()).toBe("Could not send this request to your smart device. Approve or deny on this Mac.");
+    expect(approvalStore.grantDuration).toBe("hour");
+    expect(api.respondSSHApproval).toHaveBeenCalledTimes(responseCount);
+    expect(approvalStore.allApproval).toHaveLength(1);
+    await wrapper.get('[data-testid="deny-approval"]').trigger("click");
+    expect(api.respondSSHApproval).toHaveBeenLastCalledWith(event.requestID, false, false);
+    wrapper.unmount();
+  });
+
+  it.each([true, false])("discloses the unsigned agent program without substituting the client path, available %s", async (available) => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createHarnessApprovalEvent({
+      agentNameSource: "process",
+      harnessProgramPath: available ? "/opt/homebrew/bin/bun" : "",
+      harnessProgramEntrypoint: available ? "script:/Users/alice/omp/main.ts" : "",
+    }));
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-agent-verification"]').text()).toContain("not a verified signature");
+    expect(wrapper.get('[data-testid="approval-signer"]').text()).toMatch(/^Host app/);
+    const details = wrapper.get('[data-testid="approval-agent-program"]');
+    expect(details.get("summary").text()).toBe("Agent program details");
+    expect(details.text()).not.toContain("/Applications/Hisar.app/Contents/Helpers/hisar");
+    expect(details.text()).toContain(available ? "script:/Users/alice/omp/main.ts" : "details are unavailable");
+    wrapper.unmount();
+  });
+
+  it.each(["harness", "session", "connection"])("describes the selected grant lifetime for its %s holder", async (scope) => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createHarnessApprovalEvent({ grantHolderScope: scope, allGrantDuration: ["once", "hour", "day", "always"] }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="approval-grant-note"]').exists()).toBe(false);
+    await wrapper.get('select[name="grantDuration"]').setValue("hour");
+    const note = wrapper.get('[data-testid="approval-grant-note"]');
+    expect(note.text()).toContain("Locking pauses access");
+    expect(note.text()).toContain("1 hour");
+    expect(note.text()).toContain("Settings → Developer tools → Coding agents → Allowed without asking");
+    if (scope === "harness") {
+      expect(note.text()).toContain("Saved for omp across sessions and Hisar restarts");
+      await wrapper.get('select[name="grantDuration"]').setValue("always");
+      expect(note.text()).toContain("Until you revoke it or sign out.");
+    } else {
+      expect(note.text()).toContain(scope === "session" ? "when this agent session ends" : "when this connection ends");
+    }
+    wrapper.unmount();
+  });
+
   it("shows where a sign-in goes and the login, and keeps the choice in the menu", async () => {
     const wrapper = mount(SSHApprovalWindow);
     sendEvent("ssh-approval", createSignInApprovalEvent());
@@ -626,26 +854,50 @@ describe("SSHApprovalWindow", () => {
     wrapper.unmount();
   });
 
-  it("lets the user pick the login when several are saved for the website", async () => {
+  it("lets the user pick the login when several are saved for the website, by username first", async () => {
     const wrapper = mount(SSHApprovalWindow);
     sendEvent(
       "ssh-approval",
       createSignInApprovalEvent({
         allLogin: [
-          { vaultName: "Agents", title: "Tosun Lab", username: "user@example.com" },
-          { vaultName: "Agents", title: "Tosun Lab admin", username: "ops@example.com" },
+          { vaultName: "Production engineering and infrastructure operations", title: "Tosun Lab administrator", username: "first-admin@example.com" },
+          { vaultName: "Production engineering and infrastructure operations", title: "Tosun Lab administrator", username: "second-admin@example.com" },
         ],
       }),
     );
     await flushPromises();
-    expect(wrapper.findAll('[data-testid^="approval-login-"] .login-text').map((login) => login.text())).toEqual([
-      "Agents › Tosun Lab, user@example.com",
-      "Agents › Tosun Lab admin, ops@example.com",
+    expect(wrapper.findAll('[data-testid^="approval-login-"] .login-username').map((line) => line.text())).toEqual(["first-admin@example.com", "second-admin@example.com"]);
+    expect(wrapper.findAll('[data-testid^="approval-login-"] .login-item').map((line) => line.text())).toEqual([
+      "Production engineering and infrastructure operations › Tosun Lab administrator",
+      "Production engineering and infrastructure operations › Tosun Lab administrator",
     ]);
+    expect(wrapper.find('[data-testid="approval-login-1"] input').attributes("aria-label")).toBe(
+      "second-admin@example.com, Production engineering and infrastructure operations › Tosun Lab administrator",
+    );
     expect((wrapper.find('[data-testid="approval-login-0"] input').element as HTMLInputElement).checked).toBe(true);
     await wrapper.find('[data-testid="approval-login-1"] input').setValue(true);
     expect(api.setSSHApprovalLogin).toHaveBeenCalledWith("sign-in-1", 1);
     expect(approvalStore.loginIndex).toBe(1);
+    wrapper.unmount();
+  });
+
+  it("scrolls many logins inside the dialog and keeps the password form and Deny outside the scrolling part", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    const allLogin = Array.from({ length: 12 }, (_, index) => ({ vaultName: "Agents", title: `Tosun Lab ${index + 1}`, username: `user${index + 1}@example.com` }));
+    sendEvent("ssh-approval", createSignInApprovalEvent({ allLogin, isTouchIDApproval: false }));
+    await flushPromises();
+    const body = wrapper.get('[data-testid="approval-body"]').element as HTMLElement;
+    expect(wrapper.findAll('[data-testid^="approval-login-"] input').every((login) => body.contains(login.element))).toBe(true);
+    for (const testID of ["approval-password", "submit-password", "deny-approval"]) {
+      expect(body.contains(wrapper.get(`[data-testid="${testID}"]`).element), testID).toBe(false);
+    }
+
+    Object.defineProperties(body, { scrollHeight: { value: 709 }, clientHeight: { value: 481 } });
+    vi.spyOn(wrapper.get(".approval-content").element, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 480, 700));
+    approvalStore.failureMessage = "Wrong master password.";
+    await flushPromises();
+    expect(api.fitSSHApprovalWindow).toHaveBeenLastCalledWith(false, 928);
+    expect(body.contains(wrapper.get('[role="alert"]').element)).toBe(false);
     wrapper.unmount();
   });
 
@@ -757,11 +1009,27 @@ describe("SSHApprovalWindow app attribution", () => {
     expect(wrapper.find("h1").text()).toBe("A background process wants to push to git.tryhisar.com");
     expect(wrapper.find('[data-testid="app-icon"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="approval-signer"]').exists()).toBe(false);
-    expect(wrapper.find(".remember").text()).toBe("Don’t ask again for ssh for 1 hour");
+    expect(wrapper.find(".remember").text()).toBe("Approve SSH requests from ssh with this key for up to 1 hour Any host. Ends when Hisar locks.");
     sendEvent("ssh-approval-closed", "request-1");
     sendEvent("ssh-approval", createCommandLineApprovalEvent({ requesterKind: "ssh-session", appName: "An SSH session from 192.0.2.10", appSigner: "" }));
     await flushPromises();
     expect(wrapper.find("#approval-title").text()).toBe("hisar in an SSH session from 192.0.2.10 wants to use Hisar");
+    wrapper.unmount();
+  });
+
+  it("names a Linux app from its desktop entry with its icon, and remembers only the program", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    const konsole = { requesterKind: "desktop-app", appName: "Konsole", appIconURL: "data:image/png;base64,Konsole", appSignature: "", appSigner: "", appPath: "" };
+    sendEvent("ssh-approval", createApprovalEvent(konsole));
+    await flushPromises();
+    expect(wrapper.find("h1").text()).toBe("Konsole wants to push to git.tryhisar.com");
+    expect(wrapper.find('[data-testid="app-icon"]').attributes("src")).toBe("data:image/png;base64,Konsole");
+    expect(wrapper.find('[data-testid="approval-signer"]').exists()).toBe(false);
+    expect(wrapper.find(".remember").text()).toBe("Approve SSH requests from ssh with this key for up to 1 hour Any host. Ends when Hisar locks.");
+    sendEvent("ssh-approval-closed", "request-1");
+    sendEvent("ssh-approval", createCommandLineApprovalEvent({ ...konsole, coverage: "connection" }));
+    await flushPromises();
+    expect(wrapper.find("#approval-title").text()).toBe("hisar in Konsole wants to use Hisar");
     wrapper.unmount();
   });
 

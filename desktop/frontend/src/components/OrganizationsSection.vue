@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from "vue";
 import { acceptOrganizationInvitation, createOrganization, declineOrganizationInvitation, loadOrganizations, openOrganization, store } from "../store";
 import { useSettingsRowVisibility } from "../settingsSections";
 import { describePerson, formatCount, formatRole, formatRoleWithArticle } from "../util";
+import { formatDateTime, formatExpiresIn } from "../util";
+import { useInvitationClock } from "../invitationClock";
 import AppIcon from "./AppIcon.vue";
 import MemberAvatar from "./MemberAvatar.vue";
 import OrganizationDetail from "./OrganizationDetail.vue";
@@ -11,11 +13,34 @@ const isRowVisible = useSettingsRowVisibility();
 const isLoading = ref(false);
 const isCreating = ref(false);
 const newOrganizationName = ref("");
+const now = useInvitationClock();
 
 const selectedOrganization = computed(() => (store.selectedOrganizationID ? store.organizationByID[store.selectedOrganizationID] : undefined));
 const selectedOrganizationName = computed(
   () => store.organizations.organizations.find((organization) => organization.id === store.selectedOrganizationID)?.name ?? "",
 );
+
+interface WaitingOrganization {
+  organizationID: string;
+  organizationName: string;
+  vaultCount: number;
+}
+
+// allWaitingOrganization counts per organization the vaults still waiting for a key; a vault already in the list arrived.
+const allWaitingOrganization = computed(() => {
+  const waitingByID = new Map<string, WaitingOrganization>();
+  for (const waiting of store.waitingVaultKeys.waiting) {
+    if (store.allVault.some((vault) => vault.id === waiting.vaultId)) {
+      continue;
+    }
+    const organizationName =
+      waiting.organizationName || store.organizations.organizations.find((organization) => organization.id === waiting.organizationId)?.name || "an organization";
+    const waitingOrganization = waitingByID.get(waiting.organizationId) ?? { organizationID: waiting.organizationId, organizationName, vaultCount: 0 };
+    waitingOrganization.vaultCount += 1;
+    waitingByID.set(waiting.organizationId, waitingOrganization);
+  }
+  return [...waitingByID.values()];
+});
 
 async function submitCreate(): Promise<void> {
   if (await createOrganization(newOrganizationName.value.trim())) {
@@ -66,20 +91,32 @@ onMounted(async () => {
                 {{ describePerson(invitation.invitedByName, invitation.invitedByEmail) }} invited you to {{ invitation.organizationName }} as
                 {{ formatRoleWithArticle(invitation.role) }}
               </strong>
-              <p class="muted">{{ invitation.invitedByEmail }}</p>
+              <p class="muted" :title="formatDateTime(invitation.expiresAt)">{{ invitation.invitedByEmail }} · {{ formatExpiresIn(invitation.expiresAt, now) }}</p>
             </div>
             <button class="ghost" :disabled="store.isBusy" :data-testid="`decline-organization-invitation-${invitation.id}`" @click="declineOrganizationInvitation(invitation)">
               Decline
             </button>
-            <button class="primary" :disabled="store.isBusy" :data-testid="`accept-organization-invitation-${invitation.id}`" @click="acceptOrganizationInvitation(invitation)">
+            <button class="primary" :disabled="store.isBusy || new Date(invitation.expiresAt) <= now" :data-testid="`accept-organization-invitation-${invitation.id}`" @click="acceptOrganizationInvitation(invitation)">
               Accept
             </button>
           </div>
         </div>
       </div>
 
+      <div v-if="allWaitingOrganization.length > 0" v-show="isRowVisible('organizations')" class="settings-block" data-testid="waiting-vault-keys">
+        <p class="section-label">Vault keys on their way</p>
+        <div class="settings-group">
+          <div v-for="waiting in allWaitingOrganization" :key="waiting.organizationID" class="setting" :data-testid="`organization-waiting-${waiting.organizationID}`">
+            <span class="settings-row-icon"><AppIcon name="clock" :size="14" /></span>
+            <span v-if="waiting.vaultCount === 1" class="setting-text">Waiting for an owner of a vault in {{ waiting.organizationName }} to give you its key</span>
+            <span v-else class="setting-text">Waiting for the owners of {{ waiting.vaultCount }} vaults in {{ waiting.organizationName }} to give you their keys</span>
+          </div>
+        </div>
+      </div>
+
       <div v-show="isRowVisible('organizations')" class="settings-block">
         <p class="section-label">Your organizations</p>
+        <p v-if="store.organizations.isCached" class="muted" role="status">Saved organization names. Connect to load current membership and invitations.</p>
         <p v-if="store.organizations.organizations.length === 0" class="muted empty-note" data-testid="organizations-empty">
           {{ isLoading ? "Loading organizations…" : "You are not in an organization yet. Create one, or ask an admin of one to invite you." }}
         </p>
@@ -90,12 +127,13 @@ onMounted(async () => {
             type="button"
             class="setting organization-row"
             :data-testid="`organization-${organization.id}`"
+            :disabled="store.organizations.isCached"
             @click="openOrganization(organization.id)"
           >
             <span class="settings-row-icon"><AppIcon name="building" :size="14" /></span>
             <span class="setting-text">
               <strong class="title-line"><span class="title-text">{{ organization.name }}</span></strong>
-              <span class="muted organization-summary">{{ formatRole(organization.role) }} · {{ formatCount(organization.memberCount, "member") }}</span>
+              <span v-if="!store.organizations.isCached" class="muted organization-summary">{{ formatRole(organization.role) }} · {{ formatCount(organization.memberCount, "member") }}</span>
             </span>
             <AppIcon name="chevronRight" :size="14" class="row-chevron" />
           </button>
@@ -154,7 +192,7 @@ onMounted(async () => {
 
 .organization-summary {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .row-chevron {
@@ -164,7 +202,7 @@ onMounted(async () => {
 .create-explanation {
   margin: 0;
   padding: 10px 14px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .settings-group-form input {

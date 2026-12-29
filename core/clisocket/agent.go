@@ -83,7 +83,8 @@ type AgentApprovalRequest struct {
 	// IsCommandLine: an ordinary hisar command inside Session sent the request, not hisar mcp.
 	IsCommandLine bool
 	// GrantDurations are what the dialog may offer for keeping the approval, AgentGrantOnce first; none for a connection.
-	GrantDurations []AgentGrantDuration
+	GrantDurations   []AgentGrantDuration
+	GrantHolderScope AgentGrantScope
 	// SignIn is where an agent sign-in goes; nil for every other kind.
 	SignIn *AgentSignInApproval
 }
@@ -106,6 +107,13 @@ type AgentApprover interface {
 type AgentSecretHandler interface {
 	LocateAgentSecrets(ctx context.Context, request *cliprotocol.Request) ([]AgentSecret, error)
 	AnswerAgentRequest(ctx context.Context, request *cliprotocol.Request, approval AgentApproval) (any, error)
+}
+
+// LockedAgentSecretHandler answers only requests fully covered by retained Always grants.
+// A covered answer binds authorization to its view generation for the socket's final check.
+// An uncovered request leaves authorization unchanged so the unlock dialog can continue it.
+type LockedAgentSecretHandler interface {
+	AnswerLockedAgentRequest(ctx context.Context, request *cliprotocol.Request, kind string, harness agentharness.Session, authorization *AgentAuthorization) (any, bool, error)
 }
 
 // AgentApproval is what lets one agent request run: its authorization, and its secrets as they were located when the
@@ -291,6 +299,17 @@ func (s *Server) answerWithAgentRules(ctx context.Context, client *connectionPee
 	if err != nil {
 		return nil, err
 	}
+	if isLocked && client.isInAgentSession() && client.isHarnessRunning() {
+		if handler, ok := s.config.Handler.(LockedAgentSecretHandler); ok {
+			result, covered, err := handler.AnswerLockedAgentRequest(ctx, request, kind, client.agentSession.Session, &authorization)
+			if err != nil || covered {
+				if !authorization.IsCurrent() {
+					return nil, denyEndedAuthorization()
+				}
+				return result, err
+			}
+		}
+	}
 	if !isLocked && client.isHarnessRunning() {
 		isGranted, err := approvals.isAgentGranted(authorization, client, kind, secrets)
 		if err != nil {
@@ -361,6 +380,14 @@ func (s *Server) buildAgentApprovalRequest(client *connectionPeer, kind string) 
 	if kind != AgentRequestConnect {
 		_, isSaved := s.config.Approvals.getSavedGrantProgram(client)
 		approvalRequest.GrantDurations = listAgentGrantDurations(isSaved)
+		switch {
+		case isSaved:
+			approvalRequest.GrantHolderScope = AgentGrantForHarness
+		case client.isInAgentSession():
+			approvalRequest.GrantHolderScope = AgentGrantForSession
+		default:
+			approvalRequest.GrantHolderScope = AgentGrantForConnection
+		}
 	}
 	if client.isInAgentSession() {
 		session := client.agentSession.Session

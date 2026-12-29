@@ -38,12 +38,15 @@ function getRememberedAnswer(requestID: string): boolean {
 }
 
 export function addApproval(approval: ApprovalEvent): void {
-  if (!approvalStore.allApproval.some((pending) => pending.requestID === approval.requestID)) {
-    approvalStore.allApproval.push(approval);
-    if (approvalStore.allApproval.length === 1) {
-      approvalStore.isRemembered = approval.isRememberedByDefault ?? true;
-      applyAgentChoice(approval);
-    }
+  const existing = approvalStore.allApproval.find((pending) => pending.requestID === approval.requestID);
+  if (existing) {
+    Object.assign(existing, approval);
+    return;
+  }
+  approvalStore.allApproval.push(approval);
+  if (approvalStore.allApproval.length === 1) {
+    approvalStore.isRemembered = approval.isRememberedByDefault ?? true;
+    applyAgentChoice(approval);
   }
 }
 
@@ -61,7 +64,7 @@ export function failApproval(requestID: string, message: string): void {
     return;
   }
   approvalStore.isAuthorizing = false;
-  if (!(approvalStore.isPasswordChosen && message.startsWith("Touch ID"))) {
+  if (!(approvalStore.isPasswordChosen && (message.startsWith("Touch ID") || message.startsWith("Fingerprint")))) {
     approvalStore.failureMessage = message;
   }
 }

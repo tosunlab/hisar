@@ -46,8 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
@@ -68,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import com.tryhisar.hisar.model.CalendarDate
 import com.tryhisar.hisar.ui.components.ScreenMargin
 import com.tryhisar.hisar.ui.components.SecretInput
+import com.tryhisar.hisar.ui.components.fieldAccessibility
 import com.tryhisar.hisar.ui.components.secretInput
 import com.tryhisar.hisar.ui.theme.HisarTheme
 import com.tryhisar.hisar.ui.theme.HisarType
@@ -122,6 +122,7 @@ fun InlineTitleForm(
     title: String,
     leading: @Composable RowScope.() -> Unit,
     trailing: @Composable RowScope.() -> Unit,
+    status: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -146,10 +147,12 @@ fun InlineTitleForm(
                 maxLines = 1,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 96.dp),
+                    .padding(horizontal = 96.dp)
+                    .then(if (title.isNotBlank()) Modifier.semantics { heading() } else Modifier),
             )
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = trailing)
         }
+        status?.invoke()
         Column(
             Modifier
                 .weight(1f)
@@ -221,6 +224,9 @@ fun EditorField(
     onValueChange: (String) -> Unit,
     placeholder: String,
     testTag: String,
+    label: String,
+    errorMessage: String? = null,
+    announceErrorOnBlur: Boolean = true,
     modifier: Modifier = Modifier,
     kind: FieldKind = FieldKind.TEXT,
     isSecret: Boolean = false,
@@ -259,6 +265,7 @@ fun EditorField(
                     .weight(1f)
                     .padding(vertical = 14.dp)
                     .secretInput(isSecretInput)
+                    .then(fieldAccessibility(label, errorMessage, announceErrorOnBlur))
                     .testTag(testTag),
                 decorationBox = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterStart) {
@@ -277,7 +284,7 @@ fun EditorField(
 fun RowIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, testTag: String = "", tint: Color = HisarTheme.colors.secondaryLabel) {
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { this.contentDescription = contentDescription }
             .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
@@ -285,6 +292,12 @@ fun RowIconButton(icon: ImageVector, contentDescription: String, onClick: () -> 
     ) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
     }
+}
+
+/** The red minus that removes a website, a custom field, a tag or a date from the item. */
+@Composable
+fun RemoveRowButton(contentDescription: String, testTag: String, onClick: () -> Unit) {
+    RowIconButton(Icons.Outlined.RemoveCircleOutline, contentDescription, onClick = onClick, testTag = testTag, tint = HisarTheme.colors.destructive)
 }
 
 /** The eye that reveals or hides one secret field. */
@@ -295,34 +308,6 @@ fun RevealButton(isRevealed: Boolean, name: String, onToggle: () -> Unit) {
         contentDescription = if (isRevealed) "Hide $name" else "Reveal $name",
         onClick = onToggle,
     )
-}
-
-/** A Form row whose label leads and whose control trails, as a SwiftUI Toggle. */
-@Composable
-fun ToggleRow(label: String, isOn: Boolean, onChange: (Boolean) -> Unit, testTag: String, textStyle: TextStyle = HisarType.body, color: Color = HisarTheme.colors.label) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clickable(role = Role.Switch) { onChange(!isOn) }
-            .testTag(testTag)
-            .padding(horizontal = RowInset, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = textStyle, color = color, modifier = Modifier.weight(1f))
-        Switch(
-            checked = isOn,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = Color(0xFF34C759),
-                checkedThumbColor = Color.White,
-                checkedBorderColor = Color.Transparent,
-                uncheckedTrackColor = HisarTheme.colors.fill,
-                uncheckedThumbColor = Color.White,
-                uncheckedBorderColor = Color.Transparent,
-            ),
-        )
-    }
 }
 
 /** A choice from a menu on one row, as a Form Picker: the label leads, the chosen option trails with up-down chevrons. */
@@ -417,7 +402,7 @@ fun DateRow(title: String, value: String, onValueChange: (String) -> Unit, testT
     val date = CalendarDate.parse(value)
     when {
         value.isEmpty() -> EditorButtonRow("Add ${title.lowercase()}", Icons.Outlined.CalendarMonth, onClick = { onValueChange(CalendarDate.formatToday()) }, testTag = "$testTag-add")
-        date == null -> EditorField(value, onValueChange, title, testTag)
+        date == null -> EditorField(value, onValueChange, title, testTag, label = title)
         else -> {
             var isPickerShown by remember { mutableStateOf(false) }
             Row(
@@ -438,7 +423,7 @@ fun DateRow(title: String, value: String, onValueChange: (String) -> Unit, testT
                     Text(date.format(dateFormatter), style = HisarType.body, color = HisarTheme.colors.label)
                 }
                 Spacer(Modifier.width(4.dp))
-                RowIconButton(Icons.Outlined.RemoveCircleOutline, "Remove ${title.lowercase()}", onClick = { onValueChange("") }, tint = HisarTheme.colors.destructive)
+                RemoveRowButton("Remove ${title.lowercase()}", "$testTag-remove", onClick = { onValueChange("") })
             }
             if (isPickerShown) {
                 val latest = CalendarDate.getToday()
@@ -514,7 +499,7 @@ fun DestructiveConfirmation(title: String, message: String, action: String, onCo
         containerColor = HisarTheme.colors.cellBackground,
         title = { Text(title, style = HisarType.headline, color = HisarTheme.colors.label) },
         text = { Text(message, style = HisarType.subheadline, color = HisarTheme.colors.secondaryLabel) },
-        confirmButton = { ToolbarTextButton(action, onClick = onConfirm, testTag = "$testTag-confirm", isProminent = true, color = HisarTheme.colors.destructive) },
+        confirmButton = { ToolbarTextButton(action, onClick = onConfirm, testTag = "$testTag-confirm", isProminent = true, color = HisarTheme.colors.destructiveText) },
         dismissButton = { ToolbarTextButton(dismissLabel, onClick = onDismiss, testTag = "$testTag-dismiss") },
         modifier = Modifier.testTag(testTag),
     )

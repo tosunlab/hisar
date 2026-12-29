@@ -41,17 +41,38 @@ beforeEach(() => {
 });
 
 describe("UnlockView with Touch ID", () => {
+  it("focuses Cancel in sign-out confirmation and restores the link on Escape", async () => {
+    const wrapper = mount(UnlockView, { attachTo: document.body });
+    const link = wrapper.get(".sign-out > button");
+    await link.trigger("click");
+    await flushPromises();
+    const cancel = wrapper.get(".confirm button.ghost");
+    expect(document.activeElement).toBe(cancel.element);
+    await cancel.trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(wrapper.find(".confirm").exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get(".sign-out > button").element);
+    await wrapper.get(".sign-out > button").trigger("click");
+    await flushPromises();
+    await wrapper.get(".confirm button.ghost").trigger("click");
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get(".sign-out > button").element);
+    wrapper.unmount();
+  });
+
   it("starts Touch ID right away and places the prompt in the slot", async () => {
     store.status = createLockedStatus(true);
     const pending = createPendingPromise<ReturnType<typeof createStatus>>();
     api.unlockWithBiometric.mockReturnValue(pending.promise);
     const wrapper = mount(UnlockView, { attachTo: document.body });
+    const statusRegion = wrapper.get('[data-testid="unlock-status"]').element;
     await flushPromises();
     expect(wrapper.find('[data-testid="touch-id-slot"]').exists()).toBe(true);
     expect(api.setTouchIDPromptFrame).toHaveBeenCalled();
     expect(api.unlockWithBiometric).toHaveBeenCalledTimes(1);
     expect(wrapper.find('input[name="password"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="unlock-status"]').text()).toContain("Touch ID is waiting");
+    expect(document.activeElement).toBe(wrapper.get('input[name="password"]').element);
+    expect(wrapper.find('[data-testid="unlock-status"]').text()).toBe("Touch ID is waiting. Or type your master password.");
 
     api.getStatus.mockResolvedValue(createStatus("unlocked"));
     api.listAllVault.mockResolvedValue([]);
@@ -59,6 +80,8 @@ describe("UnlockView with Touch ID", () => {
     await flushPromises();
     expect(store.status.state).toBe("unlocked");
     expect(api.clearTouchIDPromptFrame).toHaveBeenCalled();
+    expect(wrapper.get('[data-testid="unlock-status"]').element).toBe(statusRegion);
+    expect(wrapper.get('[data-testid="unlock-status"]').text()).toBe("");
     wrapper.unmount();
   });
 
@@ -90,6 +113,7 @@ describe("UnlockView with Touch ID", () => {
     expect(store.errorMessage).toContain("turned off");
     expect(wrapper.find('input[name="password"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="use-touch-id"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="unlock-status"]').text()).toBe("");
     wrapper.unmount();
   });
 
@@ -99,6 +123,9 @@ describe("UnlockView with Touch ID", () => {
     expect(api.unlockWithBiometric).not.toHaveBeenCalled();
     expect(wrapper.find('input[name="password"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="use-touch-id"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="unlock-status"]').text()).toBe("");
+    expect(wrapper.get('[data-testid="unlock-status"]').attributes("aria-live")).toBe("polite");
+    wrapper.unmount();
   });
 
   it("explains pending keychain setup without removing the password fallback", async () => {
@@ -142,11 +169,21 @@ describe("SettingsPanel", () => {
     const wrapper = mount(SettingsPanel);
     const select = wrapper.find('[data-testid="auto-lock"]');
     expect((select.element as HTMLSelectElement).value).toBe("600");
-    expect(select.findAll("option").map((option) => option.text())).toEqual(["30 seconds", "1 minute", "5 minutes", "10 minutes", "1 hour"]);
+    expect(select.findAll("option").map((option) => option.text())).toEqual(["30 seconds", "1 minute", "5 minutes", "10 minutes", "1 hour", "12 hours", "24 hours"]);
+    expect(select.element.closest(".setting")?.textContent).toContain("Hisar locks after this long without keyboard, mouse or trackpad input on this Mac; sleep counts toward this time.");
+    expect(select.element.closest(".setting")?.textContent).not.toContain("Copied values");
+    const clipboard = wrapper.get('[data-testid="clipboard-clearing"]');
+    expect(clipboard.text()).toBe("Clear copied values after 90 seconds");
+    expect(clipboard.find("input, select, button").exists()).toBe(false);
     await select.setValue("30");
     await flushPromises();
     expect(api.setAutoLock).toHaveBeenCalledWith(30);
     expect(store.status.autoLockSeconds).toBe(30);
+    api.setAutoLock.mockResolvedValue({ ...store.status, autoLockSeconds: 86400 });
+    await select.setValue("86400");
+    await flushPromises();
+    expect(api.setAutoLock).toHaveBeenCalledWith(86400);
+    expect(store.status.autoLockSeconds).toBe(86400);
   });
 
   it("turns Touch ID off", async () => {

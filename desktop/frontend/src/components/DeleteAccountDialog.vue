@@ -4,6 +4,7 @@ import type { AccountDeletionPreview, DeletionVault } from "../api";
 import { clearError, deleteAccount, loadAccountDeletionPreview, store } from "../store";
 import { getThisDeviceName } from "../util";
 import AccountDialog from "./AccountDialog.vue";
+import CredentialField from "./CredentialField.vue";
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -75,7 +76,7 @@ function close(): void {
     <p v-if="!preview && !store.errorMessage" class="muted loading">Checking what your account holds…</p>
     <form v-if="preview" novalidate @submit.prevent="submitDeletion">
       <p v-if="!preview.planVersion" class="error" role="alert">This server cannot confirm the reviewed deletion plan. Update the server before deleting your account.</p>
-      <p class="export-advice" data-testid="delete-account-export">Export your items first in Settings → Export. Nobody can restore them after the account is deleted.</p>
+      <p class="export-advice" data-testid="delete-account-export">Export your items first in Settings → Import &amp; Export. Nobody can restore them after the account is deleted.</p>
       <ul class="consequences warning" data-testid="delete-account-consequences">
         <li v-if="allPrivateOwnedVault.length > 0">
           Deleted with their items: {{ describePrivateVaults(allPrivateOwnedVault) }}.
@@ -101,7 +102,7 @@ function close(): void {
       </ul>
       <label>
         <span>Master password</span>
-        <input v-model="password" name="deleteAccountPassword" type="password" autocomplete="current-password" autofocus />
+        <CredentialField><input v-model="password" name="deleteAccountPassword" type="password" autocomplete="current-password" autofocus /></CredentialField>
       </label>
       <label>
         <span>Type {{ preview.email }} to confirm</span>
@@ -127,11 +128,11 @@ function close(): void {
 <style scoped>
 .export-advice {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--font-size-13);
 }
 
 .loading {
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 </style>

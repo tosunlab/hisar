@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as item$0 from "../item/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as session$0 from "../session/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -32,6 +35,14 @@ export function AcceptShareInvitation(invitationID: string): $CancellablePromise
     return $Call.ByID(3210650703, invitationID);
 }
 
+/**
+ * AcknowledgeNewAccountRecovery is "I saved my Emergency Kit": it needs this unlock's authorization and a recorded
+ * delivery, removes the recovery record and drops the Secret Key. The account unlock key stays for the biometric offer.
+ */
+export function AcknowledgeNewAccountRecovery(): $CancellablePromise<void> {
+    return $Call.ByID(1945039949);
+}
+
 export function AcknowledgePendingRecovery(operationID: string, password: string): $CancellablePromise<void> {
     return $Call.ByID(2476632049, operationID, password);
 }
@@ -50,6 +61,22 @@ export function AddAndroidApp(vaultID: string, itemID: string, packageName: stri
  */
 export function AddTeamMember(organizationID: string, teamID: string, accountID: string): $CancellablePromise<void> {
     return $Call.ByID(619500911, organizationID, teamID, accountID);
+}
+
+/**
+ * AuthorizeNewAccountEmergencyKit lets this unlock save the owed Emergency Kit after a biometric unlock, with the master
+ * password. It keeps the account unlock key for the biometric offer only when that offer could turn biometric unlock on.
+ */
+export function AuthorizeNewAccountEmergencyKit(password: string): $CancellablePromise<void> {
+    return $Call.ByID(851553406, password);
+}
+
+/**
+ * AuthorizeNewAccountEmergencyKitWithBiometric is AuthorizeNewAccountEmergencyKit with the biometric check that unlocks
+ * Hisar: the account unlock key it opens must open this account, whose Secret Key is then read from the keychain.
+ */
+export function AuthorizeNewAccountEmergencyKitWithBiometric(): $CancellablePromise<void> {
+    return $Call.ByID(3217638128);
 }
 
 export function CancelImport(): $CancellablePromise<void> {
@@ -82,6 +109,14 @@ export function ChangeMasterPassword(currentPassword: string, newPassword: strin
  */
 export function ChangeVaultMemberRole(vaultID: string, accountID: string, role: string): $CancellablePromise<void> {
     return $Call.ByID(3754330141, vaultID, accountID, role);
+}
+
+/**
+ * CheckMasterPassword rates a new master password for Create account and Change master password, with the one sentence
+ * to show under it; the forms refuse a password whose feedback is blocking.
+ */
+export function CheckMasterPassword(password: string): $CancellablePromise<item$0.MasterPasswordFeedback> {
+    return $Call.ByID(1185217996, password);
 }
 
 /**
@@ -308,7 +343,8 @@ export function ForgetAgentHost(path: string, teamID: string): $CancellablePromi
 }
 
 /**
- * ForgetNewAccountSecretKey drops the sign-up Secret Key and account unlock key once onboarding is done.
+ * ForgetNewAccountSecretKey answers the biometric offer with Not now: it drops the account unlock key kept for it. An
+ * owed kit stays authorized until the next lock.
  */
 export function ForgetNewAccountSecretKey(): $CancellablePromise<void> {
     return $Call.ByID(727937916);
@@ -326,10 +362,18 @@ export function GenerateSSHKey(vaultID: string, title: string, keyType: string):
 }
 
 /**
- * GetAgentSignIn reads Settings → Coding agents → Website sign-in, and whether the system gives Hisar Accessibility now.
+ * GetAgentSignIn reads Settings → Coding agents → Website sign-in, and whether the system lets Hisar read and fill
+ * browser windows now.
  */
 export function GetAgentSignIn(): $CancellablePromise<$models.AgentSignIn> {
     return $Call.ByID(2932810882);
+}
+
+/**
+ * GetAlwaysAgentAccessWhileLocked returns this device's availability and setting for locked Always access.
+ */
+export function GetAlwaysAgentAccessWhileLocked(): $CancellablePromise<$models.AlwaysAgentAccessWhileLocked> {
+    return $Call.ByID(3760748064);
 }
 
 export function GetExportOptions(): $CancellablePromise<$models.ExportOptions> {
@@ -366,6 +410,14 @@ export function GetReadIssues(): $CancellablePromise<session$0.ReadIssue[] | nul
     return $Call.ByID(120353839);
 }
 
+/**
+ * GetSignUpPolicy asks server whether it lets anyone create an account, so Create account can ask for an invitation
+ * before anything else. It caches nothing: the policy can change at any time, and the server enforces it at sign-up.
+ */
+export function GetSignUpPolicy(server: string): $CancellablePromise<$models.SignUpPolicy> {
+    return $Call.ByID(652791685, server);
+}
+
 export function GetStatus(): $CancellablePromise<$models.Status> {
     return $Call.ByID(3860301781);
 }
@@ -392,6 +444,13 @@ export function GetWebsiteIcon(rawURL: string): $CancellablePromise<string | nul
  */
 export function GiveVaultToTeam(organizationID: string, teamID: string, vaultID: string, role: string): $CancellablePromise<void> {
     return $Call.ByID(408941764, organizationID, teamID, vaultID, role);
+}
+
+/**
+ * HideEmergencyKitReminder is the reminder's Not now: it hides the owed kit's reminder until the next lock.
+ */
+export function HideEmergencyKitReminder(): $CancellablePromise<void> {
+    return $Call.ByID(1441656588);
 }
 
 /**
@@ -587,6 +646,13 @@ export function OpenImportFile(passphrase: string): $CancellablePromise<$models.
 }
 
 /**
+ * PostponeNewAccountEmergencyKit is Save later: it records the first postponement and keeps the authorization.
+ */
+export function PostponeNewAccountEmergencyKit(): $CancellablePromise<void> {
+    return $Call.ByID(2609598529);
+}
+
+/**
  * PrepareItemIcon turns an image the user chose into the PNG an item's icon keeps: cropped to a square and scaled down
  * to at most 128 pixels. SaveItem refuses an icon image that did not come from here.
  */
@@ -603,6 +669,30 @@ export function PreviewAccountDeletion(): $CancellablePromise<$models.AccountDel
  */
 export function PreviewImport(vaultID: string): $CancellablePromise<$models.ImportPreview> {
     return $Call.ByID(194971954, vaultID);
+}
+
+/**
+ * RatePassword is the strength meter's rating of a password, the same rule CheckMasterPassword uses.
+ */
+export function RatePassword(password: string): $CancellablePromise<item$0.PasswordStrength> {
+    return $Call.ByID(219966386, password);
+}
+
+/**
+ * RecordNewAccountEmergencyKitDelivery records that the platform confirmed the delivery of the export exportID, made by
+ * ExportNewAccountEmergencyKitToDirectory in this same authorization: method is "file", "print" or "share". It refuses an
+ * export of an earlier unlock and one a newer export replaced.
+ */
+export function RecordNewAccountEmergencyKitDelivery(exportID: string, method: string): $CancellablePromise<void> {
+    return $Call.ByID(981095602, exportID, method);
+}
+
+/**
+ * RecordPendingRecoveryEmergencyKitDelivery records that the platform confirmed the delivery of the export exportID, made
+ * by ExportPendingRecoveryEmergencyKitToDirectory since the last lock: method is "file", "print" or "share".
+ */
+export function RecordPendingRecoveryEmergencyKitDelivery(exportID: string, method: string): $CancellablePromise<void> {
+    return $Call.ByID(1360853583, exportID, method);
 }
 
 /**
@@ -685,6 +775,20 @@ export function ResumePendingRecoveryWithSecretKey(operationID: string, password
 }
 
 /**
+ * RevealNewAccountSecretKey returns the owed kit's Secret Key and sign-in QR code while this unlock is authorized.
+ */
+export function RevealNewAccountSecretKey(): $CancellablePromise<$models.RevealedSecretKey> {
+    return $Call.ByID(1440758648);
+}
+
+/**
+ * RevealSecretKey verifies the current master password without writing an Emergency Kit.
+ */
+export function RevealSecretKey(password: string): $CancellablePromise<$models.RevealedSecretKey> {
+    return $Call.ByID(3347932335, password);
+}
+
+/**
  * RevokeAgentGrant ends one grant (ID from ListAgentGrants): its agent asks again next time. It returns the grants left.
  */
 export function RevokeAgentGrant(id: string): $CancellablePromise<$models.AgentGrant[] | null> {
@@ -726,22 +830,35 @@ export function SaveItem(vaultID: string, detail: $models.ItemDetail): $Cancella
 }
 
 /**
- * SaveNewAccountEmergencyKit saves the kit right after sign up or replacing the Secret Key; it returns the saved path, or "" when cancelled.
+ * SaveNewAccountEmergencyKit saves the kit after sign-up, a Secret Key replacement or an authorized unlock, and records
+ * the saved file as its delivery; it returns the saved path, or "" when cancelled. A save dialog that outlives its
+ * authorization, even across a new unlock, records nothing.
  */
 export function SaveNewAccountEmergencyKit(): $CancellablePromise<string> {
     return $Call.ByID(3118509742);
 }
 
+/**
+ * SavePendingRecoveryEmergencyKit saves the kit of a recovery operation through the save dialog and records the saved
+ * file as its delivery, unless Hisar locked or signed out while the dialog was open.
+ */
 export function SavePendingRecoveryEmergencyKit(operationID: string, password: string): $CancellablePromise<string> {
     return $Call.ByID(3209141355, operationID, password);
 }
 
 /**
  * SetAgentSignInEnabled turns website sign-in for agents on or off; turning it on without the Accessibility permission
- * has the system ask for it.
+ * has the Mac ask for it.
  */
 export function SetAgentSignInEnabled(isEnabled: boolean): $CancellablePromise<$models.AgentSignIn> {
     return $Call.ByID(757356227, isEnabled);
+}
+
+/**
+ * SetAlwaysAgentAccessWhileLocked saves the setting and erases retained secrets when disabled.
+ */
+export function SetAlwaysAgentAccessWhileLocked(isEnabled: boolean): $CancellablePromise<$models.AlwaysAgentAccessWhileLocked> {
+    return $Call.ByID(466181460, isEnabled);
 }
 
 /**
@@ -770,6 +887,16 @@ export function SetOrganizationMemberRole(organizationID: string, accountID: str
  */
 export function SetPushKindEnabled(kind: string, isEnabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(1817942082, kind, isEnabled);
+}
+
+/**
+ * SetPushPayloadKey takes the public key (p256dh) and authentication secret (auth), base64url, that an iPhone's
+ * notification service extension opens push details with; the extension keeps the private key. The server then
+ * encrypts who invited the account to what into a sharing push, readable by that extension alone. The iPhone calls it
+ * before SetPushToken at every launch, never on the main thread.
+ */
+export function SetPushPayloadKey(p256dh: string, auth: string): $CancellablePromise<void> {
+    return $Call.ByID(4255485002, p256dh, auth);
 }
 
 /**
@@ -827,8 +954,20 @@ export function SignOut(): $CancellablePromise<$models.Status> {
     return $Call.ByID(2100968612);
 }
 
+/**
+ * SignUp creates an account with an invite: a code for the default server, or a pasted invite link, which names its
+ * own server.
+ */
 export function SignUp(invite: string, email: string, name: string, password: string): $CancellablePromise<$models.SignUpResult> {
     return $Call.ByID(995975149, invite, email, name, password);
+}
+
+/**
+ * SignUpWithoutInvite creates an account on a server whose admin opened registration. The server answers
+ * apitypes.RegistrationClosedMessage when it did not.
+ */
+export function SignUpWithoutInvite(server: string, email: string, name: string, password: string): $CancellablePromise<$models.SignUpResult> {
+    return $Call.ByID(4279417622, server, email, name, password);
 }
 
 /**

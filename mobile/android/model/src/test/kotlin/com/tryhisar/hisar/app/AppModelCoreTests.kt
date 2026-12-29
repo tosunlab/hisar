@@ -6,6 +6,7 @@ import com.tryhisar.hisar.model.FakeBackend
 import com.tryhisar.hisar.model.Member
 import com.tryhisar.hisar.model.PhoneApproval
 import com.tryhisar.hisar.model.ReceivedShareInvitation
+import com.tryhisar.hisar.model.SentShareInvitation
 import com.tryhisar.hisar.model.UpdateRequirement
 import com.tryhisar.hisar.model.VaultStatus
 import com.tryhisar.hisar.model.VaultSummary
@@ -36,9 +37,15 @@ class AppModelCoreTests {
 
     @Test
     fun testStartFailureShowsMessage() = runTest {
-        val model = AppModelHarness(this).createModel()
+        val harness = AppModelHarness(this)
+        val model = harness.createModel()
         model.start { throw BackendError("Disk full") }
         assertEquals(Screen.Failed("Disk full"), model.screen.value)
+        model.start { harness.backend }
+        assertEquals(Screen.SignedOut, model.screen.value)
+        var createdAgain = false
+        model.start { createdAgain = true; harness.backend }
+        assertFalse(createdAgain)
     }
 
     @Test
@@ -124,12 +131,15 @@ class AppModelCoreTests {
                 ),
             ),
         )
+        val review = SentShareInvitation("review", "family", "Family", "ada@example.com", "reader", "accepted", "", requiresConfirmation = true, reviewToken = "reviewed")
+        backend.shareInvitations = backend.shareInvitations.copy(allSent = listOf(review))
         val remoteChangeCount = model.remoteChangeCount.value
         harness.events.emit(BackendEvent.RemoteChange)
         runCurrent()
         assertEquals(remoteChangeCount + 1, model.remoteChangeCount.value, "an open sharing sheet reloads on this count")
         assertNotNull(model.unlockedData.value.findVault("shared-with-me"))
         assertEquals(listOf("from-carol"), model.unlockedData.value.allReceivedInvitation.map { it.id })
+        assertEquals(listOf(review), model.unlockedData.value.allReviewInvitation)
 
         model.lock()
         harness.events.emit(BackendEvent.RemoteChange)
@@ -215,7 +225,7 @@ class AppModelCoreTests {
         val model = harness.startUnlockedModel()
         model.copyField("personal", "github", "password", "Password")
         assertEquals(listOf("github.password"), harness.backend.allCopiedField)
-        assertEquals("Password copied. It clears in about 2 minutes.", model.notice.value)
+        assertEquals("Password copied. It clears in about 2 minutes.", model.notice.value?.message)
     }
 
     @Test
@@ -227,7 +237,7 @@ class AppModelCoreTests {
         model.copySecretReference("personal", "github", "password")
         assertEquals(2, model.copyCount.value)
         assertEquals(listOf("hisar://Personal/GitHub/password"), harness.backend.allCopiedReference)
-        assertEquals("Secret reference copied.", model.notice.value)
+        assertEquals("Copied hisar://Personal/GitHub/password.", model.notice.value?.message)
     }
 
     @Test
@@ -236,11 +246,11 @@ class AppModelCoreTests {
         val model = harness.startUnlockedModel()
         model.copyText("https://github.com", "Website")
         assertEquals(listOf("https://github.com"), harness.clipboard.allCopiedSecret)
-        assertEquals("Website copied. It clears in about 2 minutes.", model.notice.value)
+        assertEquals("Website copied. It clears in about 2 minutes.", model.notice.value?.message)
         model.copyPlainText("support@tryhisar.com", "Support address")
         assertEquals(listOf("support@tryhisar.com"), harness.clipboard.allCopiedPlain)
         assertEquals(listOf("https://github.com"), harness.clipboard.allCopiedSecret)
-        assertEquals("Support address copied", model.notice.value)
+        assertEquals("Support address copied", model.notice.value?.message)
         assertEquals(2, model.copyCount.value)
     }
 

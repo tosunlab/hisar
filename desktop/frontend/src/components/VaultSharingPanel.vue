@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, ref } from "vue";
+import { useModalFocus } from "../modalFocus";
 import type { SentShareInvitation, Team, TeamVault, VaultMember, VaultRole } from "../api";
 import {
   cancelShareInvitation,
@@ -7,14 +8,18 @@ import {
   closeSharing,
   getAllSentShareInvitation,
   getFirstName,
+  getOrganizationName,
   getSelectedVault,
   giveVaultToTeam,
   removeVaultMember,
   shareVault,
   store,
-  takeVaultFromTeam,
 } from "../store";
-import { formatRole } from "../util";
+import { formatRole, vaultRoleDescription } from "../util";
+import { vaultRoleChangeMessage, vaultRoleChangeTitle } from "../organizationAccess";
+import OrganizationDialog, { type OrganizationDialogRequest } from "./OrganizationDialog.vue";
+import { formatDateTime, formatExpiresIn } from "../util";
+import { useInvitationClock } from "../invitationClock";
 import AppIcon from "./AppIcon.vue";
 import MemberAvatar from "./MemberAvatar.vue";
 import ShareRecipientConfirmation from "./ShareRecipientConfirmation.vue";
@@ -26,6 +31,9 @@ const removingAccountID = ref("");
 const newMemberEmail = ref("");
 const newMemberRole = ref<VaultRole>("editor");
 const cancellingInvitationID = ref("");
+const roleChange = ref<{ member: VaultMember; role: VaultRole } | null>(null);
+const organizationDialog = ref<OrganizationDialogRequest | null>(null);
+const now = useInvitationClock();
 
 const vault = computed(() => getSelectedVault());
 const isOwner = computed(() => vault.value?.role === "owner");
@@ -40,7 +48,7 @@ const ownRole = computed(() => store.allVaultMember.find((vaultMember) => vaultM
 const organizationID = computed(() => vault.value?.organizationId ?? "");
 const organization = computed(() => (organizationID.value ? store.organizationByID[organizationID.value] : undefined));
 const organizationName = computed(
-  () => organization.value?.name ?? store.organizations.organizations.find((candidate) => candidate.id === organizationID.value)?.name ?? "",
+  () => getOrganizationName(organizationID.value),
 );
 const allTeamWithVault = computed(() =>
   (organization.value?.teams ?? []).flatMap((team) => {
@@ -69,8 +77,13 @@ async function submitGiveToTeam(): Promise<void> {
 
 async function changeTeamRole(team: Team, teamVault: TeamVault, event: Event): Promise<void> {
   const select = event.target as HTMLSelectElement;
-  if (organization.value && select.value !== teamVault.role && !(await giveVaultToTeam(organization.value, team, teamVault.vaultId, select.value as VaultRole))) {
+  const role = select.value as VaultRole;
     select.value = teamVault.role;
+  if (!organization.value || role === teamVault.role) return;
+  if (role === "owner" || teamVault.role === "owner") {
+    organizationDialog.value = { kind: "change-team-role", team, teamVault, role };
+  } else {
+    await giveVaultToTeam(organization.value, team, teamVault.vaultId, role);
   }
 }
 
@@ -96,9 +109,20 @@ async function confirmCancel(invitation: SentShareInvitation): Promise<void> {
 }
 
 async function changeRole(member: VaultMember, event: Event): Promise<void> {
-  const role = (event.target as HTMLSelectElement).value as VaultRole;
-  if (role !== member.role) {
+  const select = event.target as HTMLSelectElement;
+  const role = select.value as VaultRole;
+  select.value = member.role;
+  if (role === member.role) return;
+  if (role === "owner" || member.role === "owner") {
+    roleChange.value = { member, role };
+  } else {
     await changeVaultMemberRole(member, role);
+  }
+}
+
+async function confirmRoleChange(): Promise<void> {
+  if (roleChange.value && await changeVaultMemberRole(roleChange.value.member, roleChange.value.role)) {
+    roleChange.value = null;
   }
 }
 
@@ -108,30 +132,25 @@ async function confirmRemove(member: VaultMember): Promise<void> {
   }
 }
 
-function closeOnEscape(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    closeSharing();
-  }
-}
-
-onMounted(() => window.addEventListener("keydown", closeOnEscape));
-onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
+const panel = ref<HTMLElement | null>(null);
+useModalFocus(panel, closeSharing);
 </script>
 
 <template>
   <div class="overlay" @click.self="closeSharing">
-    <div class="card sharing" role="dialog" aria-modal="true" aria-labelledby="sharing-title" data-testid="vault-sharing-panel">
+    <div ref="panel" class="card sharing" role="dialog" aria-modal="true" aria-labelledby="sharing-title" aria-describedby="sharing-description" tabindex="-1" data-testid="vault-sharing-panel">
       <header class="sharing-header">
         <span class="sharing-icon"><AppIcon name="users" :size="18" /></span>
         <div class="sharing-heading">
           <h2 id="sharing-title">Share “{{ vault?.name }}”</h2>
-          <p v-if="organizationID" class="muted" data-testid="sharing-organization">Shared through teams in {{ organizationName }}</p>
-          <p v-else class="muted">{{ memberCountText }} · Everyone here can open the items in this vault</p>
+          <p v-if="organizationID" id="sharing-description" class="muted" data-testid="sharing-organization">Shared through teams in {{ organizationName }}</p>
+          <p v-else-if="store.allVaultMember.length" id="sharing-description" class="muted" data-testid="sharing-member-count">{{ memberCountText }}</p>
         </div>
         <button class="ghost icon-button" aria-label="Close sharing" @click="closeSharing"><AppIcon name="close" /></button>
       </header>
 
-      <p v-if="store.errorMessage" class="error" role="alert">{{ store.errorMessage }}</p>
+      <p v-if="store.sharingErrors.load" class="error" role="alert">{{ store.sharingErrors.load }} <button class="ghost" aria-label="Dismiss sharing error" @click="delete store.sharingErrors.load">Dismiss</button></p>
+      <p id="sharing-role-legend" class="muted hint">{{ vaultRoleDescription }}</p>
 
       <template v-if="organizationID">
         <p class="section-label">Teams</p>
@@ -149,6 +168,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                   class="role-select"
                   :value="teamVault.role"
                   :aria-label="`Role for ${team.name}`"
+                  aria-describedby="sharing-role-legend"
                   :disabled="store.isBusy"
                   :data-testid="`vault-team-role-${team.id}`"
                   @change="changeTeamRole(team, teamVault, $event)"
@@ -159,9 +179,9 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                   class="ghost take-back-button"
                   :disabled="store.isBusy"
                   :data-testid="`take-back-from-${team.id}`"
-                  @click="organization && takeVaultFromTeam(organization, team, teamVault)"
+                  @click="organizationDialog = { kind: 'take-vault', team, teamVault }"
                 >
-                  Take back
+                  Take back…
                 </button>
               </template>
               <span v-else class="role-label">{{ formatRole(teamVault.role) }}</span>
@@ -175,13 +195,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
               <select v-model="givingTeamID" class="team-select" aria-label="Team" data-testid="give-to-team-team">
                 <option v-for="team in allTeamWithoutVault" :key="team.id" :value="team.id">{{ team.name }}</option>
               </select>
-              <select v-model="givingRole" class="role-select" aria-label="Role for the team" data-testid="give-to-team-role">
+              <select v-model="givingRole" class="role-select" aria-label="Role for the team" aria-describedby="sharing-role-legend" data-testid="give-to-team-role">
                 <option v-for="role in allVaultRole" :key="role" :value="role">{{ formatRole(role) }}</option>
               </select>
               <button type="button" class="ghost" @click="isGivingToTeam = false">Cancel</button>
               <button class="primary" type="submit" data-testid="give-to-team-confirm" :disabled="!givingTeamID || store.isBusy">Give</button>
             </div>
-            <p class="muted hint">Editors can add and change items, readers can only view them, and owners can also rename and delete the vault.</p>
           </form>
           <button v-else-if="allTeamWithoutVault.length > 0" data-testid="give-to-team" @click="startGivingToTeam">
             <AppIcon name="plus" :size="14" />Give to a team…
@@ -204,15 +223,18 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                 <span class="member-name">
                   <span class="name-text">{{ getDisplayName(member) }}</span>
                   <span v-if="member.isCurrentUser" class="tag accent">you</span>
-                  <span v-if="member.isKeyChanged" class="warning-text" title="Key changed"><AppIcon name="warning" :size="13" /></span>
                 </span>
                 <span class="member-email">{{ member.email }}</span>
+                <span v-if="member.isKeyChanged" :id="`member-key-warning-${member.accountId}`" class="warning-text">
+                  <AppIcon name="warning" :size="13" /> Key changed. Hisar stopped sharing with them.
+                </span>
               </div>
               <button
                 class="ghost code-toggle"
                 :class="{ expanded: expandedAccountID === member.accountId }"
                 :aria-expanded="expandedAccountID === member.accountId"
                 :aria-label="`Security code for ${getDisplayName(member)}`"
+                :aria-describedby="member.isKeyChanged ? `member-key-warning-${member.accountId}` : undefined"
                 title="Security code"
                 :data-testid="`security-code-toggle-${member.accountId}`"
                 @click="toggleSecurityCode(member.accountId)"
@@ -224,6 +246,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                   class="role-select"
                   :value="member.role"
                   :aria-label="`Role for ${getDisplayName(member)}`"
+                  aria-describedby="sharing-role-legend"
                   :disabled="store.isBusy"
                   :data-testid="`role-select-${member.accountId}`"
                   @change="changeRole(member, $event)"
@@ -243,12 +266,22 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
               </template>
               <span v-else class="role-label" :class="{ aligned: isOwner }">{{ formatRole(member.role) }}</span>
             </div>
+            <p v-if="store.sharingErrors[member.accountId]" class="error" role="alert">{{ store.sharingErrors[member.accountId] }} <button class="ghost" aria-label="Dismiss member error" @click="delete store.sharingErrors[member.accountId]">Dismiss</button></p>
+
+            <div v-if="roleChange?.member.accountId === member.accountId" class="member-detail confirm" data-testid="role-confirmation">
+              <div>
+                <strong>{{ vaultRoleChangeTitle(getDisplayName(member), vault?.name ?? "", roleChange.role) }}</strong>
+                <p>{{ roleChange.role === "owner" ? vaultRoleChangeMessage(roleChange.role) : "They lose the ability to share, rename and delete this vault, change roles and remove owners." }}</p>
+              </div>
+              <button class="ghost" :disabled="store.isBusy" @click="roleChange = null">Cancel</button>
+              <button class="danger-solid" :disabled="store.isBusy" data-testid="confirm-role-change" @click="confirmRoleChange">{{ roleChange.role === "owner" ? "Make owner" : "Change role" }}</button>
+            </div>
 
             <div v-if="removingAccountID === member.accountId" class="member-detail confirm" data-testid="remove-confirmation">
               <AppIcon name="refresh" class="detail-icon" />
               <p>
-                Removing {{ getFirstName(member) }} re-encrypts this vault with a new key.
-                <span class="muted">Copies they already downloaded stay readable to them.</span>
+                {{ getDisplayName(member) }} is removed from “{{ vault?.name }}”, and Hisar encrypts the vault again with a new key for the people who remain.
+                <span class="muted">{{ getDisplayName(member) }} can still read copies their devices already downloaded. Change any password or secret they should no longer know.</span>
               </p>
               <button class="ghost" :disabled="store.isBusy" @click="removingAccountID = ''">Cancel</button>
               <button class="danger-solid" :disabled="store.isBusy" data-testid="confirm-remove-member" @click="confirmRemove(member)">Remove</button>
@@ -258,10 +291,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
               <AppIcon name="shield" class="detail-icon" />
               <div>
                 <span class="security-code monospace" data-testid="security-code">{{ member.securityCode }}</span>
-                <p v-if="member.isCurrentUser" class="muted">This is your security code. People you share with can compare it with the code they see for you.</p>
-                <p v-else class="muted">Compare this code with {{ getFirstName(member) }} in person or over a channel you trust, to be sure the server isn't intercepting.</p>
+                <p v-if="member.isCurrentUser" class="muted">This is your security code. Read it to someone who is checking the code they see for you.</p>
+                <p v-else class="muted">Ask {{ getDisplayName(member) }} for the security code Hisar shows for their own account (Settings → People, the row marked you), in person or over a channel you trust. It must match this code.</p>
                 <p v-if="member.isKeyChanged" class="warning-text">
-                  {{ getFirstName(member) }}'s key changed since you last shared with them. Hisar refuses to share until you compare security codes again.
+                  {{ getFirstName(member) }}'s key changed since this Mac first shared with them, so Hisar stopped sharing with them. Contact them over a channel you trust. Comparing security codes does not restore sharing.
                 </p>
               </div>
             </div>
@@ -277,9 +310,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                   <span class="invitation-icon"><AppIcon name="mail" :size="15" /></span>
                   <div class="member-text">
                     <span class="member-name"><span class="name-text">{{ invitation.email }}</span></span>
-                    <span class="member-email">{{ invitation.requiresConfirmation ? "Accepted · Review recipient identity" : invitation.state === "accepted" ? "Accepted · Hisar is finishing sharing" : "Waiting for them to accept" }}</span>
+                    <span class="member-email invitation-status" :title="formatDateTime(invitation.expiresAt)">{{ invitation.requiresConfirmation ? "Accepted · Review recipient identity" : invitation.state === "accepted" ? "Accepted · Hisar is finishing sharing" : `Waiting for them to accept · ${formatExpiresIn(invitation.expiresAt, now)}` }}</span>
                   </div>
                   <template v-if="cancellingInvitationID !== invitation.id">
+                    <button v-if="invitation.state !== 'accepted' && !invitation.requiresConfirmation" class="ghost" :disabled="store.isBusy" title="Sending again replaces the previous invitation." :data-testid="`resend-invitation-${invitation.id}`" @click="shareVault(invitation.email, invitation.role as VaultRole, invitation.vaultId, invitation.id)">Send again</button>
                     <span class="role-label">{{ formatRole(invitation.role) }}</span>
                     <button
                       class="ghost icon-button remove-button"
@@ -298,7 +332,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                     </button>
                   </template>
                 </div>
-                <ShareRecipientConfirmation :invitation="invitation" />
+                <div v-if="invitation.requiresConfirmation" class="invitation-action">
+                  <ShareRecipientConfirmation :invitation="invitation" />
+                </div>
+                <p v-if="store.sharingErrors[invitation.id]" class="error" role="alert">{{ store.sharingErrors[invitation.id] }} <button class="ghost" aria-label="Dismiss invitation error" @click="delete store.sharingErrors[invitation.id]">Dismiss</button></p>
               </li>
             </ul>
           </template>
@@ -315,16 +352,13 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
                 autocomplete="off"
                 data-testid="new-member-email"
               />
-              <select v-model="newMemberRole" class="role-select" aria-label="Role for the new member" data-testid="new-member-role">
+              <select v-model="newMemberRole" class="role-select" aria-label="Role for the new member" aria-describedby="sharing-role-legend" data-testid="new-member-role">
                 <option v-for="role in allVaultRole" :key="role" :value="role">{{ formatRole(role) }}</option>
               </select>
-              <button class="primary" type="submit" data-testid="send-share-invitation" :disabled="!newMemberEmail.trim() || store.isBusy">Share</button>
+              <button class="primary" type="submit" data-testid="send-share-invitation" :disabled="!newMemberEmail.trim() || store.isBusy">Send invitation</button>
             </div>
-            <p class="muted hint">
-              Shares this vault. They get an email and accept in Hisar; without an account, the email lets them create one first. Your Hisar then
-              shares the vault key with them.
-            </p>
-            <p class="muted hint">Editors can add and change items, readers can only view them, and owners also manage who has access.</p>
+            <p v-if="store.sharingErrors.invite" class="error" role="alert">{{ store.sharingErrors.invite }} <button class="ghost" aria-label="Dismiss invitation error" @click="delete store.sharingErrors.invite">Dismiss</button></p>
+            <p class="muted hint">They get an email and accept in Hisar; without an account they create one first.</p>
           </form>
         </template>
         <p v-else class="read-only-note" data-testid="sharing-read-only">
@@ -333,6 +367,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
         </p>
       </template>
     </div>
+    <OrganizationDialog v-if="organization && organizationDialog" :organization="organization" :request="organizationDialog" @close="organizationDialog = null" />
   </div>
 </template>
 
@@ -385,20 +420,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
 h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--font-size-15);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .sharing-heading p {
   margin: 1px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .loading {
   margin: 0 0 12px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .member-list {
@@ -425,6 +460,10 @@ h2 {
   padding: 10px 12px;
 }
 
+.invitation-action {
+  margin: 0 12px 10px 54px;
+}
+
 .member-text {
   display: flex;
   flex: 1;
@@ -448,8 +487,13 @@ h2 {
 }
 
 .member-email {
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-muted);
+}
+
+.member-email.invitation-status {
+  white-space: normal;
+  overflow: visible;
 }
 
 .code-toggle {
@@ -475,12 +519,12 @@ h2 {
   width: 96px;
   padding-top: 5px;
   padding-bottom: 5px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .role-label {
   width: 96px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
   text-align: right;
 }
@@ -504,7 +548,7 @@ h2 {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-panel);
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .member-detail p {
@@ -538,7 +582,7 @@ h2 {
 }
 
 .security-code {
-  font-size: 16px;
+  font-size: var(--font-size-17);
   font-weight: 600;
   letter-spacing: 0.12em;
   color: var(--color-text);
@@ -575,7 +619,7 @@ h2 {
 
 .hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .hint + .hint {
@@ -590,7 +634,7 @@ h2 {
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 
@@ -610,7 +654,7 @@ h2 {
 .take-back-button {
   flex: none;
   padding: 5px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .team-select {

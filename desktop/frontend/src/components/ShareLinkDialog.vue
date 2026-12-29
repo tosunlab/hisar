@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { useModalFocus } from "../modalFocus";
 import type { ShareLink } from "../api";
 import { closeShareLinkDialog, copyText, createShareLink, store } from "../store";
-import { allShareLinkExpiry, describeShareLinkContent, formatDateTime, formatViewLimit } from "../util";
+import { allShareLinkExpiry, capitalizeFirstLetter, describeShareLinkContent, formatDateTime, formatViewLimit } from "../util";
 import AppIcon from "./AppIcon.vue";
 
 const minimumPassphraseLength = 8;
@@ -18,6 +19,10 @@ const viewCount = ref(1);
 const isUnlimitedViews = ref(false);
 const isPassphraseRequired = ref(false);
 const passphrase = ref("");
+const repeatedPassphrase = ref("");
+const isPassphraseShown = ref(false);
+const isRepeatedPassphraseShown = ref(false);
+const isPassphraseMismatch = computed(() => isPassphraseRequired.value && repeatedPassphrase.value !== "" && passphrase.value !== repeatedPassphrase.value);
 const validationMessage = ref("");
 const createdShareLink = ref<ShareLink | null>(null);
 
@@ -35,6 +40,9 @@ function validate(): string {
   }
   if (isPassphraseRequired.value && [...passphrase.value].length < minimumPassphraseLength) {
     return `Use a passphrase of at least ${minimumPassphraseLength} characters.`;
+  }
+  if (isPassphraseRequired.value && passphrase.value !== repeatedPassphrase.value) {
+    return "The passphrases don't match.";
   }
   return "";
 }
@@ -57,6 +65,9 @@ async function submitShareLink(): Promise<void> {
   });
   if (created) {
     passphrase.value = "";
+    repeatedPassphrase.value = "";
+    isPassphraseShown.value = false;
+    isRepeatedPassphraseShown.value = false;
     text.value = "";
     createdShareLink.value = created;
   }
@@ -68,32 +79,26 @@ async function copyCreatedLink(): Promise<void> {
   }
 }
 
-function capitalizeFirstLetter(label: string): string {
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
 function selectLinkText(event: Event): void {
   (event.target as HTMLInputElement).select();
 }
 
-function closeOnEscape(event: KeyboardEvent): void {
-  if (event.key === "Escape") {
-    closeShareLinkDialog();
-  }
-}
-
-onMounted(() => window.addEventListener("keydown", closeOnEscape));
-onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
+const panel = ref<HTMLElement | null>(null);
+useModalFocus(panel, closeShareLinkDialog);
+onBeforeUnmount(() => {
+  passphrase.value = "";
+  repeatedPassphrase.value = "";
+});
 </script>
 
 <template>
   <div v-if="dialog" class="overlay" @click.self="closeShareLinkDialog">
-    <div class="card panel" role="dialog" aria-modal="true" aria-labelledby="share-link-title" data-testid="share-link-dialog">
+    <div ref="panel" class="card panel" role="dialog" aria-modal="true" aria-labelledby="share-link-title" aria-describedby="share-link-description" tabindex="-1" data-testid="share-link-dialog">
       <header class="panel-header">
         <span class="panel-icon"><AppIcon name="link" :size="18" /></span>
         <div class="panel-heading">
           <h2 id="share-link-title">{{ heading }}</h2>
-          <p class="muted">Anyone with the link can open it, even without a Hisar account. The payload is encrypted before upload. Opening the web link also means trusting the page served by that server.</p>
+          <p id="share-link-description" class="muted">Anyone with the link can open it, even without a Hisar account.</p>
         </div>
         <button class="ghost icon-button" aria-label="Close" @click="closeShareLinkDialog"><AppIcon name="close" /></button>
       </header>
@@ -114,6 +119,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
           <li v-if="createdShareLink.hasPassphrase"><AppIcon name="lock" :size="14" /> Needs the passphrase: send it another way than the link</li>
         </ul>
         <p class="muted hint">Each view counts when the recipient clicks Reveal. You can copy or revoke the link later under Shared links.</p>
+        <p class="muted hint">Hisar encrypts it before sending it. Opening the web link requires trusting the page supplied by the Hisar server.</p>
         <div class="row actions">
           <button class="primary" @click="closeShareLinkDialog">Done</button>
         </div>
@@ -137,7 +143,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
             <span class="check-label">{{ capitalizeFirstLetter(field.label) }}</span>
             <AppIcon v-if="field.isConcealed" name="lock" :size="12" class="muted" />
           </label>
-          <p class="muted hint">SSH private keys, passkeys and one-time password secrets are never shared.</p>
+          <p class="muted hint">SSH private keys, passkeys and one-time code secrets are never shared.</p>
         </fieldset>
 
         <div class="option-grid">
@@ -149,13 +155,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
           </label>
           <label>
             <span>Views</span>
+            <input v-if="isUnlimitedViews" type="text" value="Unlimited" disabled name="shareViews" data-testid="share-views" />
             <input
+              v-else
               v-model.number="viewCount"
               type="number"
               name="shareViews"
               min="1"
               :max="maximumViewCount"
-              :disabled="isUnlimitedViews"
               data-testid="share-views"
             />
           </label>
@@ -169,17 +176,27 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
           <input v-model="isPassphraseRequired" type="checkbox" name="sharePassphraseRequired" data-testid="share-passphrase-required" />
           <span class="check-label">Require a passphrase</span>
         </label>
-        <label v-if="isPassphraseRequired">
-          <span>Passphrase</span>
-          <input v-model="passphrase" type="password" name="sharePassphrase" autocomplete="new-password" data-testid="share-passphrase" />
+        <template v-if="isPassphraseRequired">
+          <label for="share-passphrase">Passphrase</label>
+          <div class="row">
+            <input id="share-passphrase" v-model="passphrase" :type="isPassphraseShown ? 'text' : 'password'" name="sharePassphrase" autocomplete="new-password" data-testid="share-passphrase" />
+            <button type="button" class="ghost" :aria-label="isPassphraseShown ? 'Hide passphrase' : 'Show passphrase'" :aria-pressed="isPassphraseShown" aria-controls="share-passphrase" @click="isPassphraseShown = !isPassphraseShown">{{ isPassphraseShown ? "Hide" : "Show" }}</button>
+          </div>
           <small class="muted">At least {{ minimumPassphraseLength }} characters. Send it another way than the link, so a leaked link alone isn't enough.</small>
-        </label>
+          <label for="share-passphrase-repeat">Repeat passphrase</label>
+          <div class="row">
+            <input id="share-passphrase-repeat" v-model="repeatedPassphrase" :type="isRepeatedPassphraseShown ? 'text' : 'password'" name="sharePassphraseRepeat" autocomplete="new-password" :aria-invalid="isPassphraseMismatch" :aria-describedby="isPassphraseMismatch ? 'share-passphrase-mismatch' : undefined" data-testid="share-passphrase-repeat" />
+            <button type="button" class="ghost" :aria-label="isRepeatedPassphraseShown ? 'Hide repeated passphrase' : 'Show repeated passphrase'" :aria-pressed="isRepeatedPassphraseShown" aria-controls="share-passphrase-repeat" @click="isRepeatedPassphraseShown = !isRepeatedPassphraseShown">{{ isRepeatedPassphraseShown ? "Hide" : "Show" }}</button>
+          </div>
+          <p v-if="isPassphraseMismatch" id="share-passphrase-mismatch" class="error" role="alert">The passphrases don't match.</p>
+        </template>
 
         <p v-if="validationMessage" class="error" role="alert" data-testid="share-link-validation">{{ validationMessage }}</p>
+        <p class="muted hint">Hisar encrypts it before sending it. Opening the web link requires trusting the page supplied by the Hisar server.</p>
 
         <div class="row actions">
           <button type="button" class="ghost" @click="closeShareLinkDialog">Cancel</button>
-          <button class="primary" type="submit" :disabled="store.isBusy" data-testid="create-share-link"><AppIcon name="link" /> Create link</button>
+          <button class="primary" type="submit" :disabled="store.isBusy || isPassphraseMismatch" data-testid="create-share-link"><AppIcon name="link" /> Create link</button>
         </div>
       </form>
     </div>
@@ -235,15 +252,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
 h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--font-size-15);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .panel-heading p {
   margin: 3px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .field-list {
@@ -256,7 +273,7 @@ h2 {
 
 legend {
   padding: 0 4px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -271,7 +288,7 @@ legend {
 
 .check-row .check-label {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-13);
   color: var(--color-text);
 }
 
@@ -289,18 +306,18 @@ input[type="number"] {
 small {
   display: block;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--font-size-11);
 }
 
 .hint {
   margin: 0 0 8px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .link-input {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .summary {
@@ -313,7 +330,7 @@ small {
   border-radius: var(--radius);
   background: var(--color-surface);
   list-style: none;
-  font-size: 12px;
+  font-size: var(--font-size-12);
   color: var(--color-text-secondary);
 }
 

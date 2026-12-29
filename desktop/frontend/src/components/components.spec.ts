@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { flushPromises, mount } from "@vue/test-utils";
-import { createApiMock, createItem, createStatus } from "../testing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
+import { allTestVault, createApiMock, createEmergencyKit, createItem, createStatus } from "../testing";
+import globalStyles from "../style.css?raw";
 
 const apiMock = vi.hoisted(() => ({ current: {} as ReturnType<typeof createApiMock> }));
 const lockedListener = vi.hoisted(() => ({ current: undefined as undefined | (() => void) }));
@@ -34,18 +35,22 @@ const TouchIDOfferView = (await import("./TouchIDOfferView.vue")).default;
 const ItemDetailPanel = (await import("./ItemDetailPanel.vue")).default;
 const PasswordGenerator = (await import("./PasswordGenerator.vue")).default;
 const api = apiMock.current;
+enableAutoUnmount(afterEach);
 
 function resetStore(): void {
   Object.assign(store, {
     status: createStatus("signed-out"),
     allVault: [],
     selectedVaultID: "personal",
+    listVaultID: "personal",
     allItem: [],
     selectedItem: null,
     editorMode: "view",
     searchQuery: "",
-    pendingSecretKey: "",
-    isTouchIDOfferShown: false,
+    onboardingStep: "",
+    pendingInvite: null,
+    pendingRecovery: [],
+    isRecoveryOpen: false,
     errorMessage: "",
     noticeMessage: "",
     isBusy: false,
@@ -86,9 +91,83 @@ describe("App", () => {
 });
 
 describe("SignInView", () => {
+  it("shows hosted consent only for the actual signup target", async () => {
+    const wrapper = mount(SignInView);
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    expect(wrapper.find('[data-testid="legal-links"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="use-different-server"]').trigger("click");
+    await wrapper.get('input[name="server"]').setValue(" HTTPS://EU.TRYHISAR.COM:443/ ");
+    await wrapper.get('input[name="server"]').trigger("blur");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="legal-links"]').exists()).toBe(true);
+    await wrapper.get('input[name="inviteCode"]').setValue("https://hisar.example.org/invite/abc123");
+    expect(wrapper.find('[data-testid="legal-links"]').exists()).toBe(false);
+    await wrapper.findAll("button").find(button => button.text() === "Remove invitation")!.trigger("click");
+    await flushPromises();
+    await wrapper.get('input[name="inviteCode"]').setValue("https://eu.tryhisar.com/invite/abc123");
+    expect(wrapper.find('[data-testid="legal-links"]').exists()).toBe(true);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     resetStore();
+  });
+
+  it("keeps manual entry without an unsupported kit action on Linux", () => {
+    Object.defineProperty(navigator, "platform", { value: "Linux x86_64", configurable: true });
+    try {
+      const wrapper = mount(SignInView);
+      expect(wrapper.find('[data-testid="open-emergency-kit"]').exists()).toBe(false);
+      expect(wrapper.find('input[name="secretKey"]').exists()).toBe(true);
+      wrapper.unmount();
+    } finally {
+      Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
+    }
+  });
+
+  it("fills only account fields from a local kit and requires an explicit sign in", async () => {
+    api.openEmergencyKit.mockResolvedValue({ server: "https://kit.example", email: "kit@example.com", secretKey: "H1-IMPORTED" });
+    const wrapper = mount(SignInView, { attachTo: document.body });
+    await wrapper.get('input[name="password"]').setValue("do not keep this password");
+    await wrapper.get('[data-testid="open-emergency-kit"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[data-testid="imported-kit"]').text()).toContain("kit@example.com on kit.example");
+    expect(wrapper.find('input[name="secretKey"]').exists()).toBe(false);
+    expect((wrapper.get('input[name="password"]').element as HTMLInputElement).value).toBe("");
+    expect(wrapper.get('[data-testid="sign-in-server"]').text()).toBe("Signs in to kit.example.");
+    expect(document.activeElement).toBe(wrapper.get('input[name="password"]').element);
+    expect(api.signIn).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("keeps manual details after cancelling the kit panel and displays a failed import", async () => {
+    api.openEmergencyKit.mockResolvedValue(null);
+    const wrapper = mount(SignInView);
+    await wrapper.get('input[name="email"]').setValue("manual@example.com");
+    await wrapper.get('[data-testid="open-emergency-kit"]').trigger("click");
+    await flushPromises();
+    expect((wrapper.get('input[name="email"]').element as HTMLInputElement).value).toBe("manual@example.com");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    api.openEmergencyKit.mockRejectedValue(new Error("This PDF does not contain a valid Hisar Emergency Kit QR code."));
+    await wrapper.get('[data-testid="open-emergency-kit"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toContain("This PDF does not contain a valid Hisar Emergency Kit QR code.");
+    expect(api.signIn).not.toHaveBeenCalled();
+  });
+
+  it.each(["", "alice@example.com"])("focuses the first empty sign-in field for remembered email %s", (email) => {
+    store.status.email = email;
+    const wrapper = mount(SignInView, { attachTo: document.body });
+    expect(document.activeElement).toBe(wrapper.get(`input[name="${email ? "secretKey" : "email"}"]`).element);
+    wrapper.unmount();
+  });
+
+  it("focuses the server when its disclosure opens", async () => {
+    const wrapper = mount(SignInView, { attachTo: document.body });
+    await wrapper.get('[data-testid="use-different-server"]').trigger("click");
+    await flushPromises();
+    expect(document.activeElement).toBe(wrapper.get('input[name="server"]').element);
+    wrapper.unmount();
   });
 
   it("submits the sign in form", async () => {
@@ -106,11 +185,12 @@ describe("SignInView", () => {
   it("blocks account creation when the passwords differ", async () => {
     const wrapper = mount(SignInView);
     await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    await flushPromises();
     await wrapper.find('input[name="password"]').setValue("first password");
     await wrapper.find('input[name="repeatedPassword"]').setValue("other password");
-    expect(wrapper.text()).toContain("The passwords do not match.");
-    expect(wrapper.find('button[type="submit"]').attributes("disabled")).toBeDefined();
+    expect(wrapper.find('button[type="submit"]').attributes("disabled")).toBeUndefined();
     await wrapper.find("form").trigger("submit");
+    expect(wrapper.text()).toContain("The master passwords don't match.");
     expect(api.signUp).not.toHaveBeenCalled();
   });
 
@@ -124,29 +204,37 @@ describe("SignInView", () => {
     const tagline = "Passwords, SSH keys and secrets for developers, end-to-end encrypted.";
     const wrapper = mount(SignInView);
     expect(wrapper.find('[data-testid="brand-title"]').text()).toBe(tagline);
+    expect(wrapper.find("h1").text()).toBe("Welcome back");
     expect(wrapper.text()).toContain("Made for the terminal");
     expect(wrapper.text()).toContain("The hisar command-line tool reads passwords and one-time codes, and uses SSH keys through the agent");
     expect(wrapper.text()).toContain("Private keys never leave Hisar.");
     expect(wrapper.text()).not.toContain("!");
     await wrapper.findAll('[role="tab"]')[1].trigger("click");
     expect(wrapper.find('[data-testid="brand-title"]').text()).toBe(tagline);
+    expect(wrapper.get("h1").text()).toBe("Create account");
     expect(wrapper.text()).toContain("Safe even if the server is breached");
   });
 
-  it("points to the Emergency Kit for a lost Secret Key and offers no account recovery", () => {
+  it("opens lost-key help without offering a password reset", async () => {
     const wrapper = mount(SignInView);
-    expect(wrapper.find('[data-testid="secret-key-note"]').text()).toBe("Lost your Secret Key? It's on your Emergency Kit.");
+    await wrapper.get('[data-testid="secret-key-note"]').trigger("click");
+    expect(wrapper.find('[role="dialog"]').text()).toContain("Hisar can't reset it");
     expect(wrapper.findAll('[role="tab"]').map((tab) => tab.text())).toEqual(["Sign in", "Create account"]);
-    expect(wrapper.text()).not.toMatch(/recover|admin/i);
   });
 
-  it("says at account creation that a forgotten master password can't be recovered", async () => {
+  it("saves the recovery warning for the Secret Key screen", async () => {
     const wrapper = mount(SignInView);
     await wrapper.findAll('[role="tab"]')[1].trigger("click");
-    expect(wrapper.find('[data-testid="create-account-note"]').text()).toBe(
-      "Your master password never leaves this Mac. A forgotten master password can't be recovered by anyone, including Hisar.",
-    );
-    expect(wrapper.text()).not.toMatch(/admin/i);
+    expect(wrapper.text()).toContain("Your master password and a Secret Key you get next. Neither is ever sent to the server.");
+    expect(wrapper.text()).not.toMatch(/can't be recovered|Nobody can reset/);
+    expect(wrapper.find('[data-testid="create-account-note"]').exists()).toBe(false);
+    wrapper.unmount();
+    store.status = { ...createStatus("unlocked"), emergencyKit: createEmergencyKit() };
+    const secretKey = mount(SecretKeyView);
+    expect(secretKey.findAll('[data-testid="master-password-warning"]')).toHaveLength(1);
+    expect(secretKey.get('[data-testid="master-password-warning"]').text()).toBe("A forgotten master password can't be recovered by anyone, including Hisar.");
+    expect(secretKey.text()).not.toMatch(/admin/i);
+    secretKey.unmount();
   });
 
   it("hides the server behind a disclosure and signs in to the hosted server by default", async () => {
@@ -154,6 +242,7 @@ describe("SignInView", () => {
     api.signIn.mockResolvedValue(createStatus("unlocked"));
     api.listAllVault.mockResolvedValue([]);
     const wrapper = mount(SignInView);
+    await wrapper.findAll("button").find(button => button.text() === "I already have an account")!.trigger("click");
     expect(wrapper.find('input[name="server"]').exists()).toBe(false);
     await wrapper.find('input[name="email"]').setValue("alice@example.com");
     await wrapper.find('input[name="secretKey"]').setValue("H1-KEY");
@@ -170,7 +259,7 @@ describe("SignInView", () => {
     expect(disclosure.text()).toBe("Use a different server…");
     await disclosure.trigger("click");
     expect((wrapper.find('input[name="server"]').element as HTMLInputElement).value).toBe("eu.tryhisar.com");
-    expect(wrapper.find('[data-testid="use-different-server"]').exists()).toBe(false);
+    expect(wrapper.find('input[name="server"]').exists()).toBe(true);
   });
 
   it("keeps another server behind the disclosure too, naming it", async () => {
@@ -203,7 +292,7 @@ describe("SignInView", () => {
     api.signIn.mockResolvedValue(createStatus("unlocked"));
     api.listAllVault.mockResolvedValue([]);
     const wrapper = mount(SignInView);
-    expect(wrapper.find('[data-testid="sign-in-server"]').text()).toBe("Signs in to eu.tryhisar.com.");
+    expect(wrapper.find("h1").text()).toBe("Welcome to Hisar");
     store.status = { ...createStatus("signed-out"), server: "http://127.0.0.1:8080", email: "" };
     await flushPromises();
     expect(wrapper.find('[data-testid="sign-in-server"]').text()).toBe("Signs in to http://127.0.0.1:8080.");
@@ -215,45 +304,59 @@ describe("SignInView", () => {
     expect(api.signIn).toHaveBeenCalledWith("http://127.0.0.1:8080", "alice@example.com", "H1-KEY", "master password");
   });
 
-  it("rates the new master password and blocks only clearly weak ones", async () => {
+  it("rates the new master password with the backend's rule and blocks only clearly weak ones", async () => {
     const wrapper = mount(SignInView);
     await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    await flushPromises();
     const submitButton = () => wrapper.find('button[type="submit"]');
     const feedback = () => wrapper.find('[data-testid="password-feedback"]');
     expect(wrapper.find('[data-testid="strength-meter"]').exists()).toBe(false);
 
     await wrapper.find('input[name="password"]').setValue("hunter2");
+    await flushPromises();
     expect(feedback().text()).toBe("Use at least 10 characters.");
-    expect(submitButton().attributes("disabled")).toBeDefined();
+    expect(submitButton().attributes("disabled")).toBeUndefined();
 
     await wrapper.find('input[name="password"]').setValue("password1234");
     await wrapper.find('input[name="repeatedPassword"]').setValue("password1234");
+    await flushPromises();
+    expect(api.checkMasterPassword).toHaveBeenCalledWith("password1234");
     expect(wrapper.find('[data-testid="strength-meter"]').text()).toContain("Weak");
     expect(feedback().text()).toBe("This password is too easy to guess. Add a few more words or characters.");
-    expect(submitButton().attributes("disabled")).toBeDefined();
+    expect(submitButton().attributes("disabled")).toBeUndefined();
     await wrapper.find("form").trigger("submit");
     expect(api.signUp).not.toHaveBeenCalled();
 
     await wrapper.find('input[name="password"]').setValue("orange cactus harbor");
     await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor");
+    await flushPromises();
     expect(wrapper.find('[data-testid="strength-meter"]').text()).toContain("Weak");
     expect(feedback().text()).toBe("You can use it, but another word or a few more characters make it much harder to guess.");
     expect(submitButton().attributes("disabled")).toBeUndefined();
 
     await wrapper.find('input[name="password"]').setValue("orange cactus harbor lantern");
     await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor lantern");
+    await flushPromises();
     expect(wrapper.find('[data-testid="strength-meter"]').text()).toContain("Fair");
     expect(feedback().text()).toBe("A few random words you can remember make a strong master password.");
     expect(submitButton().attributes("disabled")).toBeUndefined();
+
+    api.checkMasterPassword.mockReturnValueOnce(new Promise(() => undefined));
+    await wrapper.find('input[name="password"]').setValue("orange cactus harbor lanterns");
+    await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor lanterns");
+    await flushPromises();
+    await wrapper.find("form").trigger("submit");
+    expect(api.signUp).not.toHaveBeenCalled();
   });
 
   it("turns a pasted invite link into its code and signs up with the link", async () => {
     api.signUp.mockResolvedValue({ secretKey: "H1-NEW", status: createStatus("unlocked") });
     const wrapper = mount(SignInView);
     await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    await flushPromises();
     const inviteInput = wrapper.find('input[name="inviteCode"]');
     await inviteInput.setValue("https://hisar.example.com/invite/abc_DEF-123");
-    expect((inviteInput.element as HTMLInputElement).value).toBe("abc_DEF-123");
+    expect(wrapper.get('[data-testid="invitation-card"]').text()).toContain("hisar.example.com");
     await wrapper.find('input[name="name"]').setValue("Alice");
     await wrapper.find('input[name="email"]').setValue("alice@example.com");
     await wrapper.find('input[name="password"]').setValue("orange cactus harbor lantern");
@@ -274,43 +377,61 @@ describe("SignInView", () => {
     await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor lantern");
     await wrapper.find("form").trigger("submit");
     await flushPromises();
-    expect(api.signUp).toHaveBeenCalledWith("abc123", "alice@example.com", "Alice", "orange cactus harbor lantern");
-  });
-});
-
-describe("SecretKeyView", () => {
-  beforeEach(resetStore);
-
-  it("says that a forgotten master password can't be recovered", () => {
-    store.pendingSecretKey = "H1-ABC123-SECRET";
-    const wrapper = mount(SecretKeyView);
-    expect(wrapper.find("h1").text()).toBe("Save your Secret Key");
-    expect(wrapper.find('[data-testid="master-password-warning"]').text()).toBe("A forgotten master password can't be recovered by anyone, including Hisar.");
-    expect(wrapper.text()).not.toMatch(/admin/i);
+    expect(api.signUp).toHaveBeenCalledWith("https://hisar.test/invite/abc123", "alice@example.com", "Alice", "orange cactus harbor lantern");
+    expect(api.signUpWithoutInvite).not.toHaveBeenCalled();
   });
 
-  it("only continues after the user confirms saving the Secret Key", async () => {
-    store.pendingSecretKey = "H1-ABC123-SECRET";
-    const wrapper = mount(SecretKeyView);
-    expect(wrapper.find('[data-testid="secret-key"]').attributes("aria-label")).toBe("H1-ABC123-SECRET");
-    const continueButton = wrapper.findAll("button").find((button) => button.text() === "Continue to Hisar")!;
-    expect(continueButton.attributes("disabled")).toBeDefined();
-    await wrapper.find('input[name="hasSaved"]').setValue(true);
-    await continueButton.trigger("click");
-    expect(store.pendingSecretKey).toBe("");
-    expect(store.isTouchIDOfferShown).toBe(false);
-    expect(api.forgetNewAccountSecretKey).toHaveBeenCalled();
+  it("creates the account without an invite on the chosen server", async () => {
+    api.signUpWithoutInvite.mockResolvedValue({ secretKey: "H1-NEW", status: createStatus("unlocked") });
+    const wrapper = mount(SignInView);
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    expect(wrapper.find('input[name="inviteCode"]').attributes("required")).toBeUndefined();
+    expect(wrapper.find('[data-testid="invite-hint"]').text()).toContain("This server doesn't say whether it needs an invitation.");
+    expect(wrapper.find('[data-testid="create-account-server"]').text()).toBe("Creates your account on hisar.test.");
+    expect(wrapper.find('input[name="server"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="use-different-server"]').trigger("click");
+    expect(wrapper.find('input[name="server"]').exists()).toBe(true);
+    await wrapper.find('input[name="server"]').setValue("hisar.example.org");
+    await wrapper.get('input[name="server"]').trigger("blur");
+    await flushPromises();
+    await wrapper.find('input[name="name"]').setValue("Alice");
+    await wrapper.find('input[name="email"]').setValue("alice@example.com");
+    await wrapper.find('input[name="password"]').setValue("orange cactus harbor lantern");
+    await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor lantern");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(api.signUpWithoutInvite).toHaveBeenCalledWith("hisar.example.org", "alice@example.com", "Alice", "orange cactus harbor lantern");
+    expect(api.signUp).not.toHaveBeenCalled();
   });
 
-  it("offers Touch ID after the Secret Key when the Mac has it", async () => {
-    store.pendingSecretKey = "H1-ABC123-SECRET";
-    store.status = { ...createStatus("unlocked"), biometricAvailable: true };
-    const wrapper = mount(SecretKeyView);
-    await wrapper.find('input[name="hasSaved"]').setValue(true);
-    await wrapper.findAll("button").find((button) => button.text() === "Continue to Hisar")!.trigger("click");
-    expect(store.pendingSecretKey).toBe("");
-    expect(store.isTouchIDOfferShown).toBe(true);
-    expect(api.forgetNewAccountSecretKey).not.toHaveBeenCalled();
+  it("lets the invite link name the server instead of the server field", async () => {
+    const wrapper = mount(SignInView);
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    await wrapper.find('[data-testid="use-different-server"]').trigger("click");
+    expect(wrapper.find('input[name="server"]').exists()).toBe(true);
+    await wrapper.find('input[name="inviteCode"]').setValue("https://hisar.example.com/invite/abc_DEF-123");
+    expect((wrapper.get('input[name="server"]').element as HTMLInputElement).value).toBe("hisar.example.com");
+    expect(wrapper.get('[data-testid="create-account-server"]').text()).toContain("hisar.example.com");
+    expect(wrapper.find('[data-testid="invite-hint"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="invite-server"]').text()).toBe("on hisar.example.com");
+    await wrapper.findAll("button").find(button => button.text() === "Remove invitation")!.trigger("click");
+    await flushPromises();
+    expect(wrapper.find('input[name="inviteCode"]').exists()).toBe(true);
+  });
+
+  it("shows the server's answer when sign-ups are not open", async () => {
+    api.signUpWithoutInvite.mockRejectedValue(new Error("Sign-ups are not open on this server. Ask an admin for an invitation."));
+    const wrapper = mount(SignInView);
+    await wrapper.findAll('[role="tab"]')[1].trigger("click");
+    await wrapper.find('input[name="name"]').setValue("Alice");
+    await wrapper.find('input[name="email"]').setValue("alice@example.com");
+    await wrapper.find('input[name="password"]').setValue("orange cactus harbor lantern");
+    await wrapper.find('input[name="repeatedPassword"]').setValue("orange cactus harbor lantern");
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(api.signUpWithoutInvite).toHaveBeenCalledWith("hisar.test", "alice@example.com", "Alice", "orange cactus harbor lantern");
+    expect(wrapper.find('[role="alert"]').text()).toBe("Sign-ups on hisar.test need an invitation now. Ask someone with an account there to invite you.");
+    expect(store.status.state).toBe("signed-out");
   });
 });
 
@@ -319,7 +440,7 @@ describe("TouchIDOfferView", () => {
     vi.clearAllMocks();
     resetStore();
     store.status = { ...createStatus("unlocked"), biometricAvailable: true };
-    store.isTouchIDOfferShown = true;
+    store.onboardingStep = "biometric";
   });
 
   it("turns on Touch ID in one click with the key kept from sign-up", async () => {
@@ -331,7 +452,7 @@ describe("TouchIDOfferView", () => {
     expect(api.enableNewAccountBiometricUnlock).toHaveBeenCalledTimes(1);
     expect(api.enableBiometricUnlock).not.toHaveBeenCalled();
     expect(store.status.biometricEnabled).toBe(true);
-    expect(store.isTouchIDOfferShown).toBe(false);
+    expect(store.onboardingStep).toBe("");
     expect(store.noticeMessage).toBe("Touch ID unlock is on");
     expect(api.forgetNewAccountSecretKey).toHaveBeenCalled();
   });
@@ -341,7 +462,7 @@ describe("TouchIDOfferView", () => {
     const wrapper = mount(TouchIDOfferView);
     await wrapper.find('[data-testid="accept-touch-id-offer"]').trigger("click");
     await flushPromises();
-    expect(store.isTouchIDOfferShown).toBe(true);
+    expect(store.onboardingStep).toBe("biometric");
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(api.forgetNewAccountSecretKey).not.toHaveBeenCalled();
   });
@@ -349,7 +470,7 @@ describe("TouchIDOfferView", () => {
   it("continues without Touch ID on Not now", async () => {
     const wrapper = mount(TouchIDOfferView);
     await wrapper.find('[data-testid="decline-touch-id-offer"]').trigger("click");
-    expect(store.isTouchIDOfferShown).toBe(false);
+    expect(store.onboardingStep).toBe("");
     expect(api.enableNewAccountBiometricUnlock).not.toHaveBeenCalled();
     expect(api.forgetNewAccountSecretKey).toHaveBeenCalled();
   });
@@ -387,25 +508,55 @@ describe("ItemDetailPanel", () => {
     expect(api.copyField).toHaveBeenCalledWith("personal", "item-1", "password");
   });
 
-  it("asks for confirmation before deleting", async () => {
+  it("deletes from the ⋯ menu through the one confirmation dialog", async () => {
     api.deleteItem.mockResolvedValue(undefined);
-    const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" } });
-    await wrapper.find('button[aria-label="Delete item"]').trigger("click");
+    const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
+    expect(wrapper.find('button[aria-label="Delete item"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="item-actions"]').trigger("click");
+    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["Duplicate", "Delete…"]);
+    await wrapper.find('[data-testid="context-menu-delete"]').trigger("click");
     expect(api.deleteItem).not.toHaveBeenCalled();
-    await wrapper.find('[data-testid="confirm-delete"]').trigger("click");
+    expect(wrapper.find('[data-testid="confirm-delete-dialog"]').text()).toContain("Delete “GitHub”?");
+    await wrapper.find('[data-testid="confirm-delete-item"]').trigger("click");
     await flushPromises();
     expect(api.deleteItem).toHaveBeenCalledWith("personal", "item-1");
+    wrapper.unmount();
   });
 
-  it("hides edit and delete for read-only vaults", () => {
+  it("offers Move to… in the ⋯ menu when another vault takes items", async () => {
+    store.allVault = [allTestVault[0], { id: "work", name: "Work", type: "shared", role: "editor", itemCount: 0 }];
+    const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
+    await wrapper.find('[data-testid="item-actions"]').trigger("click");
+    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["Duplicate", "Move to…", "Delete…"]);
+    await wrapper.find('[data-testid="context-menu-move"]').trigger("click");
+    expect(wrapper.find('[data-testid="move-item-dialog"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("hides edit and the ⋯ menu for read-only vaults", () => {
     const wrapper = mount(ItemDetailPanel, { props: { canEdit: false, vaultName: "Work", vaultType: "shared" } });
     expect(wrapper.findAll("button").map((button) => button.text())).not.toContain("Edit");
-    expect(wrapper.find('button[aria-label="Delete item"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="item-actions"]').exists()).toBe(false);
   });
 });
 
 describe("PasswordGenerator", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("defines a visible keyboard-focus outline for the native Length slider", async () => {
+    api.generatePassword.mockResolvedValue("generated-password");
+    const style = document.createElement("style");
+    style.textContent = globalStyles;
+    document.head.append(style);
+    const wrapper = mount(PasswordGenerator);
+    await flushPromises();
+    expect(wrapper.get('input[name="length"]').attributes("type")).toBe("range");
+    const rule = [...style.sheet!.cssRules].find((rule) => (rule as CSSStyleRule).selectorText?.replaceAll('"', "") === "input[type=range]:focus-visible") as CSSStyleRule;
+    expect(rule.style.outline).toBe("2px solid var(--color-focus)");
+    expect(rule.style.getPropertyValue("outline-offset")).toBe("2px");
+    wrapper.unmount();
+    style.remove();
+  });
 
   it("generates on open, regenerates on option change and emits the chosen password", async () => {
     api.generatePassword.mockResolvedValueOnce("first-password").mockResolvedValue("second-password");
@@ -419,5 +570,38 @@ describe("PasswordGenerator", () => {
 
     await wrapper.findAll("button").find((button) => button.text() === "Use password")!.trigger("click");
     expect(wrapper.emitted("use")?.[0]).toEqual(["second-password"]);
+  });
+
+  it.each([8, 64])("generates at the supported length endpoint %i", async (length) => {
+    api.generatePassword.mockResolvedValue("generated-password");
+    const wrapper = mount(PasswordGenerator);
+    await flushPromises();
+    expect(api.generatePassword).toHaveBeenLastCalledWith({ length: 24, digits: true, symbols: true });
+    const slider = wrapper.find('input[name="length"]');
+    expect(slider.attributes("min")).toBe("8");
+    expect(slider.attributes("max")).toBe("64");
+    await slider.setValue(length);
+    await flushPromises();
+    expect(api.generatePassword).toHaveBeenLastCalledWith({ length, digits: true, symbols: true });
+    wrapper.unmount();
+  });
+
+  it("keeps the same options in standalone mode and copies instead of selecting", async () => {
+    api.generatePassword.mockResolvedValue("standalone-password");
+    const wrapper = mount(PasswordGenerator, { props: { presentation: "standalone" } });
+    await flushPromises();
+    await wrapper.get('input[name="length"]').setValue(32);
+    await wrapper.get('input[name="digits"]').setValue(false);
+    await wrapper.get('input[name="symbols"]').setValue(false);
+    await flushPromises();
+    expect(api.generatePassword).toHaveBeenLastCalledWith({ length: 32, digits: false, symbols: false });
+    expect(wrapper.text()).not.toContain("Use password");
+    expect(wrapper.text()).not.toContain("Cancel");
+    await wrapper.findAll("button").find((button) => button.text() === "Copy")!.trigger("click");
+    expect(wrapper.emitted("copy")?.[0]).toEqual(["standalone-password"]);
+    expect(wrapper.emitted("use")).toBeUndefined();
+    await wrapper.findAll("button").find((button) => button.text() === "Close")!.trigger("click");
+    expect(wrapper.emitted("close")).toHaveLength(1);
+    wrapper.unmount();
   });
 });

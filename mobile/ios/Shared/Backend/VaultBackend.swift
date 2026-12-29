@@ -5,10 +5,22 @@ protocol VaultBackend: AnyObject {
     func checkMinimumVersion() -> VaultStatus
     func signIn(server: String, email: String, secretKey: String, password: String) throws -> VaultStatus
     func signUp(inviteLink: String, email: String, name: String, password: String) throws -> SignUpResult
+    /// signUpWithoutInvite is signUp on a server whose admin opened registration: the server's address instead of an invite.
+    func signUpWithoutInvite(server: String, email: String, name: String, password: String) throws -> SignUpResult
+    func getSignUpPolicy(server: String) throws -> SignUpPolicy
+    func authorizeNewAccountEmergencyKit(password: String) throws
+    func authorizeNewAccountEmergencyKitWithBiometric() throws
+    func recordNewAccountEmergencyKitDelivery(exportID: String, method: String) throws
+    func postponeNewAccountEmergencyKit() throws
+    func hideEmergencyKitReminder()
+    func recordPendingRecoveryEmergencyKitDelivery(exportID: String, method: String) throws
     func unlock(password: String) throws -> VaultStatus
     func unlockWithBiometric() throws -> VaultStatus
     func enableBiometricUnlock(password: String) throws -> VaultStatus
     func enableNewAccountBiometricUnlock() throws -> VaultStatus
+    func revealNewAccountSecretKey() throws -> RevealedSecretKey
+    func exportNewAccountEmergencyKit(directory: URL) throws -> EmergencyKitExport
+    func acknowledgeNewAccountRecovery() throws
     func forgetNewAccountSecretKey()
     func disableBiometricUnlock() throws -> VaultStatus
     func lock() -> VaultStatus
@@ -78,6 +90,7 @@ protocol VaultBackend: AnyObject {
     func getItem(vaultID: String, itemID: String) throws -> ItemDetail
     func saveItem(vaultID: String, item: ItemDetail) throws -> ItemDetail
     func deleteItem(vaultID: String, itemID: String) throws
+    func moveItem(vaultID: String, itemID: String, targetVaultID: String) throws -> ItemDetail
     func listAllFavoriteItem() throws -> [FavoriteItem]
     func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool) throws
     func convertToSecureNote(vaultID: String, itemID: String) throws -> ItemDetail
@@ -89,6 +102,8 @@ protocol VaultBackend: AnyObject {
     func getOneTimeCodeForService(vaultID: String, itemID: String, serviceIdentifier: String) throws -> OneTimeCode
     func copyField(vaultID: String, itemID: String, fieldName: String) throws
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) throws -> String
+    func ratePassword(_ password: String) throws -> PasswordStrength
+    func checkMasterPassword(_ password: String) throws -> MasterPasswordFeedback
     func listAllLoginForService(serviceIdentifier: String) throws -> [LoginMatch]
     func getLoginForService(vaultID: String, itemID: String, serviceIdentifier: String) throws -> LoginCredential
     func listAllPasskey() throws -> [StoredPasskey]
@@ -121,6 +136,8 @@ protocol VaultBackend: AnyObject {
     func copySecretReference(vaultID: String, itemID: String, fieldName: String) throws -> String
     func isMacApprovalAllowed() -> Bool
     func setMacApprovalAllowed(_ isAllowed: Bool) throws
+    func isExactHostMatch() -> Bool
+    func setExactHostMatch(_ isExact: Bool) throws
     func getTheme() -> VaultTheme
     func setTheme(_ theme: VaultTheme) throws -> VaultTheme
     /// prepareItemIcon turns a photo into the PNG an item's icon keeps.
@@ -132,14 +149,23 @@ protocol VaultBackend: AnyObject {
     /// setPushToken registers the token APNs gave this launch ("apns" or "apns-sandbox") for the signed-in account; it
     /// reaches the server and the push relay, so it runs in the background.
     func setPushToken(platform: String, token: String) throws
+    /// setPushPayloadKey registers this device's Web Push subscription key, so the server can encrypt a notification's
+    /// details to it; the app calls it each launch before setPushToken. Both values are base64url without padding.
+    func setPushPayloadKey(p256dh: String, auth: String) throws
     func setPushKindEnabled(_ kind: PushKind, isEnabled: Bool) throws
     func getPushSettings() throws -> PushSettings
+    /// getApprovalPushVerifier returns the signed-in account and its public signing key, which the notification service
+    /// extension checks an approval preview against; both are empty before the first unlock.
+    func getApprovalPushVerifier() throws -> ApprovalPushVerifier
 }
 
 struct BackendError: LocalizedError, Equatable {
     var message: String
     var code: String? = nil
     static let passkeyVerificationFailed = "passkey-verification-failed"
+    static let biometricCancelled = "biometric-cancelled"
+    static let biometricNeedsPassword = "biometric-needs-password"
+    static let pendingRecoveryPassword = "pending-recovery-password"
     var errorDescription: String? { message }
 }
 

@@ -12,24 +12,48 @@ on pushes to `main`: a merge was already tested as its pull request. A new push 
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` (Linux runners): gofmt, vet, all Go tests against Postgres (failing on any skipped test except the
-`TestIntegration…` tests and `TestRecordOpenSSHFixture`), the CLI for every release platform, the end-to-end test of the built
-binaries, the server Docker image for amd64 and arm64 (built into a throwaway registry and booted, never pushed), the desktop frontend
-(typecheck, tests, bundle check) and the desktop app's Linux build (both only when the pull request changes the desktop app or what it builds from, as below), the extension (tests, Chromium end-to-end tests, zip, and Firefox end-to-end tests on Firefox 140 and 153),
-the share link page in Chromium against the server, the docs site (typecheck, build, and its image built and served once), the admin dashboard (typecheck, tests, the `admin/src/themes.css`
+`.github/workflows/ci.yml` (Linux runners): gofmt, vet and all Go tests against Postgres (failing on any skipped test except the
+`TestIntegration…` tests and `TestRecordOpenSSHFixture`) in one job, and the CLI for every release platform and the end-to-end test
+of the built binaries in another (both unless the pull request changes only `extension/`, `docs/`, `raycast/`, `mobile/ios/`,
+`mobile/android/` or Markdown; the tests create accounts with the minimum Argon2 parameters, through the test-only build tag
+`hisar_fast_test_kdf`, which `scripts/check-fast-test-kdf.sh` keeps out of every release build),
+the server Docker image for amd64 and arm64 (built into a throwaway registry and booted, never pushed; when the server or what it
+builds from changes), the desktop app's Linux build (when the desktop app or what it builds from changes, as below), the extension
+(tests, Chromium end-to-end tests and zip, when `extension/` changes) with the share link page in Chromium against the server (when
+the extension or the server changes), the admin dashboard (typecheck, tests, the `admin/src/themes.css`
 freshness check and Chromium end-to-end tests against the server; only when the pull request changes `admin/`, `server/`,
 `core/`, `go.work` or the workflow), and the Android app (`HisarKit.aar`, the `ThemePalettes.kt` freshness check, the debug and
 release APKs, lint and the JVM tests in one job, and the instrumented tests on x86_64 API 36 emulators against a local server in
-two more, split by the test classes' measured run times in `scripts/ui-test-parts.sh`; only when the pull request changes
+three more, split by the test classes' measured run times in `scripts/ui-test-parts.sh`; only when the pull request changes
 `mobile/android/`, `mobile/hisarkit/`, `mobile/go.mod`, the Android scripts, the themes,
 `core/`, `go.work` or the workflow, and not while the pull request has the label `skip-android`, for changes whose Android build
 and tests already passed locally with `make build-android-aar build-android test-android test-android-ui`; add the label before
-pushing).
+pushing). One job runs the small checks, each when its app changes: the desktop frontend (typecheck, tests, bundle check), the docs
+site (host typecheck, then its image built and served once), the extension's Firefox end-to-end tests on Firefox 140 and 153, the
+omp plugin and the Raycast extension. A change to the Makefile or to the workflow runs every job.
+
+`.github/workflows/caches.yml` runs on every push to `main`: it compiles every Go test and builds the Android app and both
+`HisarKit` builds, so main's caches hold what pull requests restore; a pull request saves a cache only when main has none for its
+key. It also deletes a closed pull request's caches, which otherwise count against the repository's 10 GB and evict main's.
+Gradle's configuration cache is saved only with the repository secret `GRADLE_ENCRYPTION_KEY` (`openssl rand -base64 16`).
+
+The extension job installs dependencies once. Its Chromium tests build the Chrome and Firefox outputs, then the job lints
+the Firefox output and packages both without rebuilding. The Chrome ZIP contains the output used by those browser tests.
+The standalone `make test-extension`, `make test-extension-end-to-end` and `make build-extension` commands still install
+their own dependencies.
+
+The docs job typechecks on the host and builds the site only inside `docs/Dockerfile`. It boots that image and checks the
+home page and CLI page. Local `make test-docs` still typechecks and builds; `make build-docs` and the docs release workflow
+also keep their builds.
 
 `.github/workflows/macos.yml` builds the Mac app (Touch ID and Sparkle tests, bundle and signature checks) and the iPhone app
-(HisarKit, Xcode project check, unit tests, then UI tests against a local server in three jobs that run the one build, split by
-the test classes' measured run times in `scripts/ui-test-parts.sh`) on
-GitHub's `macos-26` runners with Xcode 26.6. macOS
+(HisarKit, Xcode project check, unit tests, then UI tests against a local server in three parts, split by the test classes'
+measured run times in `scripts/ui-test-parts.sh`: the build job runs part 1 on the simulator it booted while building, and parts
+2 and 3 start alongside it, boot their simulators while the app builds and then run its build) on
+GitHub's `macos-26` runners with Xcode 26.6. The iPhone jobs turn off Spotlight indexing before the simulator boots. A failed
+iPhone UI test runs a second time, alone with the other failed tests, against an emptied database with a new server and
+partner, and fails the job only when it fails again. The job log, the job summary and a warning or error annotation name every
+test that needed the second run, and the job uploads both result bundles, so a flaky test stays visible in a green run. macOS
 minutes count ten times against the plan's included minutes, so each job runs only when the pull request, compared with its base
 branch on every push, changes what it builds (`scripts/detect-app-changes.sh`):
 
@@ -43,8 +67,8 @@ branch on every push, changes what it builds (`scripts/detect-app-changes.sh`):
   reads the labels the pull request has when it starts. The jobs then report as skipped;
 - or by hand: Actions → macOS and iOS → Run workflow, on a branch (tick "Build and test the iPhone app" to add the iPhone job).
 
-A run takes roughly 15–25 minutes for the Mac app, and for the iPhone app about 10 minutes of build then 18 minutes of UI tests in
-three jobs, so about 150–250 included minutes for the Mac app alone and up to 900 with the iPhone app. A desktop release build costs
+A run takes roughly 15–25 minutes for the Mac app, and for the iPhone app about 10 minutes of build then about 5 minutes of UI
+tests in each of three parts, so about 150–250 included minutes for the Mac app alone and up to about 750 with the iPhone app. A desktop release build costs
 about the same as the Mac app job.
 
 ## Releases
@@ -75,7 +99,10 @@ The run then goes on by itself (`scripts/plan-release.sh` plans it):
 3. **Tag**: the annotated tag on that commit; its message is the title and the changes, which the desktop app's Sparkle
    update shows as release notes. The deploy key in `RELEASE_DEPLOY_KEY` pushes it, past the tag ruleset.
 4. **Build**: `release-<app>.yml`, which only the Release workflow calls. The desktop app builds the Mac DMG and Sparkle update
-   and the Linux packages and Flatpak (amd64 and arm64); the server pushes `ghcr.io/tosunlab/hisar-server:X.Y.Z` and the
+   and the Linux packages and Flatpak (amd64 and arm64); for a release version (not a custom build), the job "Sign the Linux
+   packages for in-app updates" then writes `Hisar-X.Y.Z-linux-<arch>.<deb|rpm|AppImage|flatpak>.sig` with the Sparkle key
+   (`desktop/cmd/hisar-update-key sign`), the signatures the Linux app checks before it installs an update. The server pushes
+   `ghcr.io/tosunlab/hisar-server:X.Y.Z` and the
    docs site `ghcr.io/tosunlab/hisar-docs:X.Y.Z` (both amd64 and arm64). The extension builds the Chrome zip and the Firefox
    add-on, which addons.mozilla.org signs as unlisted (`web-ext sign`, with the extension's source attached for review) into
    `hisar-extension-firefox-X.Y.Z.xpi`. AMO signs each version once, even if its prerelease is never published, so the next
@@ -106,7 +133,7 @@ their own versions. `make package-ios VERSION=<patch|minor|major|X.Y.Z>` (`scrip
 Connect already has. App Store Connect takes no `-label`, so there are no custom iPhone builds.
 
 The version is `CFBundleShortVersionString` and the build number is `CFBundleVersion`, `MAJOR × 1 000 000 + MINOR × 1 000 +
-PATCH` as for the desktop app (`scripts/get-build-number.sh`), the same in the app and its AutoFill extension. A version has
+PATCH` as for the desktop app (`scripts/get-build-number.sh`), the same in the app and each of its extensions. A version has
 exactly one build: an upload App Store Connect rejects needs the next patch version, not a second build number. The script
 refuses a working tree with changes, rebuilds HisarKit, archives, checks both versions in the archive and exports
 `mobile/build/ios-release/X.Y.Z/Hisar.ipa`. Upload it with Transporter (or open the archive in Xcode's Organizer → Distribute
@@ -166,7 +193,7 @@ these inputs select the affected releases.
 
 ## Repository secrets and environments
 
-Repository secrets: `SPARKLE_PRIVATE_KEY`, the Sparkle EdDSA private key file's content (`gh secret set SPARKLE_PRIVATE_KEY --repo
+Repository secrets: `SPARKLE_PRIVATE_KEY`, the Sparkle EdDSA private key file's content, which also signs the Linux packages (`gh secret set SPARKLE_PRIVATE_KEY --repo
 tosunlab/hisar < <key file>`); `RELEASE_DEPLOY_KEY`, the private half of the deploy key "Release workflow tags" (write
 access, a bypass actor of the ruleset "tags: only maintainers create"); and, for desktop releases, the team's Developer ID
 Application identity and the App Store Connect API key that notarizes the app: `MACOS_SIGNING_CERTIFICATE` (the identity as a

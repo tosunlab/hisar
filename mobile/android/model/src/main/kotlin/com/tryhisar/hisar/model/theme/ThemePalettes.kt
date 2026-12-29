@@ -5,12 +5,15 @@ package com.tryhisar.hisar.model.theme
 import com.tryhisar.hisar.model.ThemeColorName
 
 object ThemePalettes {
+    val placeholder = ThemeColor(light = 0xFF606065, dark = 0xFFA0A0A7)
+
     val neutral = ThemePalette(
         tint = ThemeColor(light = 0xFF1D2025, dark = 0xFFECEEF1),
         onTint = ThemeColor(light = 0xFFFFFFFF, dark = 0xFF0B0C0E),
         groupedBackground = ThemeColor(light = 0xFFF2F2F7, dark = 0xFF000000),
         secondaryLabel = ThemeColor(light = 0xFF6C6C70, dark = 0xFF98989F),
         warning = ThemeColor(light = 0xFF8F5B00, dark = 0xFFD9A33C),
+        destructiveText = ThemeColor(light = 0xFF9F1F25, dark = 0xFFF2B8BB),
     )
 
     val blue = ThemePalette(
@@ -19,6 +22,7 @@ object ThemePalettes {
         groupedBackground = ThemeColor(light = 0xFFEEF2FA, dark = 0xFF05070C),
         secondaryLabel = ThemeColor(light = 0xFF6C6C70, dark = 0xFF98989F),
         warning = ThemeColor(light = 0xFF8F5B00, dark = 0xFFD9A33C),
+        destructiveText = ThemeColor(light = 0xFF9F1F25, dark = 0xFFF2B8BB),
     )
 
     val purple = ThemePalette(
@@ -27,6 +31,7 @@ object ThemePalettes {
         groupedBackground = ThemeColor(light = 0xFFF3F0FA, dark = 0xFF07060C),
         secondaryLabel = ThemeColor(light = 0xFF6C6C70, dark = 0xFF98989F),
         warning = ThemeColor(light = 0xFF8F5B00, dark = 0xFFD9A33C),
+        destructiveText = ThemeColor(light = 0xFF9F1F25, dark = 0xFFF2B8BB),
     )
 
     val green = ThemePalette(
@@ -35,6 +40,7 @@ object ThemePalettes {
         groupedBackground = ThemeColor(light = 0xFFEEF5F1, dark = 0xFF050906),
         secondaryLabel = ThemeColor(light = 0xFF6C6C70, dark = 0xFF98989F),
         warning = ThemeColor(light = 0xFF8F5B00, dark = 0xFFD9A33C),
+        destructiveText = ThemeColor(light = 0xFF9F1F25, dark = 0xFFF2B8BB),
     )
 
     fun find(color: ThemeColorName): ThemePalette = when (color) {

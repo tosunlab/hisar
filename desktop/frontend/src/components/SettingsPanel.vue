@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
-import { loadSettingsData, loadSSHAgentStatus, store } from "../store";
+import { copyText, countPendingInvitations, isSettingsWindow, loadSettingsData, loadSSHAgentStatus, store } from "../store";
 import {
   allSettingsSection,
   findAllMatchingRowID,
@@ -10,6 +10,8 @@ import {
   type SettingsSection,
   type SettingsSectionID,
 } from "../settingsSections";
+import { isApplicationCommand } from "../util";
+import AccountDialog from "./AccountDialog.vue";
 import AccountSection from "./AccountSection.vue";
 import AppIcon from "./AppIcon.vue";
 import AppearanceSection from "./AppearanceSection.vue";
@@ -23,6 +25,7 @@ import ImportSection from "./ImportSection.vue";
 import OpenAtLoginSection from "./OpenAtLoginSection.vue";
 import OrganizationsSection from "./OrganizationsSection.vue";
 import PeopleSection from "./PeopleSection.vue";
+import PasswordGenerator from "./PasswordGenerator.vue";
 import SecuritySection from "./SecuritySection.vue";
 import SSHAgentSection from "./SSHAgentSection.vue";
 import UpdatesSection from "./UpdatesSection.vue";
@@ -30,6 +33,8 @@ import UpdatesSection from "./UpdatesSection.vue";
 const searchQuery = ref("");
 const selectedSectionID = ref<SettingsSectionID>(loadSelectedSectionID());
 const isInvitingPerson = ref(false);
+const isPasswordGeneratorOpen = ref(false);
+const isSavingEmergencyKit = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 const sectionList = ref<HTMLElement | null>(null);
 const sectionContent = ref<HTMLElement | null>(null);
@@ -37,16 +42,10 @@ const sectionContent = ref<HTMLElement | null>(null);
 const isSearching = computed(() => searchQuery.value.trim() !== "");
 const allMatchingRowID = computed(() => findAllMatchingRowID(searchQuery.value));
 
-function countPendingInvitations(sectionID: SettingsSectionID): number {
-  if (sectionID === "people") {
-    return store.shareInvitations.received.length;
-  }
-  return sectionID === "organizations" ? store.organizations.invitations.length : 0;
-}
 
 function isRowAvailable(rowID: string): boolean {
   if (rowID === "received-invitations") {
-    return store.shareInvitations.received.length > 0;
+    return store.shareInvitations.received.length > 0 || (store.shareInvitations.waiting ?? []).length > 0;
   }
   if (rowID === "sent-invitations") {
     return store.shareInvitations.sent.length > 0;
@@ -79,6 +78,23 @@ function selectSection(sectionID: SettingsSectionID): void {
   }
   selectedSectionID.value = sectionID;
   saveSelectedSectionID(sectionID);
+}
+
+async function reviewAgentApprovals(destination: "agent-sessions" | "agent-grants"): Promise<void> {
+  searchQuery.value = "";
+  selectSection("developer");
+  await nextTick();
+  const section = sectionContent.value?.querySelector<HTMLElement>(`#${destination}`);
+  section?.scrollIntoView?.({ block: "start" });
+  section?.focus();
+}
+
+// The form opens once Security is active: activating a section clears the Security forms it left behind.
+async function showEmergencyKit(): Promise<void> {
+  searchQuery.value = "";
+  selectSection("security");
+  await nextTick();
+  isSavingEmergencyKit.value = true;
 }
 
 watch(allVisibleSection, (allSection) => {
@@ -128,7 +144,7 @@ function handleKeydown(event: KeyboardEvent): void {
       return;
     }
     closeSettings();
-  } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
+  } else if (isApplicationCommand(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
     event.preventDefault();
     searchInput.value?.focus();
     searchInput.value?.select();
@@ -144,8 +160,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
 </script>
 
 <template>
-  <div class="overlay" @click.self="closeSettings">
-    <div class="card settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="overlay" :class="{ window: isSettingsWindow }" @click.self="closeSettings">
+    <div class="card settings" :role="isSettingsWindow ? undefined : 'dialog'" :aria-modal="isSettingsWindow ? undefined : 'true'" aria-labelledby="settings-title">
       <nav class="settings-sidebar" aria-label="Settings sections">
         <div class="settings-search">
           <AppIcon name="search" :size="14" />
@@ -193,7 +209,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
           <button v-if="displayedSection?.id === 'people' && !isInvitingPerson" v-show="isRowVisible('invite')" data-testid="start-invite" @click="startInvitingPerson">
             <AppIcon name="plus" :size="14" />Invite to Hisar
           </button>
-          <button class="ghost icon-button" aria-label="Close settings" @click="closeSettings"><AppIcon name="close" /></button>
+          <button v-if="!isSettingsWindow" class="ghost icon-button" aria-label="Close settings" @click="closeSettings"><AppIcon name="close" /></button>
         </header>
 
         <div ref="sectionContent" class="settings-content">
@@ -208,17 +224,28 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
             <AppearanceSection />
             <OpenAtLoginSection />
             <UpdatesSection />
-            <ImportSection />
+            <section v-show="isRowVisible('password-generator')" class="settings-block" data-testid="password-generator-section">
+              <p class="section-label">Passwords</p>
+              <div class="settings-group">
+                <div class="setting">
+                  <div class="setting-text">
+                    <strong>Password generator</strong>
+                    <p class="muted">Generate a password without saving an item.</p>
+                  </div>
+                  <button data-testid="open-password-generator" @click="isPasswordGeneratorOpen = true">Password generator…</button>
+                </div>
+              </div>
+            </section>
           </div>
           <div v-show="displayedSection?.id === 'security'" data-testid="settings-page-security">
-            <SecuritySection />
+            <SecuritySection v-model:is-saving-emergency-kit="isSavingEmergencyKit" :is-active="displayedSection?.id === 'security'" />
           </div>
           <div v-show="displayedSection?.id === 'ssh'" data-testid="settings-page-ssh">
             <SSHAgentSection />
           </div>
           <div v-show="displayedSection?.id === 'developer'" data-testid="settings-page-developer">
             <CommandLineSection />
-            <CodingAgentsSection />
+            <CodingAgentsSection @review-approvals="reviewAgentApprovals" />
           </div>
           <div v-show="displayedSection?.id === 'browser'" data-testid="settings-page-browser">
             <BrowserExtensionSection />
@@ -233,10 +260,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
             <DevicesSection />
           </div>
           <div v-show="displayedSection?.id === 'export'" data-testid="settings-page-export">
+            <ImportSection />
             <ExportSection />
           </div>
           <div v-show="displayedSection?.id === 'account'" data-testid="settings-page-account">
-            <AccountSection />
+            <AccountSection @save-emergency-kit="showEmergencyKit" />
           </div>
           <div v-show="displayedSection?.id === 'help'" data-testid="settings-page-help">
             <HelpSection />
@@ -244,6 +272,16 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
         </div>
       </div>
     </div>
+    <AccountDialog
+      v-if="isPasswordGeneratorOpen"
+      title="Password generator"
+      subtitle="Generate a password without saving an item."
+      icon="key"
+      data-testid="password-generator-dialog"
+      @close="isPasswordGeneratorOpen = false"
+    >
+      <PasswordGenerator presentation="standalone" @copy="copyText($event, 'Password')" @close="isPasswordGeneratorOpen = false" />
+    </AccountDialog>
   </div>
 </template>
 
@@ -266,6 +304,20 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
   overflow: hidden;
   background: var(--color-panel);
   box-shadow: 0 24px 64px var(--color-shadow);
+}
+
+/* In its own window (macOS), Settings fills the window, which has its own title bar and close button. */
+.overlay.window {
+  padding: 0;
+  background: var(--color-panel);
+}
+
+.overlay.window .settings {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .settings-sidebar {
@@ -359,15 +411,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
   border-radius: 9px;
   background: var(--color-primary);
   color: var(--color-primary-text);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: var(--font-size-11);
+  font-weight: 600;
   line-height: 18px;
   text-align: center;
 }
 
 .no-section {
   margin: 4px 9px;
-  font-size: 12px;
+  font-size: var(--font-size-12);
 }
 
 .settings-main {
@@ -390,8 +442,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 17px;
-  font-weight: 650;
+  font-size: var(--font-size-15);
+  font-weight: 600;
 }
 
 .settings-header button {

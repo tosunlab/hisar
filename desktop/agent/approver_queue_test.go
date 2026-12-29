@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -111,6 +112,128 @@ func TestDeadlineEndsATouchIDCheckNobodyAnswers(t *testing.T) {
 	if startCount, _ := phone.getStartAndFinishCount(); startCount != 0 {
 		t.Errorf("an unavailable phone was asked %d times", startCount)
 	}
+}
+
+func TestApprovalEventKeepsMillisecondDeadlineAndLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(321 * time.Millisecond)
+		startedAt := time.Now()
+		emitter := createFakeEmitter()
+		approver := NewApprover(ApproverConfig{Emit: emitter.emit, Timeout: 43210 * time.Millisecond})
+		resultChannel := startApproval(approver, context.Background(), createTestRequest())
+		event := waitForApprovalEvent(t, emitter)
+		deadline, err := time.Parse(time.RFC3339Nano, event.TimeoutAt)
+		if err != nil || !deadline.Equal(startedAt.Add(43210*time.Millisecond)) || event.TimeoutMilliseconds != 43210 {
+			t.Fatalf("deadline %q, lifetime %d: %v", event.TimeoutAt, event.TimeoutMilliseconds, err)
+		}
+		approver.Respond(event.RequestID, false, false)
+		waitForResult(t, resultChannel)
+	})
+}
+
+func TestDenyAllHidesAfterClosingEveryNotice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		emitter := createFakeEmitter()
+		releaseWindow := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(releaseWindow) }) }
+		defer release()
+		approver := NewApprover(ApproverConfig{
+			Emit: emitter.emit,
+			ShowApprovalWindow: func(isCompact bool) {
+				emitter.showWindow(isCompact)
+				<-releaseWindow
+			},
+			HideApprovalWindow: func() {
+				closedCount := 0
+				for _, name := range emitter.listEventNames() {
+					if name == ApprovalClosedEventName {
+						closedCount++
+					}
+				}
+				if closedCount != 2 {
+					t.Errorf("window hidden after closing %d of 2 notices", closedCount)
+				}
+				emitter.hideWindow()
+			},
+		})
+		first := startApproval(approver, context.Background(), createTestRequest())
+		waitForApprovalEvent(t, emitter)
+		second := startApproval(approver, context.Background(), createTestRequest())
+		synctest.Wait()
+		if pending := approver.ListPendingApprovals(); len(pending) != 2 {
+			t.Fatalf("pending requests = %d, want both", len(pending))
+		}
+		approver.DenyAll()
+		firstResult, secondResult := waitForResult(t, first), waitForResult(t, second)
+		if firstResult.result.IsAllowed || secondResult.result.IsAllowed {
+			t.Fatal("DenyAll allowed a request")
+		}
+		if _, hidden := emitter.getWindowCount(); hidden != 0 {
+			t.Fatal("window hidden before its close events could run")
+		}
+		release()
+		approver.presenter.waitUntilIdle()
+		if shown, hidden := emitter.getWindowCount(); shown != 2 || hidden != 1 {
+			t.Fatalf("window shown %d times and hidden %d times, want twice and once", shown, hidden)
+		}
+	})
+}
+
+func TestDeadlineDeniesBeforeHidingTheNotice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		emitter := createFakeEmitter()
+		approver := NewApprover(ApproverConfig{
+			Emit: emitter.emit, ShowApprovalWindow: emitter.showWindow, HideApprovalWindow: emitter.hideWindow,
+		})
+		resultChannel := startApproval(approver, context.Background(), createTestRequest())
+		event := waitForApprovalEvent(t, emitter)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if result := waitForResult(t, resultChannel); result.result.IsAllowed {
+			t.Fatal("the expired request was approved")
+		}
+		if len(approver.ListPendingApprovals()) != 0 || approver.Respond(event.RequestID, true, true) {
+			t.Fatal("the expired request can still be approved")
+		}
+		time.Sleep(2999 * time.Millisecond)
+		synctest.Wait()
+		if _, hidden := emitter.getWindowCount(); hidden != 0 {
+			t.Fatal("the window hid before the denial could be read")
+		}
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if _, hidden := emitter.getWindowCount(); hidden != 1 {
+			t.Fatalf("window hidden %d times, want once after the notice", hidden)
+		}
+	})
+}
+
+func TestExpiredNoticeDoesNotHideANewRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		emitter := createFakeEmitter()
+		approver := NewApprover(ApproverConfig{
+			Emit: emitter.emit, ShowApprovalWindow: emitter.showWindow, HideApprovalWindow: emitter.hideWindow,
+		})
+		first := startApproval(approver, context.Background(), createTestRequest())
+		waitForApprovalEvent(t, emitter)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		waitForResult(t, first)
+		second := startApproval(approver, context.Background(), createTestRequest())
+		event := waitForApprovalEvent(t, emitter)
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+		if _, hidden := emitter.getWindowCount(); hidden != 0 {
+			t.Fatal("an expired notice hid a newer request")
+		}
+		approver.Respond(event.RequestID, false, false)
+		waitForResult(t, second)
+		synctest.Wait()
+		if _, hidden := emitter.getWindowCount(); hidden != 1 {
+			t.Fatalf("window hidden %d times, want once after denying the newer request", hidden)
+		}
+	})
 }
 
 func TestDeadlineAndPhoneDoNotWaitForTheWindow(t *testing.T) {

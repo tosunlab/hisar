@@ -39,9 +39,8 @@ data class HisarColors(
     val separator: Color,
     val fill: Color,
     val warning: Color,
-    /** iOS's system orange, which the iPhone app gives a field's warning, such as a port out of range. */
-    val orange: Color,
     val destructive: Color,
+    val destructiveText: Color,
     val systemBackground: Color,
     val isDark: Boolean,
 )
@@ -57,7 +56,7 @@ object HisarType {
     val subheadline = TextStyle(fontSize = 15.sp, lineHeight = 20.sp)
     val footnote = TextStyle(fontSize = 13.sp, lineHeight = 18.sp)
     val sectionHeader = TextStyle(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-    val tabLabel = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+    val tabLabel = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
 }
 
 private val LocalHisarColors = staticCompositionLocalOf { buildColors(VaultTheme.standard, isDark = false) }
@@ -76,12 +75,12 @@ private fun buildColors(theme: VaultTheme, isDark: Boolean): HisarColors {
         cellBackground = pick(0xFFFFFFFF, 0xFF1C1C1E),
         label = pick(0xFF000000, 0xFFFFFFFF),
         secondaryLabel = Color(palette.secondaryLabel.resolve(isDark)),
-        placeholder = pick(0x4D3C3C43, 0x4DEBEBF5),
+        placeholder = Color(ThemePalettes.placeholder.resolve(isDark)),
         separator = pick(0xFFC6C6C8, 0xFF38383A),
         fill = pick(0x1F767680, 0x3D767680),
         warning = Color(palette.warning.resolve(isDark)),
-        orange = pick(0xFFFF9500, 0xFFFF9F0A),
         destructive = pick(0xFFFF3B30, 0xFFFF453A),
+        destructiveText = Color(palette.destructiveText.resolve(isDark)),
         systemBackground = pick(0xFFFFFFFF, 0xFF000000),
         isDark = isDark,
     )
@@ -113,8 +112,9 @@ fun HisarTheme(theme: VaultTheme = VaultTheme.standard, content: @Composable () 
         surfaceContainerHigh = colors.cellBackground,
         surfaceContainerHighest = colors.cellBackground,
         onSurfaceVariant = colors.secondaryLabel,
+        outline = colors.secondaryLabel,
         outlineVariant = colors.separator,
-        error = colors.destructive,
+        error = colors.destructiveText,
     )
     val typography = Typography(bodyLarge = HisarType.body, bodyMedium = HisarType.subheadline, bodySmall = HisarType.footnote)
     CompositionLocalProvider(LocalHisarColors provides colors) {

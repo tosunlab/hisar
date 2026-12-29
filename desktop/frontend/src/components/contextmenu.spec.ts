@@ -45,6 +45,7 @@ function resetStore(allItem: ItemDetail[] = [github, bank]): void {
     status: createStatus("unlocked"),
     allVault: [personalVault, workVault, teamVault].map((vault) => ({ ...vault })),
     selectedVaultID: "personal",
+    listVaultID: "personal",
     allItem,
     selectedItem: null,
     allFavorite: [],
@@ -55,6 +56,9 @@ function resetStore(allItem: ItemDetail[] = [github, bank]): void {
     noticeMessage: "",
     isBusy: false,
     isSettingsOpen: false,
+    shareLinkDialog: null,
+    vaultDialog: null,
+    itemDetailDialog: null,
   });
 }
 
@@ -96,7 +100,7 @@ describe("The item list's context menu", () => {
     await wrapper.find('[data-testid="context-menu-copy-password"]').trigger("click");
     await flushPromises();
     expect(api.copyField).toHaveBeenCalledWith("personal", "github", "password");
-    expect(store.noticeMessage).toBe("Password copied, clears in 90 seconds");
+    expect(store.noticeMessage).toBe("Password copied. It clears in 90 seconds.");
     expect(store.selectedItem).toBeNull();
     expect(wrapper.find('[data-testid="context-menu"]').exists()).toBe(false);
     wrapper.unmount();
@@ -133,6 +137,7 @@ describe("The item list's context menu", () => {
 
   it("leaves out Edit and Delete in a vault the user can only read", async () => {
     store.selectedVaultID = "work";
+    store.listVaultID = "work";
     const wrapper = mount(MainView, { attachTo: document.body });
     const allLabel = await openItemMenu(wrapper, "GitHub");
     for (const label of ["Edit", "Duplicate", "Move to…", "Delete…"]) {
@@ -239,7 +244,7 @@ describe("The item list's context menu", () => {
     const dialog = wrapper.find('[data-testid="move-item-dialog"]');
     expect(dialog.text()).toContain("Move “GitHub”");
     // Work is read-only for this user, and Personal is where the item already is.
-    expect(dialog.findAll('[data-testid="move-item-target"] option').map((option) => option.text())).toEqual(["Team"]);
+    expect(dialog.findAll('[data-testid="move-item-target"] option').map((option) => option.text())).toEqual(["Shared vault / Team"]);
     await wrapper.find('[data-testid="move-item-confirm"]').trigger("submit");
     await flushPromises();
     expect(api.moveItem).toHaveBeenCalledWith("personal", "github", "team");
@@ -255,10 +260,11 @@ describe("The item list's context menu", () => {
     const deployVault: VaultSummary = { id: "deploy", name: "Deploy", type: "organization", role: "editor", itemCount: 0, organizationId: "acme" };
     const auditVault: VaultSummary = { id: "audit", name: "Audit", type: "organization", role: "reader", itemCount: 0, organizationId: "acme" };
     store.allVault.push({ ...deployVault }, { ...auditVault });
+    store.organizations.organizations = [{ id: "acme", name: "Acme", role: "member", memberCount: 2 }];
     const wrapper = mount(MainView, { attachTo: document.body });
     await openItemMenu(wrapper, "GitHub");
     await wrapper.find('[data-testid="context-menu-move"]').trigger("click");
-    expect(wrapper.findAll('[data-testid="move-item-target"] option').map((option) => option.text())).toEqual(["Team", "Deploy"]);
+    expect(wrapper.findAll('[data-testid="move-item-target"] option').map((option) => option.text())).toEqual(["Acme / Deploy", "Shared vault / Team"]);
     wrapper.unmount();
 
     // A reader organization vault is no target, so with nothing else writable the menu has no Move to….
@@ -308,6 +314,107 @@ describe("The item list's context menu", () => {
   });
 });
 
+describe("Browse menus in a minimum window", () => {
+  it("fits a low vault menu and refits after resizing", async () => {
+    const original = { width: window.innerWidth, height: window.innerHeight };
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 900 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 480 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 220, height: 180, top: 0, left: 0, right: 220, bottom: 180, x: 0, y: 0, toJSON: () => ({}) });
+    const wrapper = mount(MainView, { attachTo: document.body });
+    try {
+      await wrapper.get('[data-testid="vault-personal"]').trigger("contextmenu", { clientX: 890, clientY: 459 });
+      await flushPromises();
+      const menu = wrapper.get('[data-testid="vault-menu"]');
+      expect((menu.element as HTMLElement).style.left).toBe("672px");
+      expect((menu.element as HTMLElement).style.top).toBe("292px");
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 360 });
+      window.dispatchEvent(new Event("resize"));
+      await flushPromises();
+      expect((menu.element as HTMLElement).style.top).toBe("172px");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
+      expect(document.activeElement).toBe(menu.findAll("button").at(-1)?.element);
+    } finally {
+      wrapper.unmount();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: original.width });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: original.height });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("opens New item above a low trigger and keeps Import keyboard reachable with oversized content", async () => {
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 480 });
+    let menuHeight = 280;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const anchor = this.classList.contains("new-item");
+      return { width: 220, height: anchor ? 40 : menuHeight, top: anchor ? 350 : 0, left: 350, right: 570, bottom: anchor ? 390 : menuHeight, x: 350, y: anchor ? 350 : 0, toJSON: () => ({}) };
+    });
+    store.allVault[0].name = "Personal passwords and private development credentials with a very long vault name";
+    const wrapper = mount(MainView, { attachTo: document.body });
+    try {
+      await wrapper.get('button[aria-label="New item"]').trigger("click");
+      await flushPromises();
+      const menu = wrapper.get('[data-testid="new-item-menu"]');
+      expect((menu.element as HTMLElement).style.top).toBe("64px");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
+      expect(document.activeElement).toBe(menu.get('[data-testid="new-import"]').element);
+      menuHeight = 700;
+      window.dispatchEvent(new Event("resize"));
+      await flushPromises();
+      expect((menu.element as HTMLElement).style.top).toBe("8px");
+      await menu.get('[data-testid="new-import"]').trigger("click");
+      await flushPromises();
+      expect(store.isImportOpen).toBe(true);
+    } finally {
+      store.isImportOpen = false;
+      wrapper.unmount();
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe("Shortcuts while an item dialog is open", () => {
+  it.each([
+    ["header", "move"],
+    ["header", "delete"],
+    ["list", "move"],
+    ["list", "delete"],
+  ])("does not create an item behind the %s %s dialog", async (origin, action) => {
+    store.selectedItem = githubDetail;
+    const wrapper = mount(MainView, { attachTo: document.body });
+    if (origin === "header") {
+      await wrapper.get('[data-testid="item-actions"]').trigger("click");
+    } else {
+      await openItemMenu(wrapper, "GitHub");
+    }
+    await wrapper.get(`[data-testid="context-menu-${action}"]`).trigger("click");
+    const dialog = wrapper.get(action === "move" ? '[data-testid="move-item-dialog"]' : '[data-testid="confirm-delete-dialog"]');
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(store.editorMode).toBe("view");
+    expect(store.selectedItem?.id).toBe("github");
+    expect(dialog.isVisible()).toBe(true);
+    wrapper.unmount();
+  });
+});
+
+describe("The detail header's actions menu", () => {
+  it("restores focus to Item actions when Escape closes the menu", async () => {
+    store.selectedItem = githubDetail;
+    const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
+    const trigger = wrapper.get('[data-testid="item-actions"]');
+    (trigger.element as HTMLButtonElement).focus();
+    await trigger.trigger("click");
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="context-menu-duplicate"]').element);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="context-menu"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(trigger.element);
+    wrapper.unmount();
+  });
+});
+
 describe("A detail field's context menu", () => {
   it("offers the row's own actions: reveal, copy and copy the secret reference", async () => {
     store.selectedItem = githubDetail;
@@ -332,7 +439,7 @@ describe("A detail field's context menu", () => {
     const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
     const websiteRow = wrapper.findAll(".field").find((row) => row.text().includes("https://github.com"));
     await websiteRow!.trigger("contextmenu");
-    expect(wrapper.findAll('[data-testid="context-menu"] button').map((button) => button.text())).toEqual(["Open website"]);
+    expect(wrapper.findAll('[data-testid="context-menu"] button').map((button) => button.text())).toEqual(["Open website", "Copy website"]);
     await wrapper.find('[data-testid="context-menu-open-website"]').trigger("click");
     expect(api.openURL).toHaveBeenCalledWith("https://github.com");
 
