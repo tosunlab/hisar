@@ -28,12 +28,16 @@ ANDROID_UI_TEST_SECONDS=(
 )
 
 # ui_test_part PART COUNT CLASS=SECONDS... sets UI_TEST_PART_CLASSES. For a part below COUNT, these are the classes it runs;
-# for part COUNT, they are the classes of the other parts, which it leaves out.
+# for part COUNT, they are the classes of the other parts, which it leaves out. It fails rather than give a part below COUNT
+# no class: such a part would run nothing and leave every class to part COUNT.
 ui_test_part() {
-  local part=$1 count=$2 class seconds best index
+  local part=$1 count=$2 class seconds best index sorted
   local -a load=()
   shift 2
   UI_TEST_PART_CLASSES=()
+  # The separator is its own argument: the uutils sort of Ubuntu 26.04 reads -t= as an empty separator and refuses it.
+  # Sorting before the loop keeps its failure from being lost in a process substitution.
+  sorted=$(printf '%s\n' "$@" | LC_ALL=C sort -t '=' -k2,2nr -k1,1) || { echo "ui_test_part: sort failed" >&2; return 1; }
   for ((index = 1; index <= count; index++)); do load[index]=0; done
   while IFS='=' read -r class seconds; do
     best=1
@@ -43,5 +47,9 @@ ui_test_part() {
     load[best]=$((load[best] + seconds))
     if [ "$part" -lt "$count" ] && [ "$best" -eq "$part" ]; then UI_TEST_PART_CLASSES+=("$class"); fi
     if [ "$part" -eq "$count" ] && [ "$best" -ne "$count" ]; then UI_TEST_PART_CLASSES+=("$class"); fi
-  done < <(printf '%s\n' "$@" | LC_ALL=C sort -t= -k2,2nr -k1,1)
+  done <<< "$sorted"
+  if [ "$part" -lt "$count" ] && [ "${#UI_TEST_PART_CLASSES[@]}" = 0 ]; then
+    echo "ui_test_part: part $part of $count has no class" >&2
+    return 1
+  fi
 }
