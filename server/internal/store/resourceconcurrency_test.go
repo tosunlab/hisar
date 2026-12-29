@@ -201,3 +201,63 @@ func TestHistoryPruningDoesNotChangeAnActiveWriterBaseline(t *testing.T) {
 		t.Fatalf("idle vault did not prune normally: %d %v", pruned, err)
 	}
 }
+
+// TestItemRevisionChargesWhatHistoryUsageCounts checks the arithmetic writeItemRevision uses in place of a second sum:
+// each write grows the vault's HistoryUsage by exactly historyCharge of the revision it adds.
+func TestItemRevisionChargesWhatHistoryUsageCounts(t *testing.T) {
+	database := createTestStore(t)
+	ctx := context.Background()
+	createTestAccount(t, database, "owner", "owner@example.com")
+	vaultID := createTestVault(t, database, "owner")
+	targetVaultID := createTestVault(t, database, "owner")
+	usage := func(vaultID string) int64 {
+		t.Helper()
+		transaction, err := database.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer transaction.Rollback(ctx)
+		used, err := HistoryUsage(ctx, transaction, vaultID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return used
+	}
+	expectCharge := func(vaultID string, before int64, item Item) {
+		t.Helper()
+		if after, want := usage(vaultID), before+historyCharge(item.Overview, item.Details); after != want {
+			t.Fatalf("history usage %d after a write, want %d", after, want)
+		}
+	}
+
+	created := Item{ID: uuid.NewString(), Revision: uuid.NewString(), Overview: make([]byte, 37), Details: make([]byte, 1000), UpdatedBy: "owner"}
+	before := usage(vaultID)
+	if _, err := database.PutItem(ctx, vaultID, "", 1, &created); err != nil {
+		t.Fatal(err)
+	}
+	expectCharge(vaultID, before, created)
+
+	edited := Item{ID: created.ID, Revision: uuid.NewString(), Overview: make([]byte, 5), Details: make([]byte, 70000), UpdatedBy: "owner"}
+	before = usage(vaultID)
+	if _, err := database.PutItem(ctx, vaultID, created.Revision, 1, &edited); err != nil {
+		t.Fatal(err)
+	}
+	expectCharge(vaultID, before, edited)
+
+	moved := Item{ID: uuid.NewString(), Revision: uuid.NewString(), Overview: []byte{1}, Details: []byte{1}, UpdatedBy: "owner"}
+	if _, err := database.PutItem(ctx, vaultID, "", 1, &moved); err != nil {
+		t.Fatal(err)
+	}
+	move := ItemMove{
+		SourceVaultID: vaultID, TargetVaultID: targetVaultID, AccountID: "owner", BaseRevision: moved.Revision,
+		Tombstone:           Item{Revision: uuid.NewString(), Deleted: true, Overview: make([]byte, 3), Details: make([]byte, 9)},
+		Moved:               Item{ID: moved.ID, Revision: uuid.NewString(), Overview: make([]byte, 11), Details: make([]byte, 4000)},
+		SourceKeyGeneration: 1, TargetKeyGeneration: 1,
+	}
+	sourceBefore, targetBefore := usage(vaultID), usage(targetVaultID)
+	if _, err := database.MoveItem(ctx, &move); err != nil {
+		t.Fatal(err)
+	}
+	expectCharge(vaultID, sourceBefore, move.Tombstone)
+	expectCharge(targetVaultID, targetBefore, move.Moved)
+}
