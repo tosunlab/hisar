@@ -303,6 +303,34 @@ describe("SSH key detail", () => {
     expect(api.copyField).not.toHaveBeenCalled();
   });
 
+  it("signs through the hisar-ssh-sign the app ships, quoting its path for the shell", async () => {
+    const key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHisarTestKey";
+    for (const [signingProgramPath, command] of [
+      ["/Applications/Hisar.app/Contents/Helpers/hisar-ssh-sign", "git config --global gpg.ssh.program /Applications/Hisar.app/Contents/Helpers/hisar-ssh-sign"],
+      ["/Users/alice/My Apps/Deniz's Hisar.app/Contents/Helpers/hisar-ssh-sign", `git config --global gpg.ssh.program '/Users/alice/My Apps/Deniz'\\''s Hisar.app/Contents/Helpers/hisar-ssh-sign'`],
+    ]) {
+      store.sshAgentStatus = createSSHAgentStatus({ signingProgramPath });
+      const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" } });
+      await wrapper.find('[data-testid="set-up-commit-signing"]').trigger("click");
+      const allCommand = wrapper.findAll('[data-testid="commit-signing-command"] code').map((code) => code.text());
+      expect(allCommand.slice(0, 3)).toEqual(["git config --global gpg.format ssh", command, `git config --global user.signingkey "key::${key}"`]);
+      expect(allCommand).toHaveLength(6);
+      wrapper.unmount();
+      store.commitSigningItemID = "";
+    }
+
+    // Before Settings has loaded the agent's status, the panel loads it.
+    store.sshAgentStatus = null;
+    const signingProgramPath = "/usr/bin/hisar-ssh-sign";
+    api.getSSHAgentStatus.mockResolvedValue(createSSHAgentStatus({ signingProgramPath }));
+    const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" } });
+    await flushPromises();
+    await wrapper.find('[data-testid="set-up-commit-signing"]').trigger("click");
+    expect(wrapper.findAll('[data-testid="commit-signing-command"] code').map((code) => code.text())).toContain(
+      `git config --global gpg.ssh.program ${signingProgramPath}`,
+    );
+  });
+
   it("copies the public key and opens GitHub or GitLab", async () => {
     api.copyField.mockResolvedValue(undefined);
     api.openURL.mockResolvedValue(undefined);

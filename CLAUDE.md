@@ -12,7 +12,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 |---|---|---|
 | `core/` (`github.com/tryhisar/hisar/core`) | The shared library, including the app backend `core/app` | no other module |
 | `server/` | `hisar-server` and test fixtures | `core` |
-| `cli/` | `hisar` | `core` |
+| `cli/` | `hisar`, `hisar-ssh-sign` | `core` |
 | `desktop/` | The Wails app, `hisar-browser-host`, `hisar-update-key` | `core`; `cli/mcpserver` in tests only |
 | `mobile/` | `HisarKit.xcframework` (gomobile) for `mobile/ios` and `HisarKit.aar` for `mobile/android` | `core`; `desktop` in one integration test only |
 | `extension/` | The browser extension (TypeScript, MV3) for Chromium browsers and Firefox: one build, `dist` and `dist-firefox` (`tools/build-firefox.mjs` derives the Firefox manifest) | none |
@@ -99,6 +99,7 @@ replaces it with the device's Face ID or Touch ID), "biometric" on Android.
 | Package | What it holds |
 |---|---|
 | `cmd/hisar` | `main.go` (command table, dispatch, `main.version`), `backend.go` (the `backend` interface), `backend_app.go`, `backend_standalone.go`, and one file per command group |
+| `cmd/hisar-ssh-sign` | git's `gpg.ssh.program`: `ssh-keygen -Y sign` through the app's agent on `~/.hisar/agent.sock` (the SSHSIG format in `sshsig.go`); every other command goes to `ssh-keygen`. Shipped beside `hisar` in the app packages and the macOS and Linux CLI archives |
 | `mcpserver` | `hisar mcp` (public: desktop tests drive it) |
 | `internal/dotenv` | `.env` parsing, the environment `hisar run --env-file` and `run_with_secrets` build from env files, and layout-preserving rewriting |
 | `internal/masking` | Masking secrets in command output |

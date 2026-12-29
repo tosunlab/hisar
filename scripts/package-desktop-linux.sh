@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Hisar for Linux with hisar-browser-host and the hisar CLI, and packs
+# Builds Hisar for Linux with hisar-browser-host, the hisar CLI and hisar-ssh-sign, and packs
 # desktop/bin/Hisar-<version>-linux-<arch>.{deb,rpm,AppImage}.
 # Usage: package-desktop-linux.sh <version>     (for the machine's own architecture; the app needs cgo, so no cross builds)
 # Needs Linux with GTK 4 and WebKitGTK 6.0 headers (libgtk-4-dev libwebkitgtk-6.0-dev), a C compiler, Go, Node, curl and
@@ -15,7 +15,7 @@ version=${1:?usage: package-desktop-linux.sh <version>}
 architecture=$(go env GOARCH)
 test "$(go env GOOS)" = linux || { echo "build the Linux packages on Linux"; exit 1; }
 
-rm -f bin/Hisar bin/hisar-browser-host bin/hisar
+rm -f bin/Hisar bin/hisar-browser-host bin/hisar bin/hisar-ssh-sign
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
 # The flags of wails3 build, plus the version the update notifier compares.
 CGO_ENABLED=1 go build -tags production -trimpath -buildvcs=false \
@@ -23,6 +23,7 @@ CGO_ENABLED=1 go build -tags production -trimpath -buildvcs=false \
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/hisar-browser-host ./cmd/hisar-browser-host
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$version" -o bin/hisar ../cli/cmd/hisar
 test "$(bin/hisar --version)" = "hisar $version"
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/hisar-ssh-sign ../cli/cmd/hisar-ssh-sign
 # The omp plugin Settings → Coding agents links omp to, in share/hisar/omp-plugin of every package (desktop/harness).
 "$scriptDirectory/stage-omp-plugin.sh" bin/omp-plugin
 
@@ -37,7 +38,7 @@ for format in deb rpm; do
   echo "$PWD/$output"
 done
 
-# The AppImage holds the three binaries and the omp plugin and uses the system's GTK 4 and WebKitGTK 6.0
+# The AppImage holds the four binaries and the omp plugin and uses the system's GTK 4 and WebKitGTK 6.0
 # (build/linux/appimage/AppRun).
 appImageToolVersion=1.9.1
 runtimeVersion=20251108
@@ -73,7 +74,7 @@ download "https://github.com/AppImage/type2-runtime/releases/download/$runtimeVe
 appDirectory=$packageDirectory/Hisar.AppDir
 mkdir -p "$appDirectory/usr/bin" "$appDirectory/usr/lib/hisar" "$appDirectory/usr/share/hisar"
 install -m 0755 build/linux/appimage/AppRun "$appDirectory/AppRun"
-install -m 0755 bin/Hisar bin/hisar "$appDirectory/usr/bin/"
+install -m 0755 bin/Hisar bin/hisar bin/hisar-ssh-sign "$appDirectory/usr/bin/"
 install -m 0755 bin/hisar-browser-host "$appDirectory/usr/lib/hisar/"
 cp -R bin/omp-plugin "$appDirectory/usr/share/hisar/omp-plugin"
 sed 's|^Exec=/usr/bin/Hisar$|Exec=Hisar|' build/linux/com.tryhisar.hisar.desktop > "$appDirectory/com.tryhisar.hisar.desktop"

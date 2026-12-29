@@ -149,4 +149,5 @@ export interface Status {
     "signingRememberSeconds": number;
     "sshRememberSeconds": number;
     "backupPath": string;
+    "signingProgramPath": string;
 }

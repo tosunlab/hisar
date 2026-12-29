@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the standalone hisar CLI for every release platform into <output directory>:
-# hisar-<version>-<os>-<arch>.tar.gz (hisar-<version>-windows-<arch>.zip with hisar.exe for Windows) and SHA256SUMS.
+# hisar-<version>-<os>-<arch>.tar.gz with hisar and hisar-ssh-sign (hisar-<version>-windows-<arch>.zip with hisar.exe for
+# Windows) and SHA256SUMS.
 # Usage: package-cli-release.sh <version> <output directory>
 set -euo pipefail
 
@@ -32,7 +33,9 @@ for target in "${allTarget[@]}"; do
   if [ "$os" = windows ]; then
     (cd "$workDirectory/$name" && zip -q -X "$outputDirectory/$name.zip" "$binary")
   else
-    tar -C "$workDirectory/$name" -czf "$outputDirectory/$name.tar.gz" "$binary"
+    # git's gpg.ssh.program, which signs through the Hisar app's SSH agent; there is no app on Windows.
+    CGO_ENABLED=0 GOOS=$os GOARCH=$architecture go -C "$root/cli" build -trimpath -ldflags="-s -w" -o "$workDirectory/$name/hisar-ssh-sign" ./cmd/hisar-ssh-sign
+    tar -C "$workDirectory/$name" -czf "$outputDirectory/$name.tar.gz" "$binary" hisar-ssh-sign
   fi
   echo "$name"
 done

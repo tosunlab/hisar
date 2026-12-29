@@ -228,6 +228,7 @@ func main() {
 	agentService := agent.NewService(agent.Config{
 		HomeDirectory:      homeDirectory,
 		SocketPath:         socketPath,
+		SigningProgramPath: helpers.sshSign,
 		Server:             agentServer,
 		Approver:           approver,
 		ApprovalPreference: approvalPreference,

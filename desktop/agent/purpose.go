@@ -337,7 +337,7 @@ func readBranch(repositoryPath string, readFile FileReader) string {
 	return branch
 }
 
-// parseSignedPayload reads the commit or tag git hands to ssh-keygen: headers, a blank line, then the message.
+// parseSignedPayload reads the commit or tag git hands to its gpg.ssh.program: headers, a blank line, then the message.
 func parseSignedPayload(payload []byte) (isTag bool, tagName string, subject string) {
 	scanner := bufio.NewScanner(bytes.NewReader(payload))
 	scanner.Buffer(make([]byte, 0, 4096), maximumSignedPayloadSize)
@@ -361,9 +361,16 @@ func parseSignedPayload(payload []byte) (isTag bool, tagName string, subject str
 	return isTag, tagName, ""
 }
 
+// isSigningProgram tells the programs git runs as gpg.ssh.program with ssh-keygen's -Y sign arguments: ssh-keygen, and
+// Hisar's own hisar-ssh-sign (cli/cmd/hisar-ssh-sign).
+func isSigningProgram(process appinfo.Process) bool {
+	name := appinfo.GetProgramName(process)
+	return name == "ssh-keygen" || name == "hisar-ssh-sign"
+}
+
 func findSignedPayloadPath(process appinfo.Process) string {
 	arguments := process.Arguments
-	if appinfo.GetProgramName(process) != "ssh-keygen" || len(arguments) < 3 {
+	if !isSigningProgram(process) || len(arguments) < 3 {
 		return ""
 	}
 	isSign, isGitNamespace := false, false

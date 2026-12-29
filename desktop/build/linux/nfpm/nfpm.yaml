@@ -28,6 +28,11 @@ contents:
     dst: "/usr/bin/hisar"
     file_info:
       mode: 0755
+  # git's gpg.ssh.program for commit signing with the app's SSH agent.
+  - src: "./bin/hisar-ssh-sign"
+    dst: "/usr/bin/hisar-ssh-sign"
+    file_info:
+      mode: 0755
   # The omp plugin, staged in bin/omp-plugin by scripts/stage-omp-plugin.sh; the tree keeps bin/run-hisar executable.
   - src: "./bin/omp-plugin"
     dst: "/usr/share/hisar/omp-plugin"
