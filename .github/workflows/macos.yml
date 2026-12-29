@@ -1,7 +1,7 @@
 name: macOS and iOS
 
-# macOS minutes are expensive, so each job runs only when the pull request changes what it builds: desktop/ and cli/ (the
-# Mac app), mobile/ios/, mobile/hisarkit/ and mobile/go.mod (the iPhone app), core/ and go.work (both), or this workflow;
+# macOS minutes are expensive, so each job runs only when the pull request changes what it builds: desktop/, cli/, core/
+# and go.work (the Mac app), mobile/ios/ and the iPhone test scripts (the iPhone app), or this workflow;
 # scripts/detect-app-changes.sh decides. The iPhone UI tests wait until the pull request is ready for review; marking it
 # ready starts a run.
 # The run-macos label, or a manual run, runs both anyway. The skip-ios label skips the iPhone jobs, for a pull request whose
