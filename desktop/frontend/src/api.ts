@@ -9,6 +9,12 @@ import type { BrowserInstallation } from "../bindings/github.com/tryhisar/hisar/
 import { Service as CommandLineService } from "../bindings/github.com/tryhisar/hisar/desktop/commandline";
 import type { MasterPasswordFeedback, PasswordStrength } from "../bindings/github.com/tryhisar/hisar/core/item";
 import type {
+  Finding as BoundPasswordHealthFinding,
+  ItemReference as PasswordHealthReference,
+  ItemReport as BoundPasswordHealthItem,
+  Report as BoundPasswordHealth,
+} from "../bindings/github.com/tryhisar/hisar/core/watchtower";
+import type {
   Installation as CommandLineInstallation,
   LauncherApp,
   Status as BoundCommandLineStatus,
@@ -239,6 +245,31 @@ function normalizeFavoriteItem(boundFavorite: BoundFavoriteItem): FavoriteItem {
   return { ...boundFavorite, item: normalizeItem(boundFavorite.item) };
 }
 
+export type { PasswordHealthReference };
+
+export interface PasswordHealthFinding extends Omit<BoundPasswordHealthFinding, "sharedWith"> {
+  sharedWith: PasswordHealthReference[];
+}
+
+export interface PasswordHealthItem extends Omit<BoundPasswordHealthItem, "findings"> {
+  findings: PasswordHealthFinding[];
+}
+
+// PasswordHealth is the Password health report: items with findings, never a password.
+export interface PasswordHealth extends Omit<BoundPasswordHealth, "items"> {
+  items: PasswordHealthItem[];
+}
+
+function normalizePasswordHealth(report: BoundPasswordHealth): PasswordHealth {
+  return {
+    ...report,
+    items: (report.items ?? []).map((healthItem) => ({
+      ...healthItem,
+      findings: (healthItem.findings ?? []).map((finding) => ({ ...finding, sharedWith: finding.sharedWith ?? [] })),
+    })),
+  };
+}
+
 export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, MasterPasswordFeedback, PairedBrowser, PasswordStrength };
 
 export interface CommandLineStatus extends Omit<BoundCommandLineStatus, "allInstallation"> {
@@ -390,6 +421,9 @@ const wailsApi = {
   getWebsiteIcon: async (url: string): Promise<string> => (await Service.GetWebsiteIcon(url)) ?? "",
   isWebsiteIconsEnabled: (): Promise<boolean> => Service.IsWebsiteIconsEnabled(),
   setWebsiteIconsEnabled: (isEnabled: boolean): Promise<void> => Service.SetWebsiteIconsEnabled(isEnabled),
+  getPasswordHealth: async (): Promise<PasswordHealth> => normalizePasswordHealth(await Service.GetPasswordHealth()),
+  isBreachCheckEnabled: (): Promise<boolean> => Service.IsBreachCheckEnabled(),
+  setBreachCheckEnabled: (isEnabled: boolean): Promise<void> => Service.SetBreachCheckEnabled(isEnabled),
   listAllFavoriteItem: async (): Promise<FavoriteItem[]> => ((await Service.ListFavoriteItems()) ?? []).map(normalizeFavoriteItem),
   setItemFavorite: (vaultID: string, itemID: string, isFavorite: boolean): Promise<void> => Service.SetItemFavorite(vaultID, itemID, isFavorite),
   describeCard: (number: string, expiry: string): Promise<CardDescription> => Service.DescribeCard(number, expiry),

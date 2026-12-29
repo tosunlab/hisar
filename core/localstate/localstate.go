@@ -119,6 +119,9 @@ type Settings struct {
 	AgentHosts []AgentHost `json:"agentHosts,omitempty"`
 	// IsAgentSignInEnabled lets coding agents ask Hisar for Mac or Linux to sign in to websites in their browser windows.
 	IsAgentSignInEnabled bool `json:"agentSignIn,omitempty"`
+	// IsBreachCheckEnabled lets Password health send the first five characters of each password's SHA-1 hash to
+	// haveibeenpwned.com to find breached passwords; off by default.
+	IsBreachCheckEnabled bool `json:"breachCheck,omitempty"`
 }
 
 // AgentHost is an app as the desktop app verified its code signature: bundle path and Team ID.

@@ -318,6 +318,9 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 		return nil, s.RevokeDevice(request.DeviceID)
 	case cliprotocol.TypeResolveSecret:
 		return s.resolveSecrets(request.References)
+	case cliprotocol.TypeAudit:
+		report, err := s.GetPasswordHealth()
+		return cliprotocol.AuditResult{Report: report}, err
 	case cliprotocol.TypeCreateShareLink:
 		return bridge.createShareLink(request)
 	case cliprotocol.TypeListShareLink:

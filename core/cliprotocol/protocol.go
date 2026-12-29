@@ -52,6 +52,8 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureAudit: items.audit returns the password health report (AuditResult).
+	FeatureAudit = "audit"
 )
 
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
@@ -60,6 +62,7 @@ func ListFeatures() []string {
 	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
+	features = append(features, FeatureAudit)
 	return append(features, ListLauncherRequestTypes()...)
 }
 
@@ -102,6 +105,8 @@ const (
 	TypeListDevice    = "devices.list"
 	TypeRevokeDevice  = "devices.revoke"
 	TypeResolveSecret = "secrets.resolve"
+	// TypeAudit is hisar audit: the password health of every vault, computed by the app; it never carries a password.
+	TypeAudit = "items.audit"
 
 	TypeCreateShareLink = "shareLinks.create"
 	TypeListShareLink   = "shareLinks.list"

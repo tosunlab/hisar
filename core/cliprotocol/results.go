@@ -3,6 +3,7 @@ package cliprotocol
 import (
 	"github.com/tryhisar/hisar/core/export"
 	"github.com/tryhisar/hisar/core/session"
+	"github.com/tryhisar/hisar/core/watchtower"
 	"slices"
 )
 
@@ -171,6 +172,11 @@ type ImportFailure struct {
 type Favorite struct {
 	VaultID string `json:"vaultID"`
 	ItemID  string `json:"itemID"`
+}
+
+// AuditResult is the answer to items.audit.
+type AuditResult struct {
+	Report watchtower.Report `json:"report"`
 }
 
 type FavoriteListResult struct {
