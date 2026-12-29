@@ -48,6 +48,8 @@ type Details struct {
 	OneTimePassword string `json:"oneTimePassword,omitempty"`
 
 	Passkeys []Passkey `json:"passkeys,omitempty"`
+	// Attachments are the item's files, each with the K_file its chunks on the server are sealed with (§4.6).
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // Passkey is a WebAuthn credential; PrivateKey is the PKCS#8 DER of an ES256 key. PRFSecret is the hmac-secret

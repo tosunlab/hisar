@@ -343,6 +343,9 @@ type ItemDetail struct {
 	// AndroidApps are the Android apps a login fills into, which the item stores among its URLs; URLs holds only its
 	// websites. SaveItem keeps the stored ones; AddAndroidApp and RemoveAndroidApp change them.
 	AndroidApps []ItemAndroidApp `json:"androidApps"`
+	// Attachments are the item's files, without their keys; SaveItem keeps them, and AddAttachment and RemoveAttachment
+	// change them.
+	Attachments []ItemAttachment `json:"attachments,omitempty"`
 	// CanConvertToSecureNote: a login with only notes and custom fields, which ConvertToSecureNote turns into a secure note.
 	CanConvertToSecureNote bool `json:"canConvertToSecureNote"`
 	// Card holds a credit card's values, which are stored as named custom fields; Fields then holds only the others.
@@ -589,6 +592,9 @@ type Config struct {
 	FileSaver FileSaver
 	// FileOpener asks which file to open; it returns "" when the user cancels.
 	FileOpener FileOpener
+	// AttachmentFiles chooses the files the desktop attaches and where it saves them; nil where attachments are not
+	// offered (the phones, for now).
+	AttachmentFiles AttachmentFileChooser
 	// WebsiteIconFetcher fetches website icons; nil uses itemicon.NewFetcher, which asks the websites themselves.
 	WebsiteIconFetcher WebsiteIconFetcher
 	// OnUpdateRequired runs on its own goroutine when the server starts refusing this version.
@@ -612,6 +618,21 @@ type WebsiteIconFetcher interface {
 
 type FileSaver interface {
 	ChooseSavePath(defaultFileName string) (string, error)
+}
+
+// AttachmentFileChooser asks the user, in a native dialog, for a file to attach and for where to save one; "" when the
+// user cancels.
+type AttachmentFileChooser interface {
+	ChooseAttachmentToAdd() (string, error)
+	ChooseAttachmentSavePath(fileName string) (string, error)
+}
+
+// ItemAttachment is an attachment as the UI shows it: never its key.
+type ItemAttachment struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type FileOpener interface {
