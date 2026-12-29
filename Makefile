@@ -6,7 +6,7 @@ override GOTOOLCHAIN := $(shell bash scripts/go-toolchain.sh)
 $(if $(strip $(GOTOOLCHAIN)),,$(error go.work must name the release toolchain))
 export GOTOOLCHAIN
 
-.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet test-end-to-end test-agent-sign-in test-agent-sign-in-linux docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
+.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet vulncheck test-end-to-end test-agent-sign-in test-agent-sign-in-linux docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
 
 build: build-admin
 	go build -o bin/hisar-server ./server/cmd/hisar-server
@@ -52,6 +52,13 @@ test:
 	(cd desktop && go test $(TEST_TAGS) -count=1 $(TESTFLAGS) $(DESKTOP_PACKAGES)) || status=1; \
 	wait $$serverTests || status=1; \
 	cat "$$serverLog"; rm -f "$$serverLog"; exit $$status
+
+# Known vulnerabilities that the code of every Go module reaches, from vuln.go.dev; the scanner's version is pinned. As
+# for vet, the desktop root package (cgo and the built frontend) is left out.
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
+vulncheck:
+	@for m in $(MODULES); do (cd $$m && go run $(GOVULNCHECK) ./...) || exit 1; done
+	cd desktop && go run $(GOVULNCHECK) $(DESKTOP_PACKAGES)
 
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done

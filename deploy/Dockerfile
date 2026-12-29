@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.26.10@sha256:5c3f3f28a273c9b61698b2d34f18375929790ab1f1d3835d032d21e2b31eae0c AS admin-wasm
+FROM --platform=$BUILDPLATFORM golang:1.26.12@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS admin-wasm
 ENV GOTOOLCHAIN=local
 WORKDIR /src
 COPY core core
@@ -9,14 +9,14 @@ RUN cd server && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /adm
 FROM --platform=$BUILDPLATFORM node:24@sha256:14078204b6bb268c107ceff6d3c43f45a888105e5c2b18b14c32b3409d93a1b0 AS admin
 WORKDIR /src/admin
 COPY admin/package.json admin/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY admin/index.html admin/tsconfig.json admin/vite.config.ts admin/playwright.config.ts ./
 COPY admin/src src
 COPY admin/end-to-end end-to-end
 COPY --from=admin-wasm /admin-wasm wasm
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26.10@sha256:5c3f3f28a273c9b61698b2d34f18375929790ab1f1d3835d032d21e2b31eae0c AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12@sha256:32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3 AS build
 ENV GOTOOLCHAIN=local
 ARG TARGETOS
 ARG TARGETARCH

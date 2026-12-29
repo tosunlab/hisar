@@ -262,6 +262,7 @@ exported method is callable from the UI. After changing a bound type, run
 docker run -d --name hisar-pg -e POSTGRES_PASSWORD=hisar -e POSTGRES_DB=hisar -p 127.0.0.1:55432:5432 postgres:18
 export HISAR_TEST_DATABASE_URL="postgres://postgres:hisar@127.0.0.1:55432/hisar?sslmode=disable"
 make vet test            # every module; server with -p 1 because its database tests share one schema, the rest beside it
+make vulncheck           # govulncheck (pinned) on every module; CI's Go job runs it, so a reachable vulnerability fails CI
 make build build-cli-all # hisar-server with the admin dashboard (needs Node 24), and hisar; the CLI for every OS
 make test-end-to-end     # needs HISAR_DATABASE_URL to an empty database
 make test-desktop-frontend # includes the reminder-banner layout test; needs Playwright's Chromium
