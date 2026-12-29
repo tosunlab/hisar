@@ -17,8 +17,8 @@
   },
   "devDependencies": {
     "@oh-my-pi/pi-coding-agent": "18.12.3",
-    "@types/bun": "1.4.3",
-    "prettier": "3.9.10",
+    "@types/bun": "1.5.0",
+    "prettier": "3.10.3",
     "typescript": "7.1.2"
   }
 }
