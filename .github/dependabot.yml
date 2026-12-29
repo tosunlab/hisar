@@ -1,0 +1,51 @@
+# Dependency updates. Every ecosystem waits out a cooldown: a version is only proposed once it has been published for a
+# week, which is longer than the hijacked npm releases of 2025-2026 stayed up before they were pulled. Security updates
+# (enabled in the repository settings) skip the cooldown and still open at once.
+#
+# The Go toolchain is not Dependabot's: go.work's toolchain, the golang images in deploy/Dockerfile and the Go archives
+# in the Flatpak manifest move together (scripts/check-go-toolchain.sh), so the golang image is ignored here.
+version: 2
+
+updates:
+  - package-ecosystem: gomod
+    directories: [/core, /server, /cli, /desktop, /mobile]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      go: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directories: [/admin, /desktop/frontend, /extension, /raycast, /docs]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7, semver-major-days: 14 }
+    open-pull-requests-limit: 5
+    groups:
+      npm: { update-types: [minor, patch] }
+
+  - package-ecosystem: bun
+    directory: /omp
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      bun: { update-types: [minor, patch] }
+
+  - package-ecosystem: gradle
+    directory: /mobile/android
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      gradle: { update-types: [minor, patch] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: [/deploy, /docs]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    ignore:
+      - dependency-name: golang

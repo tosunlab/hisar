@@ -94,6 +94,8 @@ jobs:
           if [ -n "$allUnformatted" ]; then echo "$allUnformatted"; exit 1; fi
       - name: go vet
         run: make vet
+      - name: govulncheck
+        run: make vulncheck
       - name: go test with Postgres
         run: |
           set -o pipefail

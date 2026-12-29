@@ -1,0 +1,5 @@
+[install]
+# bun add and bun update only take versions published at least 7 days ago (604800 seconds), so a hijacked release is
+# usually pulled before it is chosen. bun install --frozen-lockfile installs the lockfile as it is. Bun runs no
+# dependency's install scripts unless package.json trusts it (trustedDependencies), and it trusts none.
+minimumReleaseAge = 604800
