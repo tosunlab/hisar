@@ -25,12 +25,12 @@ freshness check and Chromium end-to-end tests against the server; only when the 
 `core/`, `go.work` or the workflow), and the Android app (`HisarKit.aar`, the `ThemePalettes.kt` freshness check, the debug and
 release APKs, lint and the JVM tests in one job, and the instrumented tests on x86_64 API 36 emulators against a local server in
 three more, split by the test classes' measured run times in `scripts/ui-test-parts.sh`; only when the pull request changes
-`mobile/android/`, `mobile/hisarkit/`, `mobile/go.mod`, the Android scripts, the themes,
-`core/`, `go.work` or the workflow, and not while the pull request has the label `skip-android`, for changes whose Android build
+`mobile/android/`, the Android build and test scripts or the workflow, never for HisarKit, `core/`, the server, the CLI or the
+Makefile alone, and not while the pull request has the label `skip-android`, for changes whose Android build
 and tests already passed locally with `make build-android-aar build-android test-android test-android-ui`; add the label before
 pushing). One job runs the small checks, each when its app changes: the desktop frontend (typecheck, tests, bundle check), the docs
 site (host typecheck, then its image built and served once), the extension's Firefox end-to-end tests on Firefox 140 and 153, the
-omp plugin and the Raycast extension. A change to the Makefile or to the workflow runs every job.
+omp plugin and the Raycast extension. A change to the workflow runs every job, and a change to the Makefile every job but the iPhone and Android ones.
 
 `.github/workflows/caches.yml` runs on every push to `main`: it compiles every Go test and builds the Android app and both
 `HisarKit` builds, so main's caches hold what pull requests restore; a pull request saves a cache only when main has none for its
@@ -59,8 +59,9 @@ branch on every push, changes what it builds (`scripts/detect-app-changes.sh`):
 
 - the Mac app when `desktop/`, `cli/` (the app bundles `hisar`), `core/`, `go.work`, its packaging scripts or the workflow
   changes (`scripts/app-paths.sh` lists them);
-- the iPhone app when `mobile/ios/`, `mobile/hisarkit/`, `mobile/go.mod`, `mobile/build-framework.sh`, `core/`, `go.work` or the
-  workflow changes; an Android-only change does not run it;
+- the iPhone app when `mobile/ios/`, `mobile/build-framework.sh`, the iPhone UI test scripts or the workflow changes; a change
+  to HisarKit, `core/`, the server, the CLI or the Makefile alone does not run it (the Go job tests HisarKit, and a release
+  runs every job), nor does an Android-only change;
 - both, whatever changed, while the pull request has the label `run-macos`;
 - not the iPhone app while the pull request has the label `skip-ios`, for changes whose iPhone build, unit tests and UI tests
   already passed locally (`make build-ios-framework build-ios test-ios test-ios-ui`). Add the label before pushing: a run
