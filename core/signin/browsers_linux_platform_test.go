@@ -2,6 +2,7 @@ package signin
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,8 +54,17 @@ func TestLinuxBrowsersAreTheirPackagedExecutables(t *testing.T) {
 // isSystemExecutable checks the file and every directory above it, so a file the user owns, or one in a directory the
 // user can write to, never counts.
 func TestSystemExecutablesAreRootsOnly(t *testing.T) {
-	if !isSystemExecutable("/usr/bin/env") {
-		t.Error("/usr/bin/env is not the system's")
+	// /usr/bin/env is a link to the multi-call coreutils binary on Ubuntu 26.04 (uutils). A browser's path is the
+	// process's resolved executable, never a link, so the test takes the file the link names.
+	env, err := filepath.EvalSymlinks("/usr/bin/env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !isSystemExecutable(env) {
+		t.Errorf("%s is not the system's", env)
+	}
+	if env != "/usr/bin/env" && isSystemExecutable("/usr/bin/env") {
+		t.Error("the link /usr/bin/env counts as the system's")
 	}
 	for _, path := range []string{t.TempDir(), "relative/chrome", "/no/such/chrome"} {
 		if isSystemExecutable(path) {

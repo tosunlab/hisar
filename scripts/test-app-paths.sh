@@ -43,9 +43,10 @@ commitChange() {
   git rev-parse HEAD
 }
 
-# The phone UI tests and the admin browser tests run against hisar-server and the hisar CLI, and every job builds through
-# the Makefile, so those changes select the tests that exercise them; a desktop build uses neither server nor phone code.
-# The Go job skips changes only to the apps without Go and to Markdown.
+# The admin browser tests run against hisar-server and the hisar CLI, and every job but the phones' builds through the
+# Makefile, so those changes select the tests that exercise them; a desktop build uses neither server nor phone code. The
+# iPhone and Android jobs run only for their own folder and their test scripts, never for HisarKit, core/, the server, the
+# CLI or the Makefile. The Go job skips changes only to the apps without Go and to Markdown.
 while read -r file desktop mobile android admin go server extension docs raycast omp; do
   head=$(commitChange "$file")
   output=$(BASE_SHA=$base HEAD_SHA=$head WORKFLOW_FILE=.github/workflows/ci.yml GITHUB_OUTPUT=/dev/null \
@@ -59,17 +60,21 @@ while read -r file desktop mobile android admin go server extension docs raycast
     fi
   done
 done <<'EOF'
-server/internal/api/server.go false true true true true true false false false false
-server/cmd/hisar-sign-in-site-fixture/main.go true true true true true true false false false false
-cli/cmd/hisar/main.go true true true true true false false false false false
-Makefile true true true true true true true true true true
+server/internal/api/server.go false false false true true true false false false false
+server/cmd/hisar-sign-in-site-fixture/main.go true false false true true true false false false false
+cli/cmd/hisar/main.go true false false true true false false false false false
+Makefile true false false true true true true true true true
 mobile/ios/App/App.swift false true false false false false false false false false
 mobile/android/app/build.gradle.kts false false true false false false false false false false
+mobile/hisarkit/hisarkit.go false false false false true false false false false false
+scripts/test-ios-ui.sh false true false false true false false false false false
+scripts/test-android-ui.sh false false true false true false false false false false
+scripts/ui-test-parts.sh false true true false true false false false false false
 extension/src/background/controller.ts false false false false false false true false false false
 docs/docs/design.md false false false false false false false true false false
 raycast/src/index.ts false false false false false false false false true false
 omp/src/index.ts true false false false true false false false false true
-core/README.md true true true true false true false false false false
+core/README.md true false false true false true false false false false
 scripts/get-build-number.sh true false false false true false false false false false
 .github/workflows/ci.yml true true true true true true true true true true
 EOF
@@ -81,7 +86,7 @@ if [ -n "$(git diff --name-only "$base" "$head" -- "${releasePathspec[@]}")" ]; 
   printf 'A CLI-only change selected a server release\n' >&2
   exit 1
 fi
-echo 'Server, CLI and Makefile changes select the tests that run against them; release sets are unchanged.'
+echo 'Server, CLI and Makefile changes select the tests that run against them, phones only their own; release sets are unchanged.'
 
 assertReleaseInput() {
   local path=$1 app=$2 selected
