@@ -6,7 +6,7 @@ override GOTOOLCHAIN := $(shell bash scripts/go-toolchain.sh)
 $(if $(strip $(GOTOOLCHAIN)),,$(error go.work must name the release toolchain))
 export GOTOOLCHAIN
 
-.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet vulncheck test-end-to-end test-agent-sign-in test-agent-sign-in-linux docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
+.PHONY: build build-admin test-admin test-admin-end-to-end build-cli-all package-cli-release test vet vulncheck test-end-to-end test-agent-sign-in test-agent-sign-in-linux docker install-wails test-desktop-frontend build-desktop package-desktop package-desktop-dmg package-desktop-update package-desktop-linux package-desktop-flatpak test-extension test-extension-end-to-end test-extension-firefox-end-to-end build-extension test-raycast build-docs test-docs test-omp test-share-link-page build-ios-framework generate-ios-project build-ios package-ios test-ios test-ios-ui install-android-sdk build-android-aar build-android test-android test-android-ui generate-themes
 
 build: build-admin
 	go build -o bin/hisar-server ./server/cmd/hisar-server
@@ -133,6 +133,10 @@ IOS_DERIVED_DATA_FLAG = $(if $(IOS_DERIVED_DATA),-derivedDataPath "$(IOS_DERIVED
 build-ios:
 	xcodebuild build-for-testing -project $(IOS_PROJECT) -scheme Hisar -destination "id=$(IOS_SIMULATOR_ID)" $(IOS_DERIVED_DATA_FLAG) -quiet
 	xcodebuild build -project $(IOS_PROJECT) -scheme "Hisar Personal Team" -destination "id=$(IOS_SIMULATOR_ID)" $(IOS_DERIVED_DATA_FLAG) -quiet
+
+# The iPhone app's App Store build: VERSION=patch, minor, major (from the newest ios-* tag) or MAJOR.MINOR.PATCH.
+package-ios:
+	./scripts/package-ios.sh $(VERSION)
 
 # IOS_TESTS_PREBUILT=1 runs the tests make build-ios built, as CI does, instead of building them again. The tests start once the
 # simulator has finished booting; bootstatus boots it if it is not running.

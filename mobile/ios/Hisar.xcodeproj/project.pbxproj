@@ -762,6 +762,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 288C972E901471088D8A00F4 /* Build configuration list for PBXNativeTarget "Hisar" */;
 			buildPhases = (
+				BA98FB8F4D370159F49BAA07 /* Require a release version to archive */,
 				B1B8EC59953DD38A3741D7B2 /* Sources */,
 				9054BCE7109DA83BE9DE55BB /* Resources */,
 				8FF1A5923B2EB88A997DD74E /* Frameworks */,
@@ -860,6 +861,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		BA98FB8F4D370159F49BAA07 /* Require a release version to archive */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Require a release version to archive";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$ACTION\" = install ] && [ \"${HISAR_RELEASE_VERSIONED:-NO}\" != YES ]; then\n  echo \"error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/apps/ios.md)\"\n  exit 1\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		12B47E0E538917BFB77D6B52 /* Sources */ = {

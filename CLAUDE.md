@@ -313,6 +313,9 @@ Docker and Flatpak pin the same release independently and disable automatic tool
 CI runs `bash scripts/check-go-toolchain.sh` to reject drift from `go.work`.
 The CI changes job also runs `bash scripts/test-app-paths.sh` to check that a Docker-context-only change selects server
 releases and admin/image CI.
+The iPhone app releases outside that workflow: `make package-ios VERSION=<patch|minor|major|X.Y.Z>` archives it with the
+version and build number of an `ios-X.Y.Z` tag (`scripts/package-ios.sh`) for a manual upload, and the Hisar target refuses
+any other archive.
 Release verification and the build-image digest update procedure are in `docs/docs/development/releasing.md`.
 `python3 scripts/check-build-images.py` rejects unpinned build images. `--registry` verifies pinned registry manifest bytes
 and both Linux architectures without pulling layers. `python3 scripts/test-release-evidence.py` exercises fail-closed

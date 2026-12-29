@@ -306,8 +306,9 @@ this.
    Notifications enabled, and both Hisar profiles must be generated again after that, or device builds and archives
    fail to sign. Debug builds register with APNs's development environment, release builds with production
    ([Design](../design.md) §9.12). The personal team build has no push.
-6. A Release build signs with the App Store profiles, so it reaches a device through TestFlight or the App Store, not
-   by running it from Xcode.
+7. A Release build signs with the App Store profiles, so it reaches a device through TestFlight or the App Store, not
+   by running it from Xcode. Archive it with `make package-ios VERSION=<patch|minor|major|X.Y.Z>`, which sets the version
+   and build number; Xcode's Product → Archive refuses to ([Releasing](../development/releasing.md#the-iphone-app)).
 
 To use another bundle identifier prefix (for example a fork), change `HISAR_BUNDLE_IDENTIFIER_PREFIX` and
 `DEVELOPMENT_TEAM` in `Configuration/Signing.xcconfig`, and create the four profiles above in your team under the same
