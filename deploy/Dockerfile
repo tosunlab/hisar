@@ -6,7 +6,7 @@ COPY server server
 RUN cd server && GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o /admin-wasm/hisar.wasm ./cmd/hisar-admin-wasm \
     && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /admin-wasm/
 
-FROM --platform=$BUILDPLATFORM node:24@sha256:14078204b6bb268c107ceff6d3c43f45a888105e5c2b18b14c32b3409d93a1b0 AS admin
+FROM --platform=$BUILDPLATFORM node:26@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS admin
 WORKDIR /src/admin
 COPY admin/package.json admin/package-lock.json ./
 RUN npm ci --no-audit --no-fund --ignore-scripts
