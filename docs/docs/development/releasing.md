@@ -97,6 +97,23 @@ The run then goes on by itself (`scripts/plan-release.sh` plans it):
    - all: rewrites the notes to cover every change since the published release, turns the prerelease into a release and marks
      it latest.
 
+### The iPhone app
+
+The iPhone app is not part of the Release workflow: it is archived on a Mac that holds the team's Apple Distribution
+certificate and App Store profiles, and uploaded to App Store Connect by hand. Its releases are tags too, `ios-X.Y.Z`, with
+their own versions. `make package-ios VERSION=<patch|minor|major|X.Y.Z>` (`scripts/package-ios.sh`) bumps the newest
+`ios-*` tag or takes the version given, which must be newer; the first release names one newer than every build App Store
+Connect already has. App Store Connect takes no `-label`, so there are no custom iPhone builds.
+
+The version is `CFBundleShortVersionString` and the build number is `CFBundleVersion`, `MAJOR × 1 000 000 + MINOR × 1 000 +
+PATCH` as for the desktop app (`scripts/get-build-number.sh`), the same in the app and its AutoFill extension. A version has
+exactly one build: an upload App Store Connect rejects needs the next patch version, not a second build number. The script
+refuses a working tree with changes, rebuilds HisarKit, archives, checks both versions in the archive and exports
+`mobile/build/ios-release/X.Y.Z/Hisar.ipa`. Upload it with Transporter (or open the archive in Xcode's Organizer → Distribute
+App), then push the tag the script prints. An archive made from Xcode's Product → Archive fails on purpose: the Hisar target
+refuses an archive without the script's `HISAR_RELEASE_VERSIONED=YES`, so no build reaches App Store Connect with a number
+typed by hand.
+
 A failed run continues with Re-run failed jobs; a new run refuses the tag it already pushed. Actions → Publish → Run workflow
 publishes an existing prerelease by hand, through the same approval and attestation verification. Old prereleases without
 evidence cannot use this path. Actions → Release server image (or Release docs image) → Run workflow on a branch first runs

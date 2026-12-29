@@ -18,7 +18,7 @@ desktopPaths=(desktop/ cli/ omp/ scripts/download-sparkle.sh scripts/get-build-n
   scripts/sign-desktop-app.sh scripts/test-desktop-linux-package.sh scripts/test-download-sparkle.sh
   .github/workflows/release-desktop.yml "${releasePaths[@]}" "${sharedGoPaths[@]}")
 phonePaths=(mobile/hisarkit/ mobile/go.mod mobile/go.sum scripts/ui-test-partner.sh scripts/ui-test-parts.sh "${sharedGoPaths[@]}")
-mobilePaths=(mobile/ios/ mobile/build-framework.sh scripts/test-ios-ui.sh "${phonePaths[@]}")
+mobilePaths=(mobile/ios/ mobile/build-framework.sh scripts/test-ios-ui.sh scripts/package-ios.sh scripts/get-build-number.sh "${phonePaths[@]}")
 # The Android CI job runs its build and tests through Makefile recipes, so a Makefile change runs it too.
 androidPaths=(mobile/android/ mobile/build-android-aar.sh mobile/cmd/ scripts/install-android-sdk.sh scripts/test-android-ui.sh
   assets/themes/ scripts/themes/ Makefile "${phonePaths[@]}")
