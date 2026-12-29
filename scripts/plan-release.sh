@@ -11,8 +11,9 @@
 # commit subject like "feat(core)!: …" or a "BREAKING CHANGE:" footer.
 #
 # Environment: APP (server, cli, desktop, extension or docs), RELEASE_TYPE (patch, minor, major or custom), CUSTOM_VERSION (only
-# for custom) and GITHUB_REF (the branch released from; defaults to the checked-out branch). Writes tag, version, title,
-# previousTag, isCustomBuild, commitCount and changes to $GITHUB_OUTPUT and a summary to $GITHUB_STEP_SUMMARY.
+# for custom), NIGHTLY_BUILD (whether this is a scheduled build), and GITHUB_REF (the branch released from; defaults to the
+# checked-out branch). Writes tag, version, title, previousTag, isCustomBuild, commitCount and changes to $GITHUB_OUTPUT and a
+# summary to $GITHUB_STEP_SUMMARY.
 set -euo pipefail
 
 scriptDirectory=$(cd "$(dirname "$0")" && pwd)
@@ -76,15 +77,25 @@ if [ -n "$previousTag" ] && ! isNewer "$releaseVersion" "$previousVersion"; then
   fail "$version is not newer than the previous release $previousTag"
 fi
 tag="$app-$version"
-if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then fail "the tag $tag exists"; fi
+if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+  if [ "${NIGHTLY_BUILD:-false}" != true ] || [ "$(git rev-parse "$tag^{commit}")" != "$(git rev-parse HEAD)" ]; then
+    fail "the tag $tag exists"
+  fi
+fi
 if ! $isCustomBuild && [ "$releaseRef" != refs/heads/main ]; then
   fail "a release is made from main, not $releaseRef; a custom build (a version with a -label) can come from any branch"
 fi
-if $isCustomBuild; then title="$title $version (custom build)"; else title="$title $version"; fi
+if $isCustomBuild; then
+  if [ "${NIGHTLY_BUILD:-false}" = true ]; then title="$title $version (nightly)"; else title="$title $version (custom build)"; fi
+else
+  title="$title $version"
+fi
 
 if [ -n "$previousTag" ]; then range=("$previousTag..HEAD"); else range=(HEAD); fi
 commitCount=$(git rev-list --count --no-merges "${range[@]}" -- "${releasePathspec[@]}")
-[ "$commitCount" -gt 0 ] || fail "nothing changed in $app since $previousTag"
+if [ "${NIGHTLY_BUILD:-false}" != true ]; then
+  [ "$commitCount" -gt 0 ] || fail "nothing changed in $app since $previousTag"
+fi
 breakingSubjects=$( {
   git log --no-merges --format=%s "${range[@]}" -- "${releasePathspec[@]}" | grep -E '^[a-z]+(\([^)]*\))?!:' || true
   git log --no-merges --format=%s --extended-regexp --grep='^BREAKING[ -]CHANGE:' "${range[@]}" -- "${releasePathspec[@]}"

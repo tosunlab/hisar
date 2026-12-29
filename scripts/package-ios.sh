@@ -2,6 +2,7 @@
 # Archives the iPhone app for App Store Connect with its release version, and exports the IPA to upload.
 #
 #   scripts/package-ios.sh <patch|minor|major|MAJOR.MINOR.PATCH>
+#   scripts/package-ios.sh nightly <YYYYMMDD-build-number>
 #
 # The iPhone app has its own releases, tagged ios-MAJOR.MINOR.PATCH like the other apps. patch, minor and major bump the
 # newest ios-* tag; an explicit version must be newer than it (the first release names one: it must also be newer than
@@ -10,11 +11,14 @@
 # each release has exactly one build and its number grows with every release. App Store Connect takes no -label.
 #
 # It refuses a working tree with changes (the archive must be a commit), rebuilds HisarKit.xcframework from that commit,
-# and checks the versions in the archive. Archiving needs the Apple Distribution certificate and the App Store
-# profiles (docs/docs/apps/ios.md). Archives made any other way fail: project.yml refuses an archive without
-# HISAR_RELEASE_VERSIONED=YES, which only this script sets.
+# and checks the versions in the archive. Archiving needs the Apple Distribution certificate and matching distribution
+# profiles (App Store for releases, Ad Hoc for nightlies; docs/docs/apps/ios.md). Archives made any other way fail:
+# project.yml refuses an archive without HISAR_RELEASE_VERSIONED=YES, which only this script sets.
 #
-# Writes mobile/build/ios-release/<version>/Hisar.xcarchive and Hisar.ipa, then prints how to upload and tag the release.
+# A nightly build uses the newest iOS release's marketing version (or 0.1.0 before the first release) and the supplied
+# unique build number. It writes mobile/build/ios-nightly/<version>-<build-number>/Hisar.ipa without creating a release tag.
+#
+# Release builds write mobile/build/ios-release/<version>/Hisar.xcarchive and Hisar.ipa, then print how to upload and tag.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,12 +28,20 @@ fail() { echo "package-ios: $*" >&2; exit 1; }
 # isNewer A B: whether version A is newer than version B (both MAJOR.MINOR.PATCH).
 isNewer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
 
-request=${1:?usage: package-ios.sh <patch|minor|major|MAJOR.MINOR.PATCH>}
+request=${1:?usage: package-ios.sh <patch|minor|major|MAJOR.MINOR.PATCH|nightly>}
+nightlyBuildNumber=${2:-}
+isNightly=false
 
 previousTag=$(git tag --list 'ios-*' | grep -E '^ios-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -n 1 || true)
 previousVersion=${previousTag#ios-}
 
 case "$request" in
+  nightly)
+    [[ "$nightlyBuildNumber" =~ ^[1-9][0-9]{0,8}$ ]] || fail "nightly needs a numeric build number, e.g. 20261229"
+    version=${previousVersion:-0.1.0}
+    buildNumber=$nightlyBuildNumber
+    isNightly=true
+    ;;
   patch | minor | major)
     [ -n "$previousTag" ] || fail "there is no ios-* tag yet: name the first version, newer than every build App Store Connect has"
     IFS=. read -r major minor patch <<< "$previousVersion"
@@ -43,17 +55,23 @@ case "$request" in
   *) version=$request ;;
 esac
 
-buildNumber=$(bash scripts/get-build-number.sh "$version")
-if [ -n "$previousTag" ] && ! isNewer "$version" "$previousVersion"; then
-  fail "$version is not newer than the previous release $previousTag"
+if ! $isNightly; then
+  buildNumber=$(bash scripts/get-build-number.sh "$version")
+  if [ -n "$previousTag" ] && ! isNewer "$version" "$previousVersion"; then
+    fail "$version is not newer than the previous release $previousTag"
+  fi
+  tag="ios-$version"
+  git rev-parse -q --verify "refs/tags/$tag" > /dev/null && fail "the tag $tag exists"
 fi
-tag="ios-$version"
-git rev-parse -q --verify "refs/tags/$tag" > /dev/null && fail "the tag $tag exists"
 [ -z "$(git status --porcelain)" ] || fail "the working tree has changes; commit them so the archive matches a commit"
 branch=$(git symbolic-ref -q --short HEAD || echo "a detached HEAD")
 [ "$branch" = main ] || echo "package-ios: warning: archiving from $branch, not main" >&2
 
-output="$root/mobile/build/ios-release/$version"
+if $isNightly; then
+  output="$root/mobile/build/ios-nightly/$version-$buildNumber"
+else
+  output="$root/mobile/build/ios-release/$version"
+fi
 archive="$output/Hisar.xcarchive"
 rm -rf "$output"
 mkdir -p "$output"
@@ -92,13 +110,18 @@ done
 team=$(sed -n 's/^DEVELOPMENT_TEAM = //p' mobile/ios/Configuration/Signing.xcconfig)
 [ -n "$team" ] || fail "Configuration/Signing.xcconfig has no DEVELOPMENT_TEAM"
 
+if $isNightly; then
+  exportMethod=ad-hoc
+else
+  exportMethod=app-store-connect
+fi
 exportOptions="$output/ExportOptions.plist"
 cat > "$exportOptions" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>method</key><string>app-store-connect</string>
+  <key>method</key><string>$exportMethod</string>
   <key>destination</key><string>export</string>
   <key>teamID</key><string>$team</string>
   <key>signingStyle</key><string>manual</string>
@@ -116,7 +139,10 @@ xcodebuild -exportArchive -archivePath "$archive" -exportPath "$output" -exportO
 ipa="$output/Hisar.ipa"
 [ -f "$ipa" ] || fail "the export wrote no $ipa"
 
-cat << EOF
+if $isNightly; then
+  echo "Hisar nightly $version (build $buildNumber): $ipa"
+else
+  cat << EOF
 
 Hisar $version (build $buildNumber): $ipa
 
@@ -125,3 +151,4 @@ Upload it with Transporter, or open the archive in Xcode's Organizer and choose 
 After App Store Connect accepts it, tag the release so the next one counts from it:
   git tag $tag $(git rev-parse --short HEAD) && git push origin $tag
 EOF
+fi
