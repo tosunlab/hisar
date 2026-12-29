@@ -101,6 +101,16 @@ targets:
     dependencies:
       - target: HisarAutoFill
       - target: HisarNotificationService
+    # An archive is an upload to App Store Connect, so it must carry its release's version and build number, which only
+    # scripts/package-ios.sh sets (make package-ios). Building and running from Xcode are not archives and stay allowed.
+    preBuildScripts:
+      - name: Require a release version to archive
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$ACTION" = install ] && [ "${HISAR_RELEASE_VERSIONED:-NO}" != YES ]; then
+            echo "error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/apps/ios.md)"
+            exit 1
+          fi
 
   # For a free Apple ID (personal team): no AutoFill extension, app group or shared keychain group.
   HisarPersonal:
