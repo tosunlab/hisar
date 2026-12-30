@@ -312,6 +312,7 @@ let previewState = getInitialState();
 let previewSignedOutEmail = "alper@tryhisar.com";
 let isPreviewBiometricEnabled = new URLSearchParams(window.location.search).get("touchId") === "1";
 let previewAutoLockSeconds = 600;
+let previewBreachCheck = false;
 let previewSignedOutReason =
   previewParameter.get("signedOutReason") === "1"
     ? "This device was signed out. If your master password or Secret Key was changed on another device, sign in with the new one."
@@ -1610,6 +1611,29 @@ export const previewApi = {
   getWebsiteIcon: () => Promise.resolve(""),
   isWebsiteIconsEnabled: () => Promise.resolve(true),
   setWebsiteIconsEnabled: () => Promise.resolve(),
+  getPasswordHealth: () =>
+    resolveAfterDelay({
+      items: [
+        {
+          vaultId: "personal",
+          vaultName: "Personal",
+          itemId: "preview-weak",
+          title: "Router admin",
+          category: "login",
+          findings: [{ kind: "weak", message: "This password is easy to guess.", sharedWith: [] }],
+        },
+      ],
+      summary: { breached: 0, reused: 0, weak: 1, expired: 0, expiring: 0 },
+      itemCount: 12,
+      passwordCount: 9,
+      breachCheck: previewBreachCheck ? "checked" : "off",
+      unreadableItemCount: 0,
+    }),
+  isBreachCheckEnabled: () => Promise.resolve(previewBreachCheck),
+  setBreachCheckEnabled: (isEnabled: boolean) => {
+    previewBreachCheck = isEnabled;
+    return Promise.resolve();
+  },
   prepareItemIcon: () => Promise.reject(new Error("uploading icons needs the app")),
   setTheme: (appearance: string, color: string) => {
     previewTheme = { appearance, color };

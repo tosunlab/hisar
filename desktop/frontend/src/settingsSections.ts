@@ -40,6 +40,7 @@ export const allSettingsSection: SettingsSection[] = [
       { id: "touch-id", title: unlockWithBiometric(), keywords: "biometric fingerprint unlock" },
       { id: "auto-lock", title: "Auto-lock", keywords: "lock idle timeout minutes" },
       { id: "clipboard", title: "Clear copied values after 90 seconds", keywords: "clipboard copy clear" },
+      { id: "breach-check", title: "Check for breached passwords", keywords: "password health watchtower breach pwned haveibeenpwned leaked compromised reused weak" },
       { id: "change-master-password", title: "Change master password", keywords: "password change new rotate" },
       { id: "replace-secret-key", title: "Replace Secret Key", keywords: "secret key rotate new emergency kit leaked compromised" },
       { id: "emergency-kit", title: "Emergency Kit", keywords: "show copy scan qr secret key pdf recovery backup new device" },

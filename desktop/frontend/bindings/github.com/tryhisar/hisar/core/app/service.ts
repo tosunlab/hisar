@@ -16,6 +16,9 @@ import * as item$0 from "../item/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as session$0 from "../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as watchtower$0 from "../watchtower/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -406,6 +409,15 @@ export function GetOrganization(organizationID: string): $CancellablePromise<$mo
     return $Call.ByID(3339834708, organizationID);
 }
 
+/**
+ * GetPasswordHealth reports the reused, weak and, when this device allows the check, breached passwords, and the
+ * expired or soon-expiring cards and API credentials, in every vault the user can open. It reads the items on the
+ * device; the report names items and never carries a password.
+ */
+export function GetPasswordHealth(): $CancellablePromise<watchtower$0.Report> {
+    return $Call.ByID(2496887864);
+}
+
 export function GetPushSettings(): $CancellablePromise<$models.PushSettings> {
     return $Call.ByID(1435801258);
 }
@@ -479,6 +491,13 @@ export function InvitePerson(email: string): $CancellablePromise<void> {
  */
 export function InviteToOrganization(organizationID: string, email: string, role: string): $CancellablePromise<void> {
     return $Call.ByID(1200749882, organizationID, email, role);
+}
+
+/**
+ * IsBreachCheckEnabled reports whether Password health checks passwords against known breaches on this device.
+ */
+export function IsBreachCheckEnabled(): $CancellablePromise<boolean> {
+    return $Call.ByID(3549944069);
 }
 
 /**
@@ -873,6 +892,14 @@ export function SetAlwaysAgentAccessWhileLocked(isEnabled: boolean): $Cancellabl
  */
 export function SetAutoLock(seconds: number): $CancellablePromise<$models.Status> {
     return $Call.ByID(3070118267, seconds);
+}
+
+/**
+ * SetBreachCheckEnabled turns the breach check on or off for this device. When on, Password health sends the first
+ * five characters of each password's SHA-1 hash to haveibeenpwned.com; never a password or a whole hash.
+ */
+export function SetBreachCheckEnabled(isEnabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1369895067, isEnabled);
 }
 
 /**

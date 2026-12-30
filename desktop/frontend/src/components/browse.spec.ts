@@ -97,7 +97,7 @@ describe("Persistent sidebar controls", () => {
     store.allVault = Array.from({ length: 30 }, (_, index) => ({ id: `vault-${index}`, name: `Vault ${index}`, type: "shared", role: "owner", itemCount: 1 }));
     store.allItem = Array.from({ length: 30 }, (_, index) => createItem({ id: `item-${index}`, tags: [`tag-${index}`] }));
     const wrapper = mount(MainView, { attachTo: document.body });
-    expect(wrapper.get('[data-testid="sidebar-navigation"]').findAll(".vault")).toHaveLength(63);
+    expect(wrapper.get('[data-testid="sidebar-navigation"]').findAll(".vault")).toHaveLength(64);
     for (const label of ["Settings", "Lock"]) {
       const control = wrapper.get(`[aria-label="${label}"]`);
       expect(control.element.closest(".sidebar-navigation")).toBeNull();

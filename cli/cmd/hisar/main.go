@@ -55,6 +55,7 @@ var commands = []command{
 	{name: "unfavorite", argumentUsage: "<item> [-v vault]", summary: "remove an item from your Favorites", withBackend: runUnfavorite},
 	{name: "import", argumentUsage: "<file> [-v vault] [-format f] [-y]", summary: "import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)", withBackend: runImport},
 	{name: "export", argumentUsage: "[-o file] [--format encrypted|plain]", summary: "export every vault you can open, encrypted with a passphrase you choose or as plain JSON", withBackend: runExport},
+	{name: "audit", argumentUsage: "[--breaches] [--json]", summary: "check password health: breached, reused and weak passwords, expired cards and credentials; never prints a password", withBackend: runAudit},
 	{name: "generate", argumentUsage: "[-n length] [-no-symbols] | --words n", summary: "generate a password, or a passphrase of EFF wordlist words (--words 3-20, --separator - . _ , space or digit, --capitalize, --number)", run: runGenerate, isLocal: true},
 	{name: "people", summary: "list the people you share vaults with, with their security codes", withBackend: runListPeople},
 	{name: "share", argumentUsage: "<vault> <email> [-r role]", summary: "invite someone to a vault by email (role: owner, editor, reader)", withBackend: runShare},

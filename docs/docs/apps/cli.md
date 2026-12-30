@@ -130,6 +130,10 @@ Unmapped groups default to Personal. Map a shared group explicitly with
 `--map '<source-group-ID>=<destination-vault-ID>'`, repeated for each group you want to redirect.
 Review the printed members before continuing. `-y` applies the same defaults and explicit mappings without questions.
 
+## Password health: `hisar audit`
+
+`hisar audit` lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days, by item and problem. It never prints a password; `--json` prints the report as JSON. Through the Hisar app, breached passwords are checked only when the app's **Check for breached passwords** setting is on. Standalone, `--breaches` turns the check on for that run: it sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com. Details: [Design](../design.md) §4.5.
+
 ## Use Hisar with coding agents
 
 `hisar mcp` is an [MCP](https://modelcontextprotocol.io) server on stdio that lets coding agents find secret references and pass

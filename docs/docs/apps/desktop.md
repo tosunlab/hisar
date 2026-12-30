@@ -198,6 +198,13 @@ Design: [Design](../design.md) §4.5 (icons and website icons).
 - **Choose one** in the editor: click the tile next to the title for **Automatic**, one of 30 presets in a color, or **Upload image…** (PNG, JPEG, GIF or WebP; Hisar crops and shrinks it to at most 128 pixels). The icon is saved in the encrypted item, so every device shows it.
 - **Website icons**: a login without an icon of its own shows its website's, which this Mac asks the website for directly and keeps sealed in the offline cache. **Settings → Appearance → Show website icons** turns that off. Servers, databases and other types keep their own icon.
 
+## Password health
+
+Design: [Design](../design.md) §4.5 (password health).
+
+- **Password health** in the sidebar lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days. Click an item to open it. Hisar checks the items on this Mac; passwords are never sent anywhere.
+- **Breached passwords** are checked only after you turn on **Settings → Security → Check for breached passwords**. Hisar then sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com and compares the answer on this Mac.
+
 ## Sharing, people and devices
 
 Design: [Design](../design.md) §4.4 (vault keys and rotation), §5.1 (invites) and §5.6 (public key pinning).

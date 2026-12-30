@@ -8,6 +8,7 @@ import (
 	"github.com/tryhisar/hisar/core/localstate"
 	"github.com/tryhisar/hisar/core/session"
 	"github.com/tryhisar/hisar/core/signin"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 const (
@@ -607,6 +608,9 @@ type Config struct {
 	FileOpener FileOpener
 	// WebsiteIconFetcher fetches website icons; nil uses itemicon.NewFetcher, which asks the websites themselves.
 	WebsiteIconFetcher WebsiteIconFetcher
+	// BreachChecker checks Password health's passwords against known breaches when the device setting allows it; nil uses
+	// breach.NewClient, which asks haveibeenpwned.com.
+	BreachChecker watchtower.BreachChecker
 	// OnUpdateRequired runs on its own goroutine when the server starts refusing this version.
 	OnUpdateRequired func(requirement UpdateRequirement)
 	// ShowItem shows an item, or its editor, in the app's window for launcher.items.open; nil, as on the iPhone, refuses

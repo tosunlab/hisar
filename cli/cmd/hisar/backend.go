@@ -11,6 +11,7 @@ import (
 	"github.com/tryhisar/hisar/core/cliprotocol"
 	"github.com/tryhisar/hisar/core/item"
 	"github.com/tryhisar/hisar/core/session"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 // backend is the account a command works on: through the Hisar app (appBackend) or signed in on its own
@@ -69,6 +70,9 @@ type backend interface {
 	// completeOrganizationKeys delivers the vault keys team members wait for and rotates the vaults someone lost, then
 	// lists the organization vaults this user waits for.
 	completeOrganizationKeys(ctx context.Context) (cliprotocol.OrganizationKeysResult, error)
+	// audit returns the password health of every vault; isBreachCheck asks for the breach check (standalone: this run's
+	// opt-in; the app checks only when its own setting allows it).
+	audit(ctx context.Context, isBreachCheck bool) (watchtower.Report, error)
 	finish(err error) error
 }
 
