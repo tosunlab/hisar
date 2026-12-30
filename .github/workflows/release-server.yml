@@ -1,7 +1,8 @@
 name: Release server image
 
-# Called by the Release workflow with a server-<version> tag: builds and pushes the image as :<version> and :sha-<commit>.
-# The Release workflow creates the GitHub prerelease. Running it by hand on a branch pushes only :sha-<commit>.
+# Called by the Release workflow with a server-<version> tag: builds and pushes the image as :<version> and :sha-<commit>,
+# and also :nightly for nightly versions. The Release workflow creates the GitHub prerelease. Running it by hand on a branch
+# pushes only :sha-<commit>.
 on:
   workflow_call:
     inputs:
@@ -65,6 +66,7 @@ jobs:
           if [ -n "$TAG" ]; then
             version="${TAG#server-}"
             allImageTag="$allImageTag,$SERVER_IMAGE:$version"
+            case "$version" in *-nightly.*) allImageTag="$allImageTag,$SERVER_IMAGE:nightly" ;; esac
           fi
           {
             echo "commit=$commit"

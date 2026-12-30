@@ -18,6 +18,11 @@ on:
         type: boolean
         default: false
   workflow_call:
+    inputs:
+      alwaysRunIos:
+        description: Build and test the iPhone app even when nothing it builds from changed
+        type: boolean
+        default: false
 
 # Adding an unrelated label gets its own group, so it never cancels a running build; marking the pull request ready for review
 # replaces a running build, as a push does; a manual or release run is its own.
