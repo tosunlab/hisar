@@ -1,6 +1,12 @@
-# Dependency updates. Every ecosystem waits out a cooldown: a version is only proposed once it has been published for a
-# week, which is longer than the hijacked npm releases of 2025-2026 stayed up before they were pulled. Security updates
-# (enabled in the repository settings) skip the cooldown and still open at once.
+# Dependency updates, kept to a few pull requests a month. Each ecosystem gets at most three open pull requests at a time,
+# one per group: its minor and patch updates, its major updates (which need a look at breaking changes, so they never mix
+# with the routine ones) and its security updates. Without the major and security groups, Dependabot opens one pull
+# request per dependency and directory: one run opened eleven for three major updates.
+#
+# Version updates come monthly and wait out a cooldown: a version is only proposed once it has been published for a week
+# (two for a major), longer than the hijacked npm releases of 2025-2026 stayed up before they were pulled. Security updates
+# (enabled in the repository settings) skip the schedule and the cooldown and open as soon as an advisory appears, grouped
+# per ecosystem.
 #
 # The Go toolchain is not Dependabot's: go.work's toolchain, the golang images in deploy/Dockerfile and the Go archives
 # in the Flatpak manifest move together (scripts/check-go-toolchain.sh), so the golang image is ignored here.
@@ -9,43 +15,74 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directories: [/core, /server, /cli, /desktop, /mobile]
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7, semver-major-days: 14 }
+    open-pull-requests-limit: 3
     groups:
-      go: { update-types: [minor, patch] }
+      go: { applies-to: version-updates, update-types: [minor, patch] }
+      go-major: { applies-to: version-updates, update-types: [major] }
+      go-security: { applies-to: security-updates, patterns: ["*"] }
+    ignore:
+      # Wails moves by hand, together with the Makefile's WAILS_VERSION (the wails3 CLI that generates the bindings),
+      # @wailsio/runtime in desktop/frontend and regenerated bindings; Dependabot picks nightlies of its pre-releases.
+      - dependency-name: github.com/wailsapp/wails/v3
+      # fasthttp 1.83 and the fiber built on it replace andybalholm/brotli with an untagged go-brrr pseudo-version that
+      # decodes request bodies before sign-in. Only security updates move these until that library has been reviewed.
+      - dependency-name: github.com/valyala/fasthttp
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: github.com/gofiber/fiber/v3
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
 
   - package-ecosystem: npm
     directories: [/admin, /desktop/frontend, /extension, /raycast, /docs]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     cooldown: { default-days: 7, semver-major-days: 14 }
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
     groups:
-      npm: { update-types: [minor, patch] }
+      npm: { applies-to: version-updates, update-types: [minor, patch] }
+      npm-major: { applies-to: version-updates, update-types: [major] }
+      npm-security: { applies-to: security-updates, patterns: ["*"] }
+    ignore:
+      # The desktop frontend's Wails runtime must match the Go module and the wails3 CLI; it moves with them by hand.
+      - dependency-name: "@wailsio/runtime"
 
   - package-ecosystem: bun
     directory: /omp
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7, semver-major-days: 14 }
+    open-pull-requests-limit: 3
     groups:
-      bun: { update-types: [minor, patch] }
+      bun: { applies-to: version-updates, update-types: [minor, patch] }
+      bun-major: { applies-to: version-updates, update-types: [major] }
+      bun-security: { applies-to: security-updates, patterns: ["*"] }
 
   - package-ecosystem: gradle
     directory: /mobile/android
-    schedule: { interval: weekly }
-    cooldown: { default-days: 7 }
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7, semver-major-days: 14 }
+    open-pull-requests-limit: 3
     groups:
-      gradle: { update-types: [minor, patch] }
+      gradle: { applies-to: version-updates, update-types: [minor, patch] }
+      gradle-major: { applies-to: version-updates, update-types: [major] }
+      gradle-security: { applies-to: security-updates, patterns: ["*"] }
 
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
     groups:
-      actions: { update-types: [minor, patch] }
+      actions: { applies-to: version-updates, update-types: [minor, patch] }
+      actions-major: { applies-to: version-updates, update-types: [major] }
+      actions-security: { applies-to: security-updates, patterns: ["*"] }
 
   - package-ecosystem: docker
     directories: [/deploy, /docs]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     cooldown: { default-days: 7 }
+    open-pull-requests-limit: 3
+    groups:
+      docker: { applies-to: version-updates, patterns: ["*"] }
+      docker-security: { applies-to: security-updates, patterns: ["*"] }
     ignore:
       - dependency-name: golang

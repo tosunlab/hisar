@@ -240,6 +240,14 @@ export interface FavoriteItem {
 }
 
 /**
+ * GeneratedPassphrase is a passphrase and the bits of randomness a passphrase of its shape holds.
+ */
+export interface GeneratedPassphrase {
+    "passphrase": string;
+    "entropyBits": number;
+}
+
+/**
  * ImportDuplicate: Detail is what matched besides the title, such as a login's username and website or an API
  * credential's key ID; see importer.DescribeDuplicate. PasskeyCount is how many of its passkeys the existing item lacks;
  * skipping duplicates adds them to it.
@@ -706,6 +714,18 @@ export interface PairedBrowser {
     "browser": string;
     "pairedAt": string;
     "lastUsedAt": string;
+}
+
+/**
+ * PassphraseConfig shapes a passphrase from the EFF large wordlist: Words words (3 to 20; 0 is the default 5) joined by
+ * Separator, one of "-", ".", "_", " ", "," or "digit" (a random digit between each pair; "" is "-"), each capitalized
+ * when Capitalize is set, with a random digit added to one word when Number is set.
+ */
+export interface PassphraseConfig {
+    "words": number;
+    "separator": string;
+    "capitalize": boolean;
+    "number": boolean;
 }
 
 export interface PasswordConfig {

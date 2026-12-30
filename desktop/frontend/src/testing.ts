@@ -776,6 +776,16 @@ export function createApiMock() {
     getWebsiteIcon: vi.fn().mockResolvedValue(""),
     isWebsiteIconsEnabled: vi.fn().mockResolvedValue(true),
     setWebsiteIconsEnabled: vi.fn().mockResolvedValue(undefined),
+    getPasswordHealth: vi.fn().mockResolvedValue({
+      items: [],
+      summary: { breached: 0, reused: 0, weak: 0, expired: 0, expiring: 0 },
+      itemCount: 0,
+      passwordCount: 0,
+      breachCheck: "off",
+      unreadableItemCount: 0,
+    }),
+    isBreachCheckEnabled: vi.fn().mockResolvedValue(false),
+    setBreachCheckEnabled: vi.fn().mockResolvedValue(undefined),
     listAllFavoriteItem: vi.fn().mockResolvedValue([]),
     setItemFavorite: vi.fn().mockResolvedValue(undefined),
     convertToSecureNote: vi.fn(),
@@ -785,6 +795,7 @@ export function createApiMock() {
     saveAttachment: vi.fn(),
     removeAttachment: vi.fn(),
     generatePassword: vi.fn(),
+    generatePassphrase: vi.fn(),
     ratePassword: vi.fn(async (password: string) => {
       const { level, label, bits } = checkTestMasterPassword(password);
       return { level, label, bits };

@@ -3,6 +3,7 @@ package item
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"math/big"
 	"slices"
 	"strings"
@@ -163,18 +164,37 @@ const (
 	symbolClass = "!@#$%^&*-_=+?"
 )
 
+// GeneratorConfig shapes a generated password or passphrase. Kind picks one; an empty Kind, as in every config from
+// before passphrases, is a password, so a config an older app saved keeps its meaning.
 type GeneratorConfig struct {
 	Length  int
 	Digits  bool
 	Symbols bool
+
+	Kind string
+	// Words, Separator, Capitalize and Number shape a passphrase (GeneratorPassphrase): Words words from the EFF large
+	// wordlist joined by Separator (one of PassphraseSeparators), each capitalized when Capitalize is set, with a random
+	// digit added to one of them when Number is set.
+	Words      int
+	Separator  string
+	Capitalize bool
+	Number     bool
 }
 
 func DefaultGeneratorConfig() GeneratorConfig {
 	return GeneratorConfig{Length: 24, Digits: true, Symbols: true}
 }
 
-// GeneratePassword returns a random password containing at least one character of each enabled class.
+// GeneratePassword returns a random password containing at least one character of each enabled class, or a
+// passphrase when config.Kind is GeneratorPassphrase.
 func GeneratePassword(config GeneratorConfig) (string, error) {
+	switch config.Kind {
+	case "", GeneratorPassword:
+	case GeneratorPassphrase:
+		return generateSecurePassphrase(config)
+	default:
+		return "", fmt.Errorf("item: unknown generator %q", config.Kind)
+	}
 	classes := []string{lowerClass, upperClass}
 	if config.Digits {
 		classes = append(classes, digitClass)

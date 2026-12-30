@@ -59,6 +59,7 @@ import {
 import { isSettingsSectionID, saveSelectedSectionID } from "./settingsSections";
 import { allAddressKey, biometricUnlockOffNotice, biometricUnlockOnNotice, describeAgentSession, formatDatabaseLocation, formatFullName, formatRoleWithArticle, formatServerAddress, isApplicationCommand } from "./util";
 import { forgetWebsiteIcons } from "./websiteicons";
+import { closePasswordHealth, forgetPasswordHealth } from "./passwordHealth";
 
 export type EditorMode = "view" | "edit" | "create" | "create-secure-note" | "create-credit-card" | "create-identity" | "create-api-credential" | "create-address" | "create-software-license" | "create-server" | "create-database" | "create-ssh-key";
 export type ImportStep = "choose" | "passphrase" | "preview" | "saving" | "done";
@@ -292,6 +293,7 @@ function clearAllVaultData(): void {
   if (store.browserStatus) store.browserStatus.pendingPairing = null;
   resetImport();
   forgetWebsiteIcons();
+  forgetPasswordHealth();
   store.onboardingStep = "";
   store.isSettingsOpen = false;
   store.isSharingOpen = false;
@@ -1521,6 +1523,7 @@ async function openShownItem(location: ItemLocation): Promise<void> {
   store.isSettingsOpen = false;
   store.isSharingOpen = false;
   store.isShareLinksOpen = false;
+  closePasswordHealth();
   await loadVaultItems(location.vaultID, version);
   if (version !== navigationVersion || store.selectedVaultID !== location.vaultID) {
     return;

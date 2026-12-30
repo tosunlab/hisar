@@ -2,6 +2,7 @@ package com.tryhisar.hisar.app
 
 import com.tryhisar.hisar.model.BackendError
 import com.tryhisar.hisar.model.CardDescription
+import com.tryhisar.hisar.model.GeneratedPassphrase
 import com.tryhisar.hisar.model.ItemAddress
 import com.tryhisar.hisar.model.ItemAPICredential
 import com.tryhisar.hisar.model.ItemCard
@@ -10,6 +11,7 @@ import com.tryhisar.hisar.model.ItemDetail
 import com.tryhisar.hisar.model.ItemIdentity
 import com.tryhisar.hisar.model.ItemServer
 import com.tryhisar.hisar.model.ItemSoftwareLicense
+import com.tryhisar.hisar.model.PassphraseSeparator
 import kotlinx.io.bytestring.ByteString
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -126,6 +128,9 @@ class ItemEditorModel(private val context: ModelContext) {
 
     suspend fun generatePassword(length: Int, isDigitIncluded: Boolean, isSymbolIncluded: Boolean): String? =
         context.perform(isBusyShown = false) { it.generatePassword(length, isDigitIncluded, isSymbolIncluded) }
+
+    suspend fun generatePassphrase(wordCount: Int, separator: PassphraseSeparator, isCapitalized: Boolean, isNumberIncluded: Boolean): GeneratedPassphrase? =
+        context.perform(isBusyShown = false) { it.generatePassphrase(wordCount, separator.value, isCapitalized, isNumberIncluded) }
 
     /**
      * Turns a chosen photo into the icon image an item keeps, or shows why it can't. Photos come as the library keeps them

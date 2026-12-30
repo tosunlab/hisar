@@ -1124,6 +1124,36 @@ struct LoginCredential: Codable, Equatable {
     }
 }
 
+/// A passphrase of words from the EFF large wordlist and the bits of randomness a passphrase of its shape holds.
+struct GeneratedPassphrase: Codable, Equatable {
+    var passphrase = ""
+    var entropyBits = 0.0
+}
+
+/// The separators a passphrase may use (core/item's PassphraseSeparators), the default first: "digit" puts a random digit
+/// between each pair of words.
+enum PassphraseSeparator: String, CaseIterable, Identifiable {
+    case hyphen = "-"
+    case period = "."
+    case underscore = "_"
+    case space = " "
+    case comma = ","
+    case digit
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hyphen: "Hyphen (-)"
+        case .period: "Period (.)"
+        case .underscore: "Underscore (_)"
+        case .space: "Space"
+        case .comma: "Comma (,)"
+        case .digit: "Random digit"
+        }
+    }
+}
+
 /// core/item's rating of a password for the strength meter: level is "" for an empty password, else "weak", "fair", "good"
 /// or "strong", and label is the word the meter shows.
 struct PasswordStrength: Codable, Equatable {

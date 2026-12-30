@@ -37,6 +37,20 @@ On Windows, `Get-FileHash hisar-0.2.1-windows-amd64.zip -Algorithm SHA256` must 
 `hisar` keeps its session in `state.json` and asks for the master password for each command; `hisar --standalone` (or
 `HISAR_STANDALONE=1`) uses this mode even when the Mac app is running.
 
+## Generate a password or a passphrase
+
+`hisar generate` prints a password of 24 characters with digits and symbols; `-n 32` sets the length and `-no-symbols`
+leaves out symbols. `--words N` prints a passphrase of N words (3 to 20) from the EFF large wordlist instead, joined by
+hyphens; `--separator` takes `-`, `.`, `_`, `,`, `space` or `digit` (a random digit between each pair of words),
+`--capitalize` capitalizes every word and `--number` adds a digit to one of them. Any of these four flags alone makes a
+five-word passphrase. It runs locally and needs no sign-in.
+
+```sh
+hisar generate --words 6 --separator space --capitalize
+```
+
+The wordlist is the EFF's, under CC BY 3.0 US: see [Design §3.1](../design.md#31-generated-passwords-and-passphrases).
+
 ## Commit signing: `hisar-ssh-sign`
 
 `hisar-ssh-sign` signs git commits and tags with an SSH key in Hisar, as 1Password's `op-ssh-sign` does. git runs it in place
@@ -115,6 +129,10 @@ For file imports, run `hisar import <file> --dry-run` to review source groups an
 Unmapped groups default to Personal. Map a shared group explicitly with
 `--map '<source-group-ID>=<destination-vault-ID>'`, repeated for each group you want to redirect.
 Review the printed members before continuing. `-y` applies the same defaults and explicit mappings without questions.
+
+## Password health: `hisar audit`
+
+`hisar audit` lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days, by item and problem. It never prints a password; `--json` prints the report as JSON. Through the Hisar app, breached passwords are checked only when the app's **Check for breached passwords** setting is on. Standalone, `--breaches` turns the check on for that run: it sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com. Details: [Design](../design.md) §4.5.
 
 ## Use Hisar with coding agents
 

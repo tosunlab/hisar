@@ -57,6 +57,8 @@ const (
 	// FeatureAttachments: items.get returns Item.Attachments, and attachments.read, attachments.add and
 	// attachments.remove read, add and remove an item's files.
 	FeatureAttachments = "attachments"
+	// FeatureAudit: items.audit returns the password health report (AuditResult).
+	FeatureAudit = "audit"
 )
 
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
@@ -66,6 +68,7 @@ func ListFeatures() []string {
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
 	features = append(features, FeatureAttachments)
+	features = append(features, FeatureAudit)
 	return append(features, ListLauncherRequestTypes()...)
 }
 
@@ -108,6 +111,8 @@ const (
 	TypeListDevice    = "devices.list"
 	TypeRevokeDevice  = "devices.revoke"
 	TypeResolveSecret = "secrets.resolve"
+	// TypeAudit is hisar audit: the password health of every vault, computed by the app; it never carries a password.
+	TypeAudit = "items.audit"
 
 	// The attachment requests need FeatureAttachments.
 	TypeReadAttachment   = "attachments.read"
