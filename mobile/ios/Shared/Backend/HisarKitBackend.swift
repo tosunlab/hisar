@@ -456,6 +456,10 @@ final class HisarKitBackend: VaultBackend {
         try callReturningText { hisar.generatePassword(length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded, error: $0) }
     }
 
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase {
+        try decode(GeneratedPassphrase.self, from: callReturningText { hisar.generatePassphrase(wordCount, separator: separator, isCapitalized: isCapitalized, isNumberIncluded: isNumberIncluded, error: $0) })
+    }
+
     func ratePassword(_ password: String) throws -> PasswordStrength {
         try decode(PasswordStrength.self, from: callReturningText { hisar.ratePassword(password, error: $0) })
     }

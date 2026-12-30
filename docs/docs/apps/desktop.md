@@ -168,6 +168,9 @@ The password generator's Length slider has a keyboard-focus ring. Left and Right
 Search Settings for "Password generator" to find the same row.
 Set the length, digits and symbols, then use **Regenerate** or **Copy**. Copied passwords clear after 90 seconds.
 The inline generator in an item editor keeps **Cancel** and **Use password**.
+A **Password | Passphrase** switch at the top of the generator turns it into a passphrase generator: 3 to 20 words
+(5 by default) from the EFF large wordlist, a separator, **Capitalize** and **Number**, with the passphrase's entropy in
+bits under the strength meter, and **Use passphrase** in the item editor ([Design §3.1](../design.md#31-generated-passwords-and-passphrases)).
 
 Item and Favorites lists are listboxes with keyboard navigation and `aria-selected` on each option.
 The item list's accessible name is its vault's name. The selected sidebar vault or Favorites entry has `aria-current="true"`.

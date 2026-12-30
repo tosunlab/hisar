@@ -350,6 +350,13 @@ export function ForgetNewAccountSecretKey(): $CancellablePromise<void> {
     return $Call.ByID(727937916);
 }
 
+/**
+ * GeneratePassphrase returns a passphrase of random words from the EFF large wordlist and its entropy in bits.
+ */
+export function GeneratePassphrase(config: $models.PassphraseConfig): $CancellablePromise<$models.GeneratedPassphrase> {
+    return $Call.ByID(1126325954, config);
+}
+
 export function GeneratePassword(config: $models.PasswordConfig): $CancellablePromise<string> {
     return $Call.ByID(855384083, config);
 }

@@ -55,7 +55,8 @@ const defaultReconnectDelayMilliseconds = [1000, 2000, 5000, 10000, 30000];
 // The requests that only read, which may be sent again when the connection closes before Hisar answers.
 const allRepeatableType: ReadonlySet<RequestType> = new Set<RequestType>([
   "logins.match", "logins.fill", "logins.code", "identities.list", "identities.fill", "cards.list", "cards.fill", "vaults.list",
-  "items.list", "items.get", "items.reveal", "items.code", "items.icon", "password.generate", "addresses.list", "addresses.fill",
+  "items.list", "items.get", "items.reveal", "items.code", "items.icon", "password.generate", "passphrase.generate", "addresses.list",
+  "addresses.fill",
 ]);
 
 // DisconnectedError fails a request whose connection closed before Hisar answered.

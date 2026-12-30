@@ -1,4 +1,4 @@
-import type { AddressSummary, AddressValues, CardSummary, CardValues, ErrorCode, IdentitySummary, IdentityValues, GenerateOptions, ItemResult, ItemSummary, LoginSummary, NewItem, OneTimeCode, UpdateRequirement, VaultSummary } from "./protocol";
+import type { AddressSummary, AddressValues, CardSummary, CardValues, ErrorCode, IdentitySummary, IdentityValues, GenerateOptions, ItemResult, ItemSummary, LoginSummary, NewItem, OneTimeCode, PassphraseOptions, UpdateRequirement, VaultSummary } from "./protocol";
 
 export type { ItemResult, ItemSummary, OneTimeCode };
 
@@ -23,6 +23,8 @@ export interface PopupState {
   // isPasswordUnlockAvailable: the app unlocks with the master password typed in the popup.
   isPasswordUnlockAvailable?: boolean;
   isSaveConfirmationAvailable?: boolean;
+  // isPassphraseAvailable: the app generates passphrases, so the generator offers Passphrase beside Password.
+  isPassphraseAvailable?: boolean;
 }
 
 export interface ItemQuery {
@@ -116,6 +118,7 @@ export type PopupMessage =
   | { type: "popup.getPassword"; tabId: number; vaultID: string; itemID: string }
   | { type: "popup.getOneTimeCode"; tabId: number; vaultID: string; itemID: string }
   | { type: "popup.generatePassword"; options: GenerateOptions }
+  | { type: "popup.generatePassphrase"; options: PassphraseOptions }
   | { type: "popup.fillPassword"; tabId: number; password: string }
   | { type: "popup.listAddresses" }
   | { type: "popup.fillAddress"; tabId: number; vaultID: string; itemID: string }

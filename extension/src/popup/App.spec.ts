@@ -88,6 +88,10 @@ function respondWithState(state: PopupState, overrides: Partial<Record<PopupMess
     if (message.type === "popup.matchLogins") return { url: "https://example.com/login", allLogin };
     if (message.type === "popup.getPassword") return `password-of-${message.itemID}`;
     if (message.type === "popup.generatePassword") return `generated-${message.options.length}-${message.options.digits}-${message.options.symbols}`;
+    if (message.type === "popup.generatePassphrase") {
+      const { words, separator, capitalize, number } = message.options;
+      return { passphrase: `phrase-${words}-${separator}-${capitalize}-${number}`, entropyBits: 64.62 };
+    }
     return null;
   };
 }
@@ -375,6 +379,39 @@ describe("unlocked popup", () => {
     await flushPromises();
     expect(allMessage).toContainEqual({ type: "popup.fillPassword", tabId: 42, password: "generated-40-true-false" });
     expect(closeWindow).toHaveBeenCalled();
+  });
+
+  it("offers a passphrase only when the app generates them, with its own options and entropy", async () => {
+    respondWithState({ view: "unlocked" });
+    const older = await mountApp();
+    await older.find('[data-testid="section-generator"]').trigger("click");
+    await flushPromises();
+    expect(older.find('[data-testid="generator-kind-passphrase"]').exists()).toBe(false);
+    older.unmount();
+
+    respondWithState({ view: "unlocked", isPassphraseAvailable: true });
+    const wrapper = await mountApp();
+    await wrapper.find('[data-testid="section-generator"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="generated-password"]').text()).toBe("generated-24-true-true");
+    await wrapper.find('[data-testid="generator-kind-passphrase"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="generated-password"]').text()).toBe("phrase-5---false-false");
+    expect(wrapper.find('[data-testid="generated-entropy"]').text()).toBe("64 bits of entropy");
+    expect(wrapper.find('[data-testid="length"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="words"]').setValue("8");
+    await wrapper.find('[data-testid="separator"]').setValue("digit");
+    await wrapper.find('input[name="capitalize"]').setValue(true);
+    await wrapper.find('input[name="number"]').setValue(true);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="generated-password"]').text()).toBe("phrase-8-digit-true-true");
+    await wrapper.find('[data-testid="copy-generated"]').trigger("click");
+    await flushPromises();
+    expect(allClipboardText).toEqual(["phrase-8-digit-true-true"]);
+    expect(wrapper.find('[data-testid="notice"]').text()).toBe("Passphrase copied");
+    await wrapper.find('[data-testid="generator-kind-password"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="generated-password"]').text()).toBe("generated-24-true-true");
   });
 });
 

@@ -751,6 +751,13 @@ class FakeBackend: VaultBackend {
         return String(repeating: isSymbolIncluded ? "!" : (isDigitIncluded ? "1" : "a"), count: length)
     }
 
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase {
+        record("generatePassphrase")
+        var allWord = Array(repeating: isCapitalized ? "Word" : "word", count: wordCount)
+        if isNumberIncluded { allWord[0] += "7" }
+        return GeneratedPassphrase(passphrase: allWord.joined(separator: separator == "digit" ? "4" : separator), entropyBits: Double(wordCount) * 12.925)
+    }
+
     func ratePassword(_ password: String) throws -> PasswordStrength {
         record("ratePassword")
         return rateMasterPassword(password).strength

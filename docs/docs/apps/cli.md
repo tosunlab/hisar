@@ -37,6 +37,20 @@ On Windows, `Get-FileHash hisar-0.2.1-windows-amd64.zip -Algorithm SHA256` must 
 `hisar` keeps its session in `state.json` and asks for the master password for each command; `hisar --standalone` (or
 `HISAR_STANDALONE=1`) uses this mode even when the Mac app is running.
 
+## Generate a password or a passphrase
+
+`hisar generate` prints a password of 24 characters with digits and symbols; `-n 32` sets the length and `-no-symbols`
+leaves out symbols. `--words N` prints a passphrase of N words (3 to 20) from the EFF large wordlist instead, joined by
+hyphens; `--separator` takes `-`, `.`, `_`, `,`, `space` or `digit` (a random digit between each pair of words),
+`--capitalize` capitalizes every word and `--number` adds a digit to one of them. Any of these four flags alone makes a
+five-word passphrase. It runs locally and needs no sign-in.
+
+```sh
+hisar generate --words 6 --separator space --capitalize
+```
+
+The wordlist is the EFF's, under CC BY 3.0 US: see [Design §3.1](../design.md#31-generated-passwords-and-passphrases).
+
 ## Commit signing: `hisar-ssh-sign`
 
 `hisar-ssh-sign` signs git commits and tags with an SSH key in Hisar, as 1Password's `op-ssh-sign` does. git runs it in place

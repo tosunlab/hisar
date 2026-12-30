@@ -21,7 +21,7 @@ commands:
   unfavorite         <item> [-v vault]                   remove an item from your Favorites
   import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)
   export             [-o file] [--format encrypted|plain] export every vault you can open, encrypted with a passphrase you choose or as plain JSON
-  generate           [-n length] [-no-symbols]           generate a password
+  generate           [-n length] [-no-symbols] | --words n generate a password, or a passphrase of EFF wordlist words (--words 3-20, --separator - . _ , space or digit, --capitalize, --number)
   people                                                 list the people you share vaults with, with their security codes
   share              <vault> <email> [-r role]           invite someone to a vault by email (role: owner, editor, reader)
   unshare            <vault> <email>                     remove someone from a vault and rotate its key

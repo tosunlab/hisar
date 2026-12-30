@@ -63,6 +63,8 @@ import type {
   EmergencyKitStatus,
   PendingRecoverySummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   SentOrganizationInvitation,
@@ -137,6 +139,8 @@ export type {
   OrganizationMember,
   OrganizationSummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   PendingRecoverySummary,
@@ -398,6 +402,7 @@ const wailsApi = {
   deletePasskey: async (vaultID: string, itemID: string, credentialID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.DeletePasskey(vaultID, itemID, credentialID)),
   generatePassword: (config: PasswordConfig): Promise<string> => Service.GeneratePassword(config),
+  generatePassphrase: (config: PassphraseConfig): Promise<GeneratedPassphrase> => Service.GeneratePassphrase(config),
   ratePassword: (password: string): Promise<PasswordStrength> => Service.RatePassword(password),
   generateSSHKey: async (vaultID: string, title: string, keyType: SSHKeyType): Promise<ItemDetail> =>
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),
