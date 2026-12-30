@@ -1969,6 +1969,10 @@ final class AppModel: ObservableObject {
         await perform(isBusyShown: false) { try $0.generatePassword(length: length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded) }
     }
 
+    func generatePassphrase(wordCount: Int, separator: PassphraseSeparator, isCapitalized: Bool, isNumberIncluded: Bool) async -> GeneratedPassphrase? {
+        await perform(isBusyShown: false) { try $0.generatePassphrase(wordCount: wordCount, separator: separator.rawValue, isCapitalized: isCapitalized, isNumberIncluded: isNumberIncluded) }
+    }
+
     /// core/item's rating of a password for the strength meter, or the empty rating without a backend.
     func ratePassword(_ password: String) async -> PasswordStrength {
         guard let backend, let strength = try? await runInBackground({ try backend.ratePassword(password) }) else { return PasswordStrength() }

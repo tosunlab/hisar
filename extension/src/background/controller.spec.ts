@@ -39,7 +39,7 @@ describe("popup state", () => {
   it("follows the desktop state after pairing", async () => {
     const harness = createHarness({ state: { isOffline: true } });
     await harness.pair();
-    expect(await harness.controller.getPopupState()).toEqual({ view: "unlocked", email: "alex@example.com", isOffline: true, isAddressFillAvailable: true, isCardFillAvailable: true, isIdentityFillAvailable: true, isVaultAvailable: true, isCreateAvailable: true, isPasswordUnlockAvailable: true, isSaveConfirmationAvailable: true });
+    expect(await harness.controller.getPopupState()).toEqual({ view: "unlocked", email: "alex@example.com", isOffline: true, isAddressFillAvailable: true, isCardFillAvailable: true, isIdentityFillAvailable: true, isVaultAvailable: true, isCreateAvailable: true, isPasswordUnlockAvailable: true, isSaveConfirmationAvailable: true, isPassphraseAvailable: true });
     harness.state.state = "locked";
     expect((await harness.controller.getPopupState()).view).toBe("locked");
   });
@@ -162,6 +162,21 @@ describe("logins", () => {
     await harness.pair();
     const password = await harness.controller.generatePassword({ length: 32, digits: false, symbols: false });
     expect(password).toMatch(/^[a-zA-Z]{32}$/);
+  });
+
+  it("generates passphrases with the requested options, and only from an app that announces them", async () => {
+    const harness = createHarness();
+    await harness.pair();
+    const generated = await harness.controller.generatePassphrase({ words: 4, separator: ".", capitalize: true });
+    expect(generated.passphrase).toMatch(/^[A-Z][a-z]+(\.[A-Z][a-z]+){3}$/);
+    expect(generated.entropyBits).toBeCloseTo(4 * Math.log2(7776));
+    expect(harness.allRequest.find((request) => request.type === "passphrase.generate")).toMatchObject({ words: 4, separator: ".", capitalize: true });
+
+    const older = createHarness({ state: { features: ["addresses"] } });
+    await older.pair();
+    expect((await older.controller.getPopupState()).isPassphraseAvailable).toBe(false);
+    await expect(older.controller.generatePassphrase({})).rejects.toMatchObject({ code: "invalid-request", message: "Update the Hisar app to generate passphrases" });
+    expect(older.allRequest.some((request) => request.type === "passphrase.generate")).toBe(false);
   });
 });
 
