@@ -60,6 +60,7 @@ func main() {
 	notifier := &appNotifier{}
 	fileSaver := &wailsFileSaver{}
 	fileOpener := &wailsFileOpener{}
+	attachmentFiles := &wailsAttachmentFiles{}
 	var chooseEmergencyKit func() (string, error)
 	emergencyKitService := kitreader.New(func() (string, error) { return chooseEmergencyKit() })
 	requesterResolver := appinfo.NewSystemResolver()
@@ -81,6 +82,7 @@ func main() {
 		BiometricName:         biometric.Name,
 		FileSaver:             fileSaver,
 		FileOpener:            fileOpener,
+		AttachmentFiles:       attachmentFiles,
 		OnLock: func() {
 			if agentServer != nil {
 				agentServer.ClearApprovals()
@@ -358,6 +360,20 @@ func main() {
 		return wailsApp.Dialog.OpenFile().
 			SetTitle("Import items").
 			CanChooseFiles(true).
+			AttachToWindow(getDialogWindow()).
+			PromptForSingleSelection()
+	}
+	attachmentFiles.chooseToAdd = func() (string, error) {
+		return wailsApp.Dialog.OpenFile().
+			SetTitle("Attach a file").
+			CanChooseFiles(true).
+			AttachToWindow(getDialogWindow()).
+			PromptForSingleSelection()
+	}
+	attachmentFiles.chooseSavePath = func(fileName string) (string, error) {
+		return wailsApp.Dialog.SaveFile().
+			SetFilename(fileName).
+			CanCreateDirectories(true).
 			AttachToWindow(getDialogWindow()).
 			PromptForSingleSelection()
 	}

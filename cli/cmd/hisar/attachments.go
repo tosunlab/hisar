@@ -139,7 +139,12 @@ func runAttachment(ctx context.Context, access backend, flags *flag.FlagSet, arg
 		return access.readAttachment(ctx, vault.ID, vaultItem.ID, *attachment, os.Stdout)
 	}
 	if outputPath == "" {
-		outputPath = attachment.Name
+		// The name comes from the item, which any editor of the vault writes: it never names another directory.
+		name, err := item.NormalizeAttachmentName(attachment.Name)
+		if err != nil {
+			return errors.New("the attachment's name can't be a file name here; choose one with -o")
+		}
+		outputPath = name
 	}
 	if err := writeNewAttachmentFile(outputPath, func(file io.Writer) error {
 		return access.readAttachment(ctx, vault.ID, vaultItem.ID, *attachment, file)

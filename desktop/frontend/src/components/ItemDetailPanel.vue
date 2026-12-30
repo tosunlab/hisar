@@ -56,6 +56,7 @@ import ItemTile from "./ItemTile.vue";
 import MoveItemDialog from "./MoveItemDialog.vue";
 import OneTimeCodeField from "./OneTimeCodeField.vue";
 import PasskeyList from "./PasskeyList.vue";
+import AttachmentList from "./AttachmentList.vue";
 import SecretReferenceButton from "./SecretReferenceButton.vue";
 import SharedLinksList from "./SharedLinksList.vue";
 import StrengthMeter from "./StrengthMeter.vue";
@@ -707,6 +708,14 @@ function maskSecret(secret: string): string {
     </section>
 
     <PasskeyList v-if="(store.selectedItem.passkeys ?? []).length > 0" :passkeys="store.selectedItem.passkeys ?? []" :can-delete="canEdit" :vault-name="vaultName" :vault-type="vaultType" />
+
+    <AttachmentList
+      v-if="canEdit || (store.selectedItem.attachments ?? []).length > 0"
+      :attachments="store.selectedItem.attachments ?? []"
+      :can-edit="canEdit"
+      :vault-name="vaultName"
+      :vault-type="vaultType"
+    />
 
     <section v-if="store.selectedItem.notes && !isSecureNote" class="card notes-card copy-block" data-field-menu-row v-bind="bindFieldRow('notes', 'Notes')">
       <div class="block-copy-target" v-bind="bindCopyTarget()">

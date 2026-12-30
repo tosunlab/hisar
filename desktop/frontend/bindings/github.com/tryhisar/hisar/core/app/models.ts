@@ -402,6 +402,16 @@ export interface ItemAndroidApp {
 }
 
 /**
+ * ItemAttachment is an attachment as the UI shows it: never its key.
+ */
+export interface ItemAttachment {
+    "id": string;
+    "name": string;
+    "size": number;
+    "createdAt": string;
+}
+
+/**
  * ItemCard is a card's values. Type is the brand saved with the card, which the user may choose; Brand is the one its
  * number points to. Lists show Type, or Brand when the card has no type.
  * Its billing address is in the embedded ItemAddress; BillingAddress is a one-line address saved before cards had one, kept
@@ -474,6 +484,12 @@ export interface ItemDetail {
      * websites. SaveItem keeps the stored ones; AddAndroidApp and RemoveAndroidApp change them.
      */
     "androidApps": ItemAndroidApp[] | null;
+
+    /**
+     * Attachments are the item's files, without their keys; SaveItem keeps them, and AddAttachment and RemoveAttachment
+     * change them.
+     */
+    "attachments"?: ItemAttachment[] | null;
 
     /**
      * CanConvertToSecureNote: a login with only notes and custom fields, which ConvertToSecureNote turns into a secure note.

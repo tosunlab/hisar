@@ -220,7 +220,12 @@ func (s *Service) SaveAttachment(vaultID, itemID, attachmentID string) (string, 
 	if err != nil {
 		return "", err
 	}
-	path, err := s.config.AttachmentFiles.ChooseAttachmentSavePath(attachment.Name)
+	// The name comes from the item, which any editor of the vault writes: the dialog only proposes a plain file name.
+	fileName, err := item.NormalizeAttachmentName(attachment.Name)
+	if err != nil {
+		fileName = "attachment"
+	}
+	path, err := s.config.AttachmentFiles.ChooseAttachmentSavePath(fileName)
 	if err != nil || path == "" {
 		return "", err
 	}
@@ -303,4 +308,3 @@ func (s *Service) readAttachmentRange(vaultID, itemID, attachmentID string, offs
 func (s *Service) addAttachmentData(vaultID, itemID, name string, data []byte) (ItemDetail, error) {
 	return s.addAttachment(vaultID, itemID, name, int64(len(data)), bytes.NewReader(data))
 }
-

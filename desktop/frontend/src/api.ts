@@ -44,6 +44,7 @@ import type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
   ItemCard,
   ItemDetail as BoundItemDetail,
   ItemIcon,
@@ -122,6 +123,7 @@ export type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
   ItemCard,
   ItemField,
   ItemIcon,
@@ -384,6 +386,12 @@ const wailsApi = {
   moveItem: async (vaultID: string, itemID: string, targetVaultID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.MoveItem(vaultID, itemID, targetVaultID)),
   duplicateItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.DuplicateItem(vaultID, itemID)),
+  // The file is chosen, and saved, in native dialogs; the UI never names a path.
+  addAttachment: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.AddAttachment(vaultID, itemID)),
+  saveAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<string> =>
+    (await Service.SaveAttachment(vaultID, itemID, attachmentID)) ?? "",
+  removeAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RemoveAttachment(vaultID, itemID, attachmentID)),
   // Images cross as base64: prepareItemIcon takes a file's bytes and returns the PNG an item's icon keeps.
   prepareItemIcon: async (imageBase64: string): Promise<string> => (await Service.PrepareItemIcon(imageBase64)) ?? "",
   // getWebsiteIcon returns a login website's icon as base64 PNG, or "" when there is none.
