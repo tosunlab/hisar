@@ -69,7 +69,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
-    cooldown: { default-days: 7, semver-major-days: 14 }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 3
     groups:
       actions: { applies-to: version-updates, update-types: [minor, patch] }
@@ -79,7 +79,7 @@ updates:
   - package-ecosystem: docker
     directories: [/deploy, /docs]
     schedule: { interval: monthly }
-    cooldown: { default-days: 7, semver-major-days: 14 }
+    cooldown: { default-days: 7 }
     open-pull-requests-limit: 3
     groups:
       docker: { applies-to: version-updates, patterns: ["*"] }
