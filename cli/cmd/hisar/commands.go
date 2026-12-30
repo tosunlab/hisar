@@ -766,14 +766,48 @@ func promptItem(vaultItem *item.Item) error {
 func runGenerate(_ context.Context, flags *flag.FlagSet, args []string) error {
 	length := flags.Int("n", item.DefaultGeneratorConfig().Length, "length")
 	noSymbols := flags.Bool("no-symbols", false, "letters and digits only")
+	passphrase := item.DefaultPassphraseConfig()
+	flags.IntVar(&passphrase.Words, "words", passphrase.Words, fmt.Sprintf("generate a passphrase of this many words (%d to %d)", item.MinPassphraseWords, item.MaxPassphraseWords))
+	flags.StringVar(&passphrase.Separator, "separator", passphrase.Separator, "the passphrase's separator: - . _ , space or digit")
+	flags.BoolVar(&passphrase.Capitalize, "capitalize", false, "capitalize each word of the passphrase")
+	flags.BoolVar(&passphrase.Number, "number", false, "add a digit to one word of the passphrase")
 	if _, err := parse(flags, args); err != nil {
 		return err
 	}
-	password, err := item.GeneratePassword(item.GeneratorConfig{Length: *length, Digits: true, Symbols: !*noSymbols})
+	isPassphrase, isPasswordFlagSet := false, false
+	flags.Visit(func(chosen *flag.Flag) {
+		switch chosen.Name {
+		case "words", "separator", "capitalize", "number":
+			isPassphrase = true
+		case "n", "no-symbols":
+			isPasswordFlagSet = true
+		}
+	})
+	if !isPassphrase {
+		password, err := item.GeneratePassword(item.GeneratorConfig{Length: *length, Digits: true, Symbols: !*noSymbols})
+		if err != nil {
+			return err
+		}
+		fmt.Println(password)
+		return nil
+	}
+	if isPasswordFlagSet {
+		return errors.New("-n and -no-symbols shape a password; a passphrase takes --words, --separator, --capitalize and --number")
+	}
+	if passphrase.Separator == "space" {
+		passphrase.Separator = " "
+	}
+	if passphrase.Words < item.MinPassphraseWords || passphrase.Words > item.MaxPassphraseWords {
+		return fmt.Errorf("a passphrase has %d to %d words", item.MinPassphraseWords, item.MaxPassphraseWords)
+	}
+	if !slices.Contains(item.PassphraseSeparators(), passphrase.Separator) {
+		return fmt.Errorf("unknown separator %q: use -, ., _, \",\", space or digit", passphrase.Separator)
+	}
+	generated, err := item.GeneratePassword(passphrase)
 	if err != nil {
 		return err
 	}
-	fmt.Println(password)
+	fmt.Println(generated)
 	return nil
 }
 

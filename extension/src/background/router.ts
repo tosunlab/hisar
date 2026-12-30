@@ -52,6 +52,8 @@ async function routePopupMessage(controller: BackgroundController, message: Popu
       return controller.getOneTimeCodeForTab(message.tabId, message.vaultID, message.itemID);
     case "popup.generatePassword":
       return controller.generatePassword(message.options);
+    case "popup.generatePassphrase":
+      return controller.generatePassphrase(message.options);
     case "popup.fillPassword":
       return controller.fillPassword(message.tabId, message.password);
     case "popup.listAddresses":

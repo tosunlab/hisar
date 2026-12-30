@@ -71,6 +71,22 @@ All from the Go standard library or `golang.org/x/crypto`. No custom primitives.
 
 Every ciphertext is versioned (`v1`) so primitives can be rotated later.
 
+### 3.1 Generated passwords and passphrases
+
+`core/item` generates both, and every app, the extension (through the desktop app) and `hisar generate` use it. A password
+draws up to 256 characters (the apps offer 8 to 64) from the enabled classes, with at least one of each. A passphrase draws 3 to 20 words (default 5)
+from the [EFF Large Wordlist for Passphrases](https://www.eff.org/dice) (7,776 words, embedded unchanged and pinned by its
+SHA-256 in a test), joined by a hyphen, period, underscore, space, comma, or a random digit between each pair. Capitalize
+upper-cases each word's first letter; Number adds a random digit to the end of one random word. Every word, digit and
+position comes from `crypto/rand` by rejection sampling, so no word is likelier than another.
+
+The entropy shown beside a passphrase is `words × log2(7776)` (about 12.9 bits a word, 64.6 for the default five), plus
+`log2(10)` for each digit separator and `log2(10 × words)` for Number. Capitalize and the fixed separators add nothing,
+because the attacker is assumed to know the settings.
+
+The EFF wordlist is by the Electronic Frontier Foundation and is used under the
+[Creative Commons Attribution 3.0 United States](https://creativecommons.org/licenses/by/3.0/us/) license (CC BY 3.0 US).
+
 ## 4. Key hierarchy
 
 ```
@@ -1261,7 +1277,7 @@ in-memory setting cannot overwrite a stricter choice made in the app.
 
 **Extension behaviour.**
 
-- Popup: when not paired, the pairing flow; when locked, a master password field (with an app that announces `unlock-password`) and "Unlock in the Hisar app"; otherwise the vault (with an app that announces `vault`; an older one gets only the logins matching the current tab) and tabs for Cards, Identities (and addresses) and the password generator (Copy, Fill into the focused field).
+- Popup: when not paired, the pairing flow; when locked, a master password field (with an app that announces `unlock-password`) and "Unlock in the Hisar app"; otherwise the vault (with an app that announces `vault`; an older one gets only the logins matching the current tab) and tabs for Cards, Identities (and addresses) and the password generator (Copy, Fill into the focused field), whose Password | Passphrase switch appears with an app that announces `passphrases` and sends `passphrase.generate` (`words`, `separator`, `capitalize`, `number`; §3.1).
   - The vault view searches every vault (`items.list`), with chips for All, Favorites, Logins, Cards, Identities and Notes. The logins matching the current tab are suggested above the rest, with Fill, Copy username and Copy password; logins filled most recently come first, in the same order the inline menu lists them and the fill shortcut takes the first of. A row opens the item: its fields, with secrets hidden until Reveal or Copy asks `items.reveal` for that one field, Open website (http and https only), a favorite star, its one-time code, and Fill when it matches the tab. New item creates a login for the page (its site and a generated password filled in), a secure note, a card or an identity, in a vault the user may write to.
   - The arrow keys move between the search box and the rows, Enter opens a row, Ctrl or Cmd+C on a login row copies its password, and Escape goes back. The popup follows the system's light or dark appearance. A login with a one-time password also shows its current code with a countdown ring and Copy; the popup asks `logins.code` again when the code expires. On a page with a one-time code field and no login form, Fill fills the code.
 - Fill (popup, or the `fill-login` keyboard shortcut for the first match): the service worker asks the desktop with the frame's URL and fills only the top frame and frames with the top frame's origin; it never fills a frame that is cross-origin to the page, even when the item would match. Frames without the content script, such as those loaded before the extension updated, get it before the fill. On the password step of a sign-in, the login whose username the site's previous step took in that tab comes first.

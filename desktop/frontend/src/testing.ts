@@ -792,6 +792,7 @@ export function createApiMock() {
     describeCard: vi.fn().mockResolvedValue({ brand: "", last4: "", numberWarning: "", expiryWarning: "" }),
     deletePasskey: vi.fn(),
     generatePassword: vi.fn(),
+    generatePassphrase: vi.fn(),
     ratePassword: vi.fn(async (password: string) => {
       const { level, label, bits } = checkTestMasterPassword(password);
       return { level, label, bits };

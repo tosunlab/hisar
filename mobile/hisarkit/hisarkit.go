@@ -379,6 +379,12 @@ func (hisar *Hisar) GeneratePassword(length int, isDigitIncluded, isSymbolInclud
 	return hisar.service.GeneratePassword(app.PasswordConfig{Length: length, Digits: isDigitIncluded, Symbols: isSymbolIncluded})
 }
 
+// GeneratePassphrase returns app.GeneratedPassphrase ({"passphrase", "entropyBits"}) as JSON: wordCount words (3 to 20)
+// from the EFF large wordlist joined by separator ("-", ".", "_", " ", "," or "digit").
+func (hisar *Hisar) GeneratePassphrase(wordCount int, separator string, isCapitalized, isNumberIncluded bool) (string, error) {
+	return encodeJSON(hisar.service.GeneratePassphrase(app.PassphraseConfig{Words: wordCount, Separator: separator, Capitalize: isCapitalized, Number: isNumberIncluded}))
+}
+
 // RatePassword returns item.PasswordStrength ({"level", "label", "bits"}) as JSON; level is "" for an empty password.
 func (hisar *Hisar) RatePassword(password string) (string, error) {
 	return encodeJSON(hisar.service.RatePassword(password), nil)

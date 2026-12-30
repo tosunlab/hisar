@@ -19,7 +19,7 @@ set -euo pipefail
 range="$BASE_SHA...$HEAD_SHA"
 echo "Comparing $range"
 
-ciPaths=("$WORKFLOW_FILE" scripts/ci-apt-install.sh scripts/detect-app-changes.sh scripts/app-paths.sh)
+ciPaths=("$WORKFLOW_FILE" .github/workflows/nightly.yml scripts/ci-apt-install.sh scripts/detect-app-changes.sh scripts/app-paths.sh)
 
 isChanged() {
   [ -n "$(git diff --name-only "$range" -- "$@" "${ciPaths[@]}")" ]

@@ -501,6 +501,22 @@ type PasswordConfig struct {
 	Symbols bool `json:"symbols"`
 }
 
+// PassphraseConfig shapes a passphrase from the EFF large wordlist: Words words (3 to 20; 0 is the default 5) joined by
+// Separator, one of "-", ".", "_", " ", "," or "digit" (a random digit between each pair; "" is "-"), each capitalized
+// when Capitalize is set, with a random digit added to one word when Number is set.
+type PassphraseConfig struct {
+	Words      int    `json:"words"`
+	Separator  string `json:"separator"`
+	Capitalize bool   `json:"capitalize"`
+	Number     bool   `json:"number"`
+}
+
+// GeneratedPassphrase is a passphrase and the bits of randomness a passphrase of its shape holds.
+type GeneratedPassphrase struct {
+	Passphrase  string  `json:"passphrase"`
+	EntropyBits float64 `json:"entropyBits"`
+}
+
 type Clipboard interface {
 	SetText(text string) bool
 	GetText() (string, bool)

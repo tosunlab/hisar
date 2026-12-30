@@ -716,6 +716,28 @@ func (s *Service) GeneratePassword(config PasswordConfig) (string, error) {
 	return item.GeneratePassword(item.GeneratorConfig{Length: config.Length, Digits: config.Digits, Symbols: config.Symbols})
 }
 
+// GeneratePassphrase returns a passphrase of random words from the EFF large wordlist and its entropy in bits.
+func (s *Service) GeneratePassphrase(config PassphraseConfig) (GeneratedPassphrase, error) {
+	generatorConfig := convertPassphraseConfig(config)
+	passphrase, err := item.GeneratePassword(generatorConfig)
+	if err != nil {
+		return GeneratedPassphrase{}, err
+	}
+	return GeneratedPassphrase{Passphrase: passphrase, EntropyBits: item.PassphraseEntropyBits(generatorConfig)}, nil
+}
+
+func convertPassphraseConfig(config PassphraseConfig) item.GeneratorConfig {
+	generatorConfig := item.DefaultPassphraseConfig()
+	if config.Words != 0 {
+		generatorConfig.Words = config.Words
+	}
+	if config.Separator != "" {
+		generatorConfig.Separator = config.Separator
+	}
+	generatorConfig.Capitalize, generatorConfig.Number = config.Capitalize, config.Number
+	return generatorConfig
+}
+
 // RatePassword is the strength meter's rating of a password, the same rule CheckMasterPassword uses.
 func (s *Service) RatePassword(password string) item.PasswordStrength {
 	return item.RatePassword(password)
