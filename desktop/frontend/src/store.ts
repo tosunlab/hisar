@@ -1800,6 +1800,59 @@ export async function deletePasskey(credentialID: string): Promise<boolean> {
   return !!updated;
 }
 
+// applyAttachmentChange shows the item an attachment change saved, in the list and as the selection.
+function applyAttachmentChange(itemID: string, updated: ItemDetail): void {
+  if (store.selectedVaultID === store.listVaultID) {
+    store.allItem = store.allItem.map((vaultItem) =>
+      vaultItem.id === itemID ? { ...vaultItem, revision: updated.revision, attachments: updated.attachments } : vaultItem,
+    );
+  }
+  if (store.selectedItem?.id === itemID) {
+    store.selectedItem = updated;
+  }
+}
+
+// addAttachment asks for a file in a native dialog, encrypts it and attaches it to the selected item.
+export async function addAttachment(): Promise<void> {
+  if (!store.selectedItem) {
+    return;
+  }
+  const itemID = store.selectedItem.id;
+  const before = (store.selectedItem.attachments ?? []).length;
+  const updated = await runAction(() => api.addAttachment(store.selectedVaultID, itemID));
+  if (updated) {
+    applyAttachmentChange(itemID, updated);
+    if ((updated.attachments ?? []).length > before) {
+      showNotice("File attached");
+    }
+  }
+}
+
+// saveAttachment asks where to save an attachment in a native dialog, then downloads and verifies it there.
+export async function saveAttachment(attachmentID: string): Promise<void> {
+  if (!store.selectedItem) {
+    return;
+  }
+  const itemID = store.selectedItem.id;
+  const path = await runAction(() => api.saveAttachment(store.selectedVaultID, itemID, attachmentID));
+  if (path) {
+    showNotice("Attachment saved");
+  }
+}
+
+export async function removeAttachment(attachmentID: string): Promise<boolean> {
+  if (!store.selectedItem) {
+    return false;
+  }
+  const itemID = store.selectedItem.id;
+  const updated = await runAction(() => api.removeAttachment(store.selectedVaultID, itemID, attachmentID));
+  if (updated) {
+    applyAttachmentChange(itemID, updated);
+    showNotice("Attachment removed");
+  }
+  return !!updated;
+}
+
 export async function copyField(fieldName: string, label: string): Promise<void> {
   if (store.selectedItem) {
     await copyItemField(store.selectedVaultID, store.selectedItem.id, fieldName, label);

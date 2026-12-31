@@ -42,6 +42,7 @@ export type {
     ItemAPICredential,
     ItemAddress,
     ItemAndroidApp,
+    ItemAttachment,
     ItemCard,
     ItemDatabase,
     ItemDetail,

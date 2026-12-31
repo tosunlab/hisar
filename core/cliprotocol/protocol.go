@@ -7,10 +7,12 @@ import (
 )
 
 const (
-	ProtocolVersion   = 1
-	MaxMessageSize    = 16 << 20
-	MaxImportBatch    = 10
-	MaxReferenceCount = 500
+	ProtocolVersion = 1
+	MaxMessageSize  = 16 << 20
+	// MaxAttachmentAddSize is the largest file attachments.add carries, base64-encoded within MaxMessageSize.
+	MaxAttachmentAddSize = 8 << 20
+	MaxImportBatch       = 10
+	MaxReferenceCount    = 500
 	// MaxAgentReferenceCount limits run_with_secrets, whose approval dialog lists every secret.
 	MaxAgentReferenceCount = 100
 	SocketEnvironment      = "HISAR_CLI_SOCKET"
@@ -52,6 +54,9 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureAttachments: items.get returns Item.Attachments, and attachments.read, attachments.add and
+	// attachments.remove read, add and remove an item's files.
+	FeatureAttachments = "attachments"
 	// FeatureAudit: items.audit returns the password health report (AuditResult).
 	FeatureAudit = "audit"
 )
@@ -62,6 +67,7 @@ func ListFeatures() []string {
 	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
+	features = append(features, FeatureAttachments)
 	features = append(features, FeatureAudit)
 	return append(features, ListLauncherRequestTypes()...)
 }
@@ -107,6 +113,11 @@ const (
 	TypeResolveSecret = "secrets.resolve"
 	// TypeAudit is hisar audit: the password health of every vault, computed by the app; it never carries a password.
 	TypeAudit = "items.audit"
+
+	// The attachment requests need FeatureAttachments.
+	TypeReadAttachment   = "attachments.read"
+	TypeAddAttachment    = "attachments.add"
+	TypeRemoveAttachment = "attachments.remove"
 
 	TypeCreateShareLink = "shareLinks.create"
 	TypeListShareLink   = "shareLinks.list"

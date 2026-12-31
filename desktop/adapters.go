@@ -72,3 +72,17 @@ type wailsFileOpener struct {
 func (fileOpener *wailsFileOpener) ChooseOpenPath() (string, error) {
 	return fileOpener.chooseOpenPath()
 }
+
+// wailsAttachmentFiles chooses attachments in native dialogs (app.AttachmentFileChooser).
+type wailsAttachmentFiles struct {
+	chooseToAdd    func() (string, error)
+	chooseSavePath func(fileName string) (string, error)
+}
+
+func (files *wailsAttachmentFiles) ChooseAttachmentToAdd() (string, error) {
+	return files.chooseToAdd()
+}
+
+func (files *wailsAttachmentFiles) ChooseAttachmentSavePath(fileName string) (string, error) {
+	return files.chooseSavePath(fileName)
+}

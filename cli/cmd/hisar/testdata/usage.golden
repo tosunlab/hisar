@@ -17,6 +17,9 @@ commands:
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
   rm                 <item> [-v vault]                   delete an item
+  attach             <item> <file> [-v vault] [--name n] attach a file of at most 100 MiB to an item, encrypted
+  attachments        <item> [-v vault]                   list an item's attachments
+  attachment         get|rm <item> <file>                save an attachment to a new file, readable only by you, or remove it (get <item> <file> [-o path] [-v vault] | rm <item> <file> [-v vault])
   favorite           <item> [-v vault]                   add an item to your Favorites, on all your devices (only you see them)
   unfavorite         <item> [-v vault]                   remove an item from your Favorites
   import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)

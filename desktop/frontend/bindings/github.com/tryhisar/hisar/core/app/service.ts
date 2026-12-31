@@ -60,6 +60,14 @@ export function AddAndroidApp(vaultID: string, itemID: string, packageName: stri
 }
 
 /**
+ * AddAttachment asks for a file in a native dialog and attaches it to the item; the item is returned unchanged when the
+ * user cancels.
+ */
+export function AddAttachment(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(498154325, vaultID, itemID);
+}
+
+/**
  * AddTeamMember gives a member of the organization the team's vaults; an owner's app delivers their keys.
  */
 export function AddTeamMember(organizationID: string, teamID: string, accountID: string): $CancellablePromise<void> {
@@ -308,8 +316,8 @@ export function DismissSignedOutReason(): $CancellablePromise<$models.Status> {
 }
 
 /**
- * DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys: one
- * passkey can't live in two items. An SSH key is not duplicated; a key is generated or imported.
+ * DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys and
+ * attachments: one passkey can't live in two items, and an attachment's chunks are bound to its item. An SSH key is not duplicated; a key is generated or imported.
  */
 export function DuplicateItem(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
     return $Call.ByID(4159498617, vaultID, itemID);
@@ -729,6 +737,14 @@ export function RemoveAndroidApp(vaultID: string, itemID: string, packageName: s
 }
 
 /**
+ * RemoveAttachment saves the item without the attachment, then deletes the file from the server. A deletion that fails
+ * leaves the file on the server, unreachable, until the item is deleted.
+ */
+export function RemoveAttachment(vaultID: string, itemID: string, attachmentID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(1443488596, vaultID, itemID, attachmentID);
+}
+
+/**
  * RemoveOrganizationMember removes someone from the organization and its teams; they lose its vaults, which the
  * owners' apps then rotate.
  */
@@ -839,6 +855,13 @@ export function RevokeDevice(deviceID: string): $CancellablePromise<void> {
 
 export function RevokeShareLink(shareLinkID: string): $CancellablePromise<void> {
     return $Call.ByID(1741108974, shareLinkID);
+}
+
+/**
+ * SaveAttachment asks where to save the attachment in a native dialog and saves it there; "" when the user cancels.
+ */
+export function SaveAttachment(vaultID: string, itemID: string, attachmentID: string): $CancellablePromise<string> {
+    return $Call.ByID(3975825329, vaultID, itemID, attachmentID);
 }
 
 /**

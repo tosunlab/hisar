@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,11 @@ type backend interface {
 	// checkTags refuses when the backend lists items without their tags, so ls --tag would quietly match nothing.
 	checkTags() error
 	deleteItem(ctx context.Context, vaultID, itemID string) error
+	// addAttachment uploads size bytes of content as a file of the item, named name, and saves the item with it.
+	addAttachment(ctx context.Context, vaultID, itemID, name string, size int64, content io.Reader) error
+	// readAttachment writes the attachment's verified plaintext to destination.
+	readAttachment(ctx context.Context, vaultID, itemID string, attachment item.Attachment, destination io.Writer) error
+	removeAttachment(ctx context.Context, vaultID, itemID, attachmentID string) error
 	// getOneTimeCode returns errNoOneTimeCode for an item without a one-time password.
 	getOneTimeCode(ctx context.Context, vaultID, itemID string) (string, error)
 	importItems(ctx context.Context, vaultID string, items []item.Item, scope ...string) (int, error)

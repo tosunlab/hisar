@@ -791,6 +791,9 @@ export function createApiMock() {
     convertToSecureNote: vi.fn(),
     describeCard: vi.fn().mockResolvedValue({ brand: "", last4: "", numberWarning: "", expiryWarning: "" }),
     deletePasskey: vi.fn(),
+    addAttachment: vi.fn(),
+    saveAttachment: vi.fn(),
+    removeAttachment: vi.fn(),
     generatePassword: vi.fn(),
     generatePassphrase: vi.fn(),
     ratePassword: vi.fn(async (password: string) => {

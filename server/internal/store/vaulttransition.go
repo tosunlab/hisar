@@ -531,6 +531,13 @@ func (s *Store) CommitVaultTransition(ctx context.Context, vaultID, actorID, id 
 			if _, err := tx.Exec(ctx, `UPDATE vaults SET seq=$2 WHERE id=$1`, op.TargetID, op.Target.ItemSeq+op.ItemCount); err != nil {
 				return err
 			}
+			var movedItemIDs []string
+			if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(id::text),'{}') FROM vault_transition_items WHERE transition_id=$1`, id).Scan(&movedItemIDs); err != nil {
+				return err
+			}
+			if err := moveItemAttachments(ctx, tx, vaultID, op.TargetID, movedItemIDs); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM vaults WHERE id=$1`, vaultID); err != nil {
 				return err
 			}
