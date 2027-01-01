@@ -69,6 +69,12 @@ type backend interface {
 	// completeOrganizationKeys delivers the vault keys team members wait for and rotates the vaults someone lost, then
 	// lists the organization vaults this user waits for.
 	completeOrganizationKeys(ctx context.Context) (cliprotocol.OrganizationKeysResult, error)
+	// The service account calls (§5.12): grant wraps the vault's key to the service account; revoke takes one vault back,
+	// or deletes the service account when vaultID is "", and rotates the vaults whose current key it held.
+	listServiceAccounts(ctx context.Context) ([]cliprotocol.ServiceAccount, error)
+	createServiceAccount(ctx context.Context, name string, lifetimeDays int) (cliprotocol.ServiceAccountCreatedResult, error)
+	grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error
+	revokeServiceAccount(ctx context.Context, serviceAccountID, vaultID string) (cliprotocol.ServiceAccountRevokedResult, error)
 	finish(err error) error
 }
 

@@ -68,6 +68,9 @@ func resolveReferences(ctx context.Context, references []string, commandLine []s
 	if len(references) > cliprotocol.MaxReferenceCount {
 		return nil, fmt.Errorf("at most %d different secret references can be used at once", cliprotocol.MaxReferenceCount)
 	}
+	if token := getServiceAccountToken(); token != "" {
+		return resolveServiceAccountReferences(ctx, token, references)
+	}
 	mode := chooseMode(isStandaloneForcedByOption)
 	selectedMode = mode
 	if mode.client != nil {

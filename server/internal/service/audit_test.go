@@ -39,7 +39,8 @@ func TestEveryAuditTypeHasALabel(t *testing.T) {
 		"signup", "login", "account_deleted", "share-link-create", "team_vault_revoked", "admin_settings_changed",
 		"admin_secrets_backup_confirmed", "setup_completed", "operator_invite", "login_refused_suspended", "admin_account_suspended", "admin_account_reactivated",
 		"admin_account_deleted", "admin_role_changed", "admin_signed_out", "admin_device_revoked", "admin_invite_created",
-		"admin_invite_revoked", "admin_invite_resent", "admin_audit_exported",
+		"admin_invite_revoked", "admin_invite_resent", "admin_audit_exported", "service_account_created", "service_account_used",
+		"service_account_revoked", "service_account_vault_granted", "service_account_vault_revoked",
 	} {
 		if !names[name] {
 			t.Errorf("%s is missing", name)

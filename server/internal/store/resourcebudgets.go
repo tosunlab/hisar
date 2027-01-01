@@ -19,6 +19,10 @@ func ExceededResource(err error) string {
 	switch {
 	case errors.Is(err, ErrResourceBudget):
 		return "history"
+	case errors.Is(err, ErrServiceAccountBudget):
+		return "service accounts"
+	case errors.Is(err, ErrServiceAccountGrantBudget):
+		return "service account grants"
 	case errors.As(err, &postgresError) && postgresError.Code == "P0001" && postgresError.Message == "resource growth budget exceeded":
 		return postgresError.Detail
 	}

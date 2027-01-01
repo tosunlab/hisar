@@ -22,7 +22,7 @@ func (s *Server) RunApprovalSweeps(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, limiter := range []*ratelimit.Limiter{s.limiter, s.updateLimiter, s.shareLinkReadLimiter, s.invitePageLimiter, s.versionCheckLimiter} {
+			for _, limiter := range []*ratelimit.Limiter{s.limiter, s.updateLimiter, s.shareLinkReadLimiter, s.invitePageLimiter, s.versionCheckLimiter, s.serviceAccountLimiter} {
 				limiter.Maintain()
 			}
 		}

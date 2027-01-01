@@ -70,6 +70,7 @@ var commands = []command{
 	{name: "emergency-kit", argumentUsage: "[-o file]", summary: "save your Emergency Kit PDF (sign-in address, email, Secret Key)", run: runEmergencyKit, appAlternative: "save it in the Hisar app under Settings → Security → Emergency Kit"},
 	{name: "devices", summary: "list your signed-in devices", withBackend: runListDevices},
 	{name: "revoke-device", argumentUsage: "<id>", summary: "sign out a device", withBackend: runRevokeDevice},
+	{name: "service-account", argumentUsage: "<action> [arguments]", summary: "create, list, grant, revoke or delete service accounts, whose token lets CI read vaults (" + serviceAccountUsage + ")", withBackend: runServiceAccount},
 }
 
 var removedRecoveryCommandNames = []string{"recover", "recovery-setup", "recovery-enable", "recovery-start", "recovery-list", "recovery-complete"}
@@ -97,6 +98,7 @@ func printUsage(output io.Writer) {
 	fmt.Fprintln(output, `
 hisar uses the Hisar app when it lets the command-line tool use it, and starts the app when it is
 installed but not running (HISAR_NO_LAUNCH=1 never starts it); otherwise it signs in on its own. --standalone or HISAR_STANDALONE=1 always signs in on its own.
+HISAR_SERVICE_ACCOUNT_TOKEN signs in as a service account, which only reads: whoami, vaults, ls, get, read, run and generate.
 hisar --version prints the version.`)
 }
 
@@ -139,6 +141,15 @@ func findCommand(name string) (command, bool) {
 
 func runCommand(ctx context.Context, selected command, isStandaloneForced bool, flags *flag.FlagSet, args []string) error {
 	isStandaloneForcedByOption = isStandaloneForced
+	if token := getServiceAccountToken(); token != "" {
+		if err := refuseAsServiceAccount(selected.name); err != nil {
+			return err
+		}
+		if selected.withBackend != nil {
+			access := &serviceAccountBackend{token: token}
+			return access.finish(selected.withBackend(ctx, access, flags, args))
+		}
+	}
 	if selected.isLocal {
 		return selected.run(ctx, flags, args)
 	}

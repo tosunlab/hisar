@@ -34,6 +34,11 @@ const (
 	auditShareInvitationCancelled
 	auditShareLinkCreated
 	auditShareLinkRevoked
+	auditServiceAccountCreated
+	auditServiceAccountUsed
+	auditServiceAccountRevoked
+	auditServiceAccountVaultGranted
+	auditServiceAccountVaultRevoked
 
 	auditOrganizationCreated
 	auditOrganizationRenamed
@@ -107,13 +112,18 @@ var auditTypes = [auditTypeCount]struct{ name, group, label string }{
 	auditVaultAccessRemoved: {"vault_access_removed", auditGroupVaults, "Vault access removed"},
 	auditItemMoved:          {"item_moved", auditGroupVaults, "Item moved"},
 
-	auditInvite:                   {"invite", auditGroupSharing, "Sign-up invite sent"},
-	auditShareInvitationSent:      {"share_invitation_sent", auditGroupSharing, "Share invitation sent"},
-	auditShareInvitationAccepted:  {"share_invitation_accepted", auditGroupSharing, "Share invitation accepted"},
-	auditShareInvitationDeclined:  {"share_invitation_declined", auditGroupSharing, "Share invitation declined"},
-	auditShareInvitationCancelled: {"share_invitation_cancelled", auditGroupSharing, "Share invitation cancelled"},
-	auditShareLinkCreated:         {"share-link-create", auditGroupSharing, "Share link created"},
-	auditShareLinkRevoked:         {"share-link-revoke", auditGroupSharing, "Share link revoked"},
+	auditInvite:                     {"invite", auditGroupSharing, "Sign-up invite sent"},
+	auditShareInvitationSent:        {"share_invitation_sent", auditGroupSharing, "Share invitation sent"},
+	auditShareInvitationAccepted:    {"share_invitation_accepted", auditGroupSharing, "Share invitation accepted"},
+	auditShareInvitationDeclined:    {"share_invitation_declined", auditGroupSharing, "Share invitation declined"},
+	auditShareInvitationCancelled:   {"share_invitation_cancelled", auditGroupSharing, "Share invitation cancelled"},
+	auditShareLinkCreated:           {"share-link-create", auditGroupSharing, "Share link created"},
+	auditShareLinkRevoked:           {"share-link-revoke", auditGroupSharing, "Share link revoked"},
+	auditServiceAccountCreated:      {"service_account_created", auditGroupSharing, "Service account created"},
+	auditServiceAccountUsed:         {"service_account_used", auditGroupSharing, "Service account signed in"},
+	auditServiceAccountRevoked:      {"service_account_revoked", auditGroupSharing, "Service account deleted"},
+	auditServiceAccountVaultGranted: {"service_account_vault_granted", auditGroupSharing, "Vault given to a service account"},
+	auditServiceAccountVaultRevoked: {"service_account_vault_revoked", auditGroupSharing, "Vault taken from a service account"},
 
 	auditOrganizationCreated:             {"organization_created", auditGroupOrganizations, "Organization created"},
 	auditOrganizationRenamed:             {"organization_renamed", auditGroupOrganizations, "Organization renamed"},

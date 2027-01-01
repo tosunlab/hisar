@@ -53,6 +53,10 @@ type Request struct {
 	Generator *GeneratorChange `json:"generator,omitempty"`
 	// IsEditing makes launcher.items.open show the item's editor instead of its details.
 	IsEditing bool `json:"isEditing,omitempty"`
+
+	// ServiceAccountID names a service account by ID; LifetimeDays is how long service-accounts.create's lasts.
+	ServiceAccountID string `json:"serviceAccountID,omitempty"`
+	LifetimeDays     int    `json:"lifetimeDays,omitempty"`
 }
 
 type Response struct {

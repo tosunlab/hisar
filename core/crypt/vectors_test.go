@@ -47,3 +47,15 @@ const (
 	vectorWebPushAuthSecret   = "BTBZMqHH6r4Tts7J_aSIgg"
 	vectorWebPushMessage      = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
 )
+
+// Service accounts (§5.12): the token secret is the bytes 0..31; the service account's keyset has the seeds 0..95 and
+// its creator, account ABC123, the seeds 96..191; the name is sealed with the bytes 0..31 as the creator's K_user.
+const (
+	vectorServiceAccountID            = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b"
+	vectorServiceAccountAuthKey       = "8bf1c1d25cc56c79baef9235011e3c5fde992a3080a4a22e01ca89436d5f8341"
+	vectorServiceAccountUnlockKey     = "27f3958dfce45be6c83c8c6cee14a43f81c10840f9fb1d6ab6fc53626502892b"
+	vectorServiceAccountVerifier      = "6da68bd27d0f2d1847c06ab7ee937c8916b33fa50b3a1233d2c7cb6c7dc43140"
+	vectorServiceAccountKeyset        = "013b805d4d324e45434d126e94ac589833a0c7e361933346b4bde9bb5bf705373374221e96118d0dce84b05ab4e60920643a7a750b606aab6bdff9fb2cde4c2d039cb6ca0a8b905041035ea16e9148cb767f18dd74303ac4646a54941ded0818b6d964c4297e8f476ab488e579136c19182dbd67b74a973712323a88410174e5442c0cbd607cb896c5"
+	vectorServiceAccountKeysSignature = "bd6c2efd2012785588af18b43f706c4fdf47515e635fbfb9c2ecce648345c82b25189ac32294affbd949c779fd95d5bb9e02249f26fe9fa00204e5589379e707"
+	vectorServiceAccountName          = "017ea931e1749bf201c194cac14659fb4e5bcc22f69a8de21b45b353eb0562d404ca5bdf8344634dffd60f04c82db5"
+)

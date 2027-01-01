@@ -76,6 +76,8 @@ type Server struct {
 	shareLinkReadLimiter *ratelimit.Limiter
 	invitePageLimiter    *ratelimit.Limiter
 	versionCheckLimiter  *ratelimit.Limiter
+	// serviceAccountLimiter limits service account sign-ins and vault lists per IP (§5.12).
+	serviceAccountLimiter *ratelimit.Limiter
 }
 
 // NewServer reads the stored instance settings, when it has a database, and refuses settings that fail Validate.
@@ -150,13 +152,14 @@ func NewServer(database *store.Store, secrets *Secrets, config Config) (*Server,
 	}
 	factory := ratelimit.NewFactory(config.LimiterKeyCapacity, config.LimiterTotalCapacity)
 	server := &Server{
-		config:               config,
-		events:               realtime.NewBroker(),
-		limiter:              factory.New(rate.Every(6*time.Second), effectiveSettings.AuthBurst),
-		updateLimiter:        factory.New(rate.Every(10*time.Second), 20),
-		shareLinkReadLimiter: factory.New(rate.Every(shareLinkReadInterval), shareLinkReadBurst),
-		invitePageLimiter:    factory.New(rate.Every(2*time.Second), 30),
-		versionCheckLimiter:  factory.New(rate.Every(2*time.Second), 30),
+		config:                config,
+		events:                realtime.NewBroker(),
+		limiter:               factory.New(rate.Every(6*time.Second), effectiveSettings.AuthBurst),
+		updateLimiter:         factory.New(rate.Every(10*time.Second), 20),
+		shareLinkReadLimiter:  factory.New(rate.Every(shareLinkReadInterval), shareLinkReadBurst),
+		invitePageLimiter:     factory.New(rate.Every(2*time.Second), 30),
+		versionCheckLimiter:   factory.New(rate.Every(2*time.Second), 30),
+		serviceAccountLimiter: factory.New(rate.Every(2*time.Second), 30),
 	}
 	server.instanceSettings.Store(&effectiveSettings)
 	keys := service.Keys{OpaqueConfiguration: opaqueConfiguration, OpaqueServer: opaqueServer, HMACKey: secrets.HMACKey,
@@ -298,6 +301,8 @@ func (s *Server) CreateApp() *fiber.App {
 	apiGroup.Get("/desktop/updates/appcast.xml", s.limitUpdateRate, s.requireSession, s.handleGetDesktopAppcast)
 	apiGroup.Get("/desktop/updates/:version/:file", s.limitUpdateRate, s.requireSession, s.handleDownloadDesktopUpdate)
 
+	s.registerServiceAccountRoutes(apiGroup)
+
 	adminGroup := apiGroup.Group("/admin")
 	s.registerAdminServerRoutes(adminGroup)
 	s.registerAdminSettingsRoutes(adminGroup)
@@ -363,15 +368,17 @@ var statusByKind = map[service.Kind]int{
 
 // resourceBudgetMessages tells the user what to remove when a growth budget (store.ExceededResource) refuses a change.
 var resourceBudgetMessages = map[string]string{
-	"vaults":               "You have created as many vaults as one account can. Delete vaults you no longer need, then try again.",
-	"devices":              "This account is already signed in on as many devices as it can be. Sign out devices you no longer use in Settings > Devices on a device that is still signed in, then try again.",
-	"organizations":        "You have created as many organizations as one account can. Delete an organization you no longer need, then try again.",
-	"teams":                "This organization has as many teams as it can have. Delete teams it no longer needs, then try again.",
-	"organization members": "This organization has as many members as it can have. Remove people who no longer need it, then try again.",
-	"team memberships":     "This organization's teams have as many members as they can have. Remove people from teams they no longer need, then try again.",
-	"team grants":          "This organization's teams have access to as many vaults as they can. Remove vaults from teams that no longer need them, then try again.",
-	"vault grants":         "This vault is shared with as many people as it can be. Remove people who no longer need it, then try again.",
-	"history":              "This vault's item history is full. Its items stay readable and exportable. Delete items you no longer need, or wait for the server to remove old item versions, then try again.",
+	"vaults":                 "You have created as many vaults as one account can. Delete vaults you no longer need, then try again.",
+	"devices":                "This account is already signed in on as many devices as it can be. Sign out devices you no longer use in Settings > Devices on a device that is still signed in, then try again.",
+	"organizations":          "You have created as many organizations as one account can. Delete an organization you no longer need, then try again.",
+	"teams":                  "This organization has as many teams as it can have. Delete teams it no longer needs, then try again.",
+	"organization members":   "This organization has as many members as it can have. Remove people who no longer need it, then try again.",
+	"team memberships":       "This organization's teams have as many members as they can have. Remove people from teams they no longer need, then try again.",
+	"team grants":            "This organization's teams have access to as many vaults as they can. Remove vaults from teams that no longer need them, then try again.",
+	"vault grants":           "This vault is shared with as many people as it can be. Remove people who no longer need it, then try again.",
+	"service accounts":       "You have created as many service accounts as one account can. Delete service accounts you no longer need, then try again.",
+	"service account grants": "This service account can read as many vaults as it can. Revoke vaults it no longer needs, then try again.",
+	"history":                "This vault's item history is full. Its items stay readable and exportable. Delete items you no longer need, or wait for the server to remove old item versions, then try again.",
 }
 
 // handleError renders refusals (*service.Error, *fiber.Error) as JSON and hides all other errors behind a 500. An item

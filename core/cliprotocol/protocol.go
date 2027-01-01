@@ -52,12 +52,14 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureServiceAccounts: the service-accounts.* requests (§5.12).
+	FeatureServiceAccounts = "service-accounts"
 )
 
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
 // launcher checks the exact request it is about to send.
 func ListFeatures() []string {
-	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
+	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn, FeatureServiceAccounts}
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
 	return append(features, ListLauncherRequestTypes()...)
@@ -153,6 +155,13 @@ const (
 	TypeGiveVaultToTeam               = "vaults.give-to-team"
 	TypeTakeVaultFromTeam             = "vaults.take-from-team"
 	TypeCreateOrganizationVault       = "vaults.create-organization-vault"
+
+	// The service account requests need FeatureServiceAccounts.
+	TypeListServiceAccount        = "service-accounts.list"
+	TypeCreateServiceAccount      = "service-accounts.create"
+	TypeGrantServiceAccountVault  = "service-accounts.grant"
+	TypeRevokeServiceAccountVault = "service-accounts.revoke"
+	TypeDeleteServiceAccount      = "service-accounts.delete"
 )
 
 const (

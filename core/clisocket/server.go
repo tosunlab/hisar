@@ -315,9 +315,11 @@ func (s *Server) answerRequest(ctx context.Context, client *connectionPeer, requ
 	}
 	approvals := s.config.Approvals
 	require := approvals.require
-	if request.Type == cliprotocol.TypeCreateShareLink || request.Type == cliprotocol.TypeExport {
-		// A share link hands secrets to people outside Hisar and an export writes every secret to a file, so both ask
-		// even in an approved session.
+	switch request.Type {
+	case cliprotocol.TypeCreateShareLink, cliprotocol.TypeExport, cliprotocol.TypeCreateServiceAccount, cliprotocol.TypeGrantServiceAccountVault:
+		// A share link hands secrets to people outside Hisar, an export writes every secret to a file, and a service
+		// account token or grant lets a machine read vaults without the user (§5.12), so these ask even in an approved
+		// session.
 		require = approvals.requireAlways
 	}
 	if err := require(&approvals.commandLine, client.scope, func() error { return s.askApproval(ctx, client, request) }); err != nil {
