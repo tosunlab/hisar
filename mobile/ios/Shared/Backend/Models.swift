@@ -1959,8 +1959,12 @@ struct ImportPreview: Codable, Equatable {
     var allSkipped: [ImportSkippedEntry] = []
     var allDuplicate: [ImportDuplicate] = []
     var groups: [ImportSourceGroup] = []
-    /// isPassphraseRequired: the file is an encrypted Hisar export; openImportFile opens it with the export passphrase.
+    /// isPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+    /// export (format says which); openImportFile opens it with its passphrase or password.
     var isPassphraseRequired = false
+    /// isKeyFileAccepted: the waiting file can also be opened with a key file (KeePass); keyFileName names the one chosen.
+    var isKeyFileAccepted = false
+    var keyFileName = ""
     /// notice describes a Hisar export that is a cached or partial copy; shown as a warning in the preview.
     var notice = ""
     /// isSourceKept: the file stays on disk (an encrypted export, a backup, or a copy that may not hold everything).
@@ -1973,7 +1977,7 @@ struct ImportPreview: Codable, Equatable {
         case fileName, filePath, format, formatName, vaultName, itemCount, loginCount, secureNoteCount, sshKeyCount
         case creditCardCount, identityCount, apiCredentialCount, addressCount, softwareLicenseCount, serverCount
         case databaseCount, passkeyCount, allSkipped, allDuplicate
-        case groups, isPassphraseRequired, notice, isSourceKept, exportedFrom, exportedAt
+        case groups, isPassphraseRequired, isKeyFileAccepted, keyFileName, notice, isSourceKept, exportedFrom, exportedAt
         case vaultID = "vaultId"
     }
 
@@ -2016,6 +2020,8 @@ struct ImportPreview: Codable, Equatable {
         allDuplicate = try container.decodeIfPresent([ImportDuplicate].self, forKey: .allDuplicate) ?? []
         groups = try container.decodeIfPresent([ImportSourceGroup].self, forKey: .groups) ?? []
         isPassphraseRequired = try container.decodeIfPresent(Bool.self, forKey: .isPassphraseRequired) ?? false
+        isKeyFileAccepted = try container.decodeIfPresent(Bool.self, forKey: .isKeyFileAccepted) ?? false
+        keyFileName = try container.decodeIfPresent(String.self, forKey: .keyFileName) ?? ""
         notice = try container.decodeIfPresent(String.self, forKey: .notice) ?? ""
         isSourceKept = try container.decodeIfPresent(Bool.self, forKey: .isSourceKept) ?? false
         exportedFrom = try container.decodeIfPresent(String.self, forKey: .exportedFrom) ?? ""
@@ -2024,6 +2030,22 @@ struct ImportPreview: Codable, Equatable {
 
     /// Whether this preview is a Hisar export rather than another app's Credential Exchange data.
     var isHisarExport: Bool { format == Self.formatHisarExport || format == Self.formatHisarEncryptedExport }
+
+    static let formatKeePass = "keepass"
+    static let formatBitwardenEncryptedJSON = "bitwarden-encrypted-json"
+
+    /// The password step's wording for the waiting file, as the Mac's import panel words it: a Hisar export's passphrase,
+    /// a KeePass database's password (with an optional key file) or a Bitwarden export's file password.
+    var passwordPrompt: ImportPasswordPrompt {
+        switch format {
+        case Self.formatKeePass:
+            ImportPasswordPrompt(heading: "Enter the database password", hint: "Enter the master password of this KeePass database, and choose its key file if it has one.", label: "Database password")
+        case Self.formatBitwardenEncryptedJSON:
+            ImportPasswordPrompt(heading: "Enter the file password", hint: "This Bitwarden export is password protected. Enter the password you chose when you exported it.", label: "File password")
+        default:
+            ImportPasswordPrompt(heading: "Enter the export passphrase", hint: "This export is encrypted. Enter the passphrase it was exported with.", label: "Export passphrase")
+        }
+    }
 
     /// The "Exported from <email> on <date>" line, with the date in the platform's medium style; nil when no date is known.
     var exportedDescription: String? {
@@ -2046,6 +2068,13 @@ struct ImportPreview: Codable, Equatable {
 
     /// How many passkeys skipping the duplicates still adds to the logins the vault already has.
     var duplicatePasskeyCount: Int { allDuplicate.map(\.passkeyCount).reduce(0, +) }
+}
+
+/// ImportPasswordPrompt words the import sheet's password step.
+struct ImportPasswordPrompt: Equatable {
+    var heading: String
+    var hint: String
+    var label: String
 }
 
 struct ImportCountRow: Hashable, Identifiable {

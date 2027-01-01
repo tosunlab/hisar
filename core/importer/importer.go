@@ -27,6 +27,13 @@ const (
 	FormatBitwardenCSV      = "bitwarden-csv"
 	FormatLastPassCSV       = "lastpass-csv"
 	FormatCSV               = "csv"
+	// FormatBitwardenEncryptedJSON is Bitwarden's password-protected JSON export.
+	FormatBitwardenEncryptedJSON = "bitwarden-encrypted-json"
+	// FormatKeePass is a KeePass or KeePassXC database (.kdbx, versions 3.1 and 4).
+	FormatKeePass      = "keepass"
+	FormatKeePassXCCSV = "keepassxc-csv"
+	FormatProtonPass   = "proton-pass"
+	FormatDashlaneCSV  = "dashlane-csv"
 )
 
 const (
@@ -51,8 +58,13 @@ var formats = []FormatInfo{
 	{FormatOnePasswordExport, "1Password export (.1pux)"},
 	{FormatOnePasswordCSV, "1Password CSV"},
 	{FormatBitwardenJSON, "Bitwarden JSON (not encrypted)"},
+	{FormatBitwardenEncryptedJSON, "Bitwarden JSON (password protected)"},
 	{FormatBitwardenCSV, "Bitwarden CSV"},
 	{FormatLastPassCSV, "LastPass CSV"},
+	{FormatKeePass, "KeePass or KeePassXC database (.kdbx)"},
+	{FormatKeePassXCCSV, "KeePassXC CSV"},
+	{FormatProtonPass, "Proton Pass export (.zip or .json)"},
+	{FormatDashlaneCSV, "Dashlane CSV export (.zip or .csv)"},
 	{FormatCSV, "CSV (Chrome, Firefox, Safari, Edge and others)"},
 }
 
@@ -60,10 +72,14 @@ var formats = []FormatInfo{
 func Formats() []FormatInfo { return slices.Clone(formats) }
 
 var (
-	ErrUnknownFormat   = errors.New("this file is not a 1Password, Bitwarden, LastPass or CSV export that Hisar can read")
+	ErrUnknownFormat   = errors.New("this file is not a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or CSV export that Hisar can read")
 	ErrEmptyFile       = errors.New("the file is empty")
-	ErrEncryptedExport = errors.New("this Bitwarden export is encrypted; export again with the format “.json” instead of “.json (Encrypted)”")
-	ErrOnePasswordPIF  = errors.New("1Password 7 .1pif files are not supported; export from 1Password 8 as .1pux or CSV")
+	ErrEncryptedExport = errors.New("this Bitwarden export is encrypted with your Bitwarden account key, which only Bitwarden can open; export again as “.json (Encrypted)” with the type “Password protected”, or as “.json”")
+	// ErrPasswordRequired: the file is protected by a password (for KeePass, perhaps a key file); pass it in Secrets.
+	ErrPasswordRequired = errors.New("enter the file's password to open it")
+	// ErrWrongPassword: the password, or the key file, does not open the file. Errors that name the file match it.
+	ErrWrongPassword  = errors.New("the password does not open this file")
+	ErrOnePasswordPIF = errors.New("1Password 7 .1pif files are not supported; export from 1Password 8 as .1pux or CSV")
 )
 
 const reasonRepeated = "the same entry appears earlier in this file"
@@ -143,8 +159,37 @@ func IsKnownFormat(format string) bool {
 	return format == FormatAutomatic || slices.ContainsFunc(formats, func(info FormatInfo) bool { return info.ID == format })
 }
 
-// Parse reads content in the given format, or detects it when format is FormatAutomatic.
+// Secrets open a protected file: the password, and for KeePass an optional key file's content. The importer never keeps
+// them.
+type Secrets struct {
+	Password []byte
+	KeyFile  []byte
+}
+
+// IsPasswordProtected reports whether files of format need Secrets: KeePass databases and Bitwarden's
+// password-protected exports.
+func IsPasswordProtected(format string) bool {
+	return format == FormatKeePass || format == FormatBitwardenEncryptedJSON
+}
+
+// AcceptsKeyFile reports whether format can be opened with a key file besides, or instead of, its password.
+func AcceptsKeyFile(format string) bool { return format == FormatKeePass }
+
+// wrongPasswordError says which file the password does not open, and is ErrWrongPassword for errors.Is.
+type wrongPasswordError struct{ message string }
+
+func (err wrongPasswordError) Error() string        { return err.message }
+func (err wrongPasswordError) Is(target error) bool { return target == ErrWrongPassword }
+
+// Parse reads content in the given format, or detects it when format is FormatAutomatic. A password-protected file
+// returns ErrPasswordRequired; ParseWithSecrets opens it.
 func Parse(fileName string, content []byte, format string) (*Result, error) {
+	return ParseWithSecrets(fileName, content, format, Secrets{})
+}
+
+// ParseWithSecrets is Parse with the password and key file of a protected file. A wrong password returns an error that
+// matches ErrWrongPassword.
+func ParseWithSecrets(fileName string, content []byte, format string, secrets Secrets) (*Result, error) {
 	if !IsKnownFormat(format) {
 		return nil, errors.New("choose one of the supported import formats")
 	}
@@ -163,6 +208,18 @@ func Parse(fileName string, content []byte, format string) (*Result, error) {
 		result, err = parseOnePasswordExport(content)
 	case FormatBitwardenJSON:
 		result, err = parseBitwardenJSON(content)
+		if errors.Is(err, errPasswordProtectedBitwarden) {
+			format = FormatBitwardenEncryptedJSON
+			result, err = parseBitwardenEncryptedJSON(content, secrets.Password)
+		}
+	case FormatBitwardenEncryptedJSON:
+		result, err = parseBitwardenEncryptedJSON(content, secrets.Password)
+	case FormatKeePass:
+		result, err = parseKeePass(content, secrets)
+	case FormatProtonPass:
+		result, err = parseProtonPass(content)
+	case FormatDashlaneCSV:
+		result, err = parseDashlane(content)
 	default:
 		result, err = parseCSV(content, format)
 	}
@@ -180,8 +237,11 @@ func DetectFormat(fileName string, content []byte) (string, error) {
 	if extension == ".1pif" {
 		return "", ErrOnePasswordPIF
 	}
+	if isKeePassDatabase(content) {
+		return FormatKeePass, nil
+	}
 	if bytes.HasPrefix(content, []byte("PK\x03\x04")) {
-		return FormatOnePasswordExport, nil
+		return detectZipFormat(content), nil
 	}
 	if extension == ".1pux" {
 		return "", errors.New("this .1pux file is damaged; export it from 1Password again")
@@ -190,15 +250,29 @@ func DetectFormat(fileName string, content []byte) (string, error) {
 	if len(trimmed) == 0 {
 		return "", ErrEmptyFile
 	}
+	if bytes.HasPrefix(trimmed, []byte("-----BEGIN PGP MESSAGE-----")) {
+		return "", ErrProtonPassEncrypted
+	}
 	if trimmed[0] == '{' || trimmed[0] == '[' {
 		var probe struct {
-			Encrypted bool             `json:"encrypted"`
-			Items     *json.RawMessage `json:"items"`
+			Encrypted         bool             `json:"encrypted"`
+			PasswordProtected bool             `json:"passwordProtected"`
+			Items             *json.RawMessage `json:"items"`
+			Vaults            *json.RawMessage `json:"vaults"`
+			UserID            *json.RawMessage `json:"userId"`
 		}
-		if err := json.Unmarshal(trimmed, &probe); err != nil || (!probe.Encrypted && probe.Items == nil) {
+		if err := json.Unmarshal(trimmed, &probe); err != nil {
 			return "", ErrUnknownFormat
 		}
-		return FormatBitwardenJSON, nil
+		switch {
+		case probe.Vaults != nil && probe.UserID != nil:
+			return FormatProtonPass, nil
+		case probe.Encrypted && probe.PasswordProtected:
+			return FormatBitwardenEncryptedJSON, nil
+		case probe.Encrypted || probe.Items != nil:
+			return FormatBitwardenJSON, nil
+		}
+		return "", ErrUnknownFormat
 	}
 	return detectCSVFormat(content)
 }
@@ -617,5 +691,5 @@ func describeEntry(title string) string {
 
 // describeAttachment is the reason for an attached file of an imported item, which stays behind in the export.
 func describeAttachment(fileName string) string {
-	return fmt.Sprintf("its attachment “%s” was not imported; Hisar does not store files", describeEntry(fileName))
+	return fmt.Sprintf("its attachment “%s” was not imported; attach the file to the item in Hisar", describeEntry(fileName))
 }

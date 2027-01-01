@@ -54,3 +54,11 @@ const (
 	vectorWebPushAuthSecret   = "BTBZMqHH6r4Tts7J_aSIgg"
 	vectorWebPushMessage      = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
 )
+
+// Argon2 for other apps' files (argon2.go): RFC 9106 §5 test vectors, password 32×0x01, salt 16×0x02, secret 8×0x03,
+// associated data 12×0x04, 3 passes, 32 KiB, 4 lanes, 32-byte tag, version 0x13.
+const (
+	vectorArgon2dTag  = "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb"
+	vectorArgon2iTag  = "c814d9d1dc7f37aa13f0d77f2494bda1c8de6b016dd388d29952a4c4672b6ce8"
+	vectorArgon2idTag = "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+)

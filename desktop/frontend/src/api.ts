@@ -654,6 +654,8 @@ const wailsApi = {
   chooseImportFile: async (vaultID: string, format: string): Promise<ImportPreview> =>
     normalizeImportPreview(await Service.ChooseImportFile(vaultID, format)),
   openImportFile: async (passphrase: string): Promise<ImportPreview> => normalizeImportPreview(await Service.OpenImportFile(passphrase)),
+  chooseImportKeyFile: async (): Promise<ImportPreview> => normalizeImportPreview(await Service.ChooseImportKeyFile()),
+  removeImportKeyFile: async (): Promise<ImportPreview> => normalizeImportPreview(await Service.RemoveImportKeyFile()),
   previewImport: async (vaultID: string): Promise<ImportPreview> => normalizeImportPreview(await Service.PreviewImport(vaultID)),
   mapImportGroup: async (groupID: string, vaultID: string): Promise<ImportPreview> => normalizeImportPreview(await Service.MapImportGroup(groupID, vaultID)),
   startImport: async (vaultID: string, isSkippingDuplicate: boolean): Promise<ImportProgress> =>

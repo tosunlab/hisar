@@ -409,10 +409,13 @@ func TestParseKeepsPreviousPasswords(t *testing.T) {
 	}
 }
 
-func TestParseRejectsEncryptedBitwardenExport(t *testing.T) {
-	content := readFixture(t, "bitwarden-encrypted.json", testKeySet{})
-	if _, err := Parse("bitwarden_encrypted_export.json", content, FormatAutomatic); err != ErrEncryptedExport {
-		t.Errorf("err = %v", err)
+// An export encrypted with the Bitwarden account key cannot be opened without Bitwarden, whatever the user enters.
+func TestParseRejectsAccountEncryptedBitwardenExport(t *testing.T) {
+	content := readFixture(t, "bitwarden-account-encrypted.json", testKeySet{})
+	for _, format := range []string{FormatAutomatic, FormatBitwardenJSON, FormatBitwardenEncryptedJSON} {
+		if _, err := ParseWithSecrets("bitwarden_encrypted_export.json", content, format, Secrets{Password: []byte("anything")}); err != ErrEncryptedExport {
+			t.Errorf("%q: err = %v", format, err)
+		}
 	}
 }
 
@@ -593,7 +596,8 @@ func TestDetectFormat(t *testing.T) {
 		{"export.1pux", buildOnePasswordExport(t, readFixture(t, "1password-export.data", keySet)), FormatOnePasswordExport},
 		{"renamed.zip", buildOnePasswordExport(t, []byte(`{"accounts":[]}`)), FormatOnePasswordExport},
 		{"vault.json", readFixture(t, "bitwarden.json", keySet), FormatBitwardenJSON},
-		{"vault.json", readFixture(t, "bitwarden-encrypted.json", keySet), FormatBitwardenJSON},
+		{"vault.json", readFixture(t, "bitwarden-encrypted.json", keySet), FormatBitwardenEncryptedJSON},
+		{"vault.json", readFixture(t, "bitwarden-account-encrypted.json", keySet), FormatBitwardenJSON},
 		{"vault.csv", readFixture(t, "bitwarden.csv", keySet), FormatBitwardenCSV},
 		{"1Password.csv", readFixture(t, "1password.csv", keySet), FormatOnePasswordCSV},
 		{"Chrome Passwords.csv", readFixture(t, "chrome.csv", keySet), FormatCSV},
@@ -619,7 +623,7 @@ func TestParseWithExplicitFormat(t *testing.T) {
 	if _, err := Parse("passwords.csv", chrome, FormatOnePasswordExport); err == nil {
 		t.Error("CSV accepted as a 1Password export")
 	}
-	if _, err := Parse("passwords.csv", chrome, "keepass"); err == nil {
+	if _, err := Parse("passwords.csv", chrome, "roboform"); err == nil {
 		t.Error("unknown format accepted")
 	}
 }
@@ -656,15 +660,15 @@ func TestParseRejectsInvalidFile(t *testing.T) {
 	}{
 		{"empty file", "empty.csv", "", FormatAutomatic, "empty"},
 		{"only a BOM", "empty.csv", "\xef\xbb\xbf  \n", FormatAutomatic, "empty"},
-		{"unknown header", "data.csv", "foo,bar\n" + testSecretValue + ",2\n", FormatAutomatic, "not a 1Password, Bitwarden, LastPass or CSV export"},
+		{"unknown header", "data.csv", "foo,bar\n" + testSecretValue + ",2\n", FormatAutomatic, "not a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or CSV export"},
 		{"unknown header as CSV", "data.csv", "foo,bar\n" + testSecretValue + ",2\n", FormatCSV, "must name the columns"},
 		{"unterminated quote", "data.csv", "title,username,password\nGitHub,alice,\"" + testSecretValue + "\n", FormatAutomatic, "near line 2"},
 		{"bare quote", "data.csv", "title,username,password\nGitHub,alice,ab\"" + testSecretValue + "\n", FormatCSV, "near line 2"},
-		{"invalid JSON", "export.json", `{"items": [{"name": "` + testSecretValue + `"`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass or CSV export"},
+		{"invalid JSON", "export.json", `{"items": [{"name": "` + testSecretValue + `"`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or CSV export"},
 		{"invalid JSON as Bitwarden", "export.json", `{"items": [{"name": "` + testSecretValue + `" "x"}]}`, FormatBitwardenJSON, "not valid JSON near byte"},
 		{"wrong JSON type", "export.json", `{"items": {"name": "` + testSecretValue + `"}}`, FormatBitwardenJSON, "could not be read"},
-		{"other JSON", "export.json", `{"name": "` + testSecretValue + `"}`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass or CSV export"},
-		{"JSON array", "export.json", `["` + testSecretValue + `"]`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass or CSV export"},
+		{"other JSON", "export.json", `{"name": "` + testSecretValue + `"}`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or CSV export"},
+		{"JSON array", "export.json", `["` + testSecretValue + `"]`, FormatAutomatic, "not a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or CSV export"},
 		{"damaged 1pux", "export.1pux", "PK\x03\x04" + testSecretValue, FormatAutomatic, "damaged"},
 		{"1pux that is not a zip", "export.1pux", testSecretValue, FormatAutomatic, "damaged"},
 		{"invalid export.data", "export.1pux", string(brokenZip), FormatAutomatic, "could not be read"},
@@ -761,7 +765,7 @@ func TestGetFormatName(t *testing.T) {
 	if name := GetFormatName(FormatOnePasswordExport); name != "1Password export (.1pux)" {
 		t.Errorf("name = %q", name)
 	}
-	if !IsKnownFormat(FormatAutomatic) || !IsKnownFormat(FormatBitwardenCSV) || IsKnownFormat("keepass") {
+	if !IsKnownFormat(FormatAutomatic) || !IsKnownFormat(FormatBitwardenCSV) || IsKnownFormat("roboform") {
 		t.Error("IsKnownFormat")
 	}
 }

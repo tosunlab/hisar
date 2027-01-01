@@ -247,7 +247,7 @@ func TestImportRejectsReadOnlyVaultAndUnknownFormat(t *testing.T) {
 	test := createUnlockedTestService(t)
 	service := test.service
 	setImportPath(service, writeImportFile(t, "export.csv", buildImportCSV(1)))
-	if _, err := service.ChooseImportFile(test.personalID, "keepass"); err == nil || !strings.Contains(err.Error(), "supported import formats") {
+	if _, err := service.ChooseImportFile(test.personalID, "roboform"); err == nil || !strings.Contains(err.Error(), "supported import formats") {
 		t.Errorf("unknown format: %v", err)
 	}
 	if _, err := service.ChooseImportFile("missing", ""); !errors.Is(err, ErrNotFound) {
@@ -351,7 +351,7 @@ func TestImportPausesWhileOffline(t *testing.T) {
 func TestListAllImportFormat(t *testing.T) {
 	test := createUnlockedTestService(t)
 	formats := test.service.ListImportFormats()
-	if len(formats) != 7 || formats[0].ID != FormatHisarExport || formats[1].ID != "1pux" || formats[5].ID != "lastpass-csv" || formats[6].ID != "csv" {
+	if len(formats) != 12 || formats[0].ID != FormatHisarExport || formats[1].ID != "1pux" || formats[6].ID != "lastpass-csv" || formats[7].ID != "keepass" || formats[11].ID != "csv" {
 		t.Errorf("formats = %+v", formats)
 	}
 }

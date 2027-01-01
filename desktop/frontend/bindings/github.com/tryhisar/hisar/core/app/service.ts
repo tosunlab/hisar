@@ -147,6 +147,15 @@ export function ChooseImportFile(vaultID: string, format: string): $CancellableP
 }
 
 /**
+ * ChooseImportKeyFile asks for the key file of the KeePass database waiting for its password and returns the preview
+ * that names it; OpenImportFile then opens the database with the password, the key file or both. Cancelling the
+ * dialog keeps the key file chosen before.
+ */
+export function ChooseImportKeyFile(): $CancellablePromise<$models.ImportPreview> {
+    return $Call.ByID(1371964310);
+}
+
+/**
  * ConfirmShareRecipient delivers only the exact recipient and scope reviewed in a native UI.
  */
 export function ConfirmShareRecipient(invitationID: string, reviewToken: string): $CancellablePromise<void> {
@@ -696,8 +705,10 @@ export function MoveItem(vaultID: string, itemID: string, targetVaultID: string)
 }
 
 /**
- * OpenImportFile opens the encrypted Hisar export ChooseImportFile or PrepareHisarExportImport read, and previews it.
- * A wrong passphrase keeps the file waiting, so the user can try again.
+ * OpenImportFile opens the encrypted Hisar export ChooseImportFile or PrepareHisarExportImport read, or the
+ * password-protected file of another password manager ChooseImportFile read (a KeePass database, with the key file
+ * ChooseImportKeyFile read, or a password-protected Bitwarden export), and previews it. A wrong passphrase keeps the
+ * file waiting, so the user can try again.
  */
 export function OpenImportFile(passphrase: string): $CancellablePromise<$models.ImportPreview> {
     return $Call.ByID(2012672138, passphrase);
@@ -766,6 +777,13 @@ export function RemoveAndroidApp(vaultID: string, itemID: string, packageName: s
  */
 export function RemoveAttachment(vaultID: string, itemID: string, attachmentID: string): $CancellablePromise<$models.ItemDetail> {
     return $Call.ByID(1443488596, vaultID, itemID, attachmentID);
+}
+
+/**
+ * RemoveImportKeyFile forgets the key file ChooseImportKeyFile read, for a database opened with its password alone.
+ */
+export function RemoveImportKeyFile(): $CancellablePromise<$models.ImportPreview> {
+    return $Call.ByID(2695906361);
 }
 
 /**

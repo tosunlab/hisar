@@ -84,12 +84,17 @@ type ImportPreview struct {
 	Skipped      []ImportSkippedEntry `json:"allSkipped"`
 	Duplicates   []ImportDuplicate    `json:"allDuplicate"`
 	Groups       []ImportSourceGroup  `json:"groups"`
-	// IsPassphraseRequired: the file is an encrypted Hisar export; OpenImportFile opens it.
-	IsPassphraseRequired bool   `json:"isPassphraseRequired"`
-	Notice               string `json:"notice"`
-	IsSourceKept         bool   `json:"isSourceKept"`
-	ExportedFrom         string `json:"exportedFrom"`
-	ExportedAt           string `json:"exportedAt"`
+	// IsPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+	// export (Format says which); OpenImportFile opens it.
+	IsPassphraseRequired bool `json:"isPassphraseRequired"`
+	// IsKeyFileAccepted: the waiting file can also be opened with a key file (KeePass), which ChooseImportKeyFile reads;
+	// KeyFileName names the one chosen.
+	IsKeyFileAccepted bool   `json:"isKeyFileAccepted"`
+	KeyFileName       string `json:"keyFileName"`
+	Notice            string `json:"notice"`
+	IsSourceKept      bool   `json:"isSourceKept"`
+	ExportedFrom      string `json:"exportedFrom"`
+	ExportedAt        string `json:"exportedAt"`
 }
 
 type ImportProgress struct {
@@ -128,8 +133,11 @@ type pendingImport struct {
 	queuedDuplicateOutcomes [][]ImportSkippedEntry
 	// favoriteItemIDs are saved items the other password manager starred; they become favorites when the import ends.
 	favoriteItemIDs []string
-	// content is an encrypted Hisar export waiting for its passphrase; the fields below describe an opened one.
+	// content is an encrypted Hisar export waiting for its passphrase, or another password manager's protected file
+	// waiting for its password and keyFile, a KeePass key file; the fields below content describe an opened one.
 	content      []byte
+	keyFile      []byte
+	keyFileName  string
 	notice       string
 	isSourceKept bool
 	exportedFrom string
@@ -194,16 +202,27 @@ func (s *Service) ChooseImportFile(vaultID, format string) (ImportPreview, error
 		return ImportPreview{}, err
 	}
 	defer clear(content)
+	return s.prepareImportContent(pendingImport{filePath: path}, format, content)
+}
+
+// prepareImportContent reads content in format, or detects it, Hisar's own export included, and makes it the pending
+// import named by source (its filePath, or its sourceName when the phone's file picker handed over the bytes). A
+// password-protected file waits for OpenImportFile. The caller keeps and clears content.
+func (s *Service) prepareImportContent(source pendingImport, format string, content []byte) (ImportPreview, error) {
+	fileName := source.getName()
 	if format == FormatHisarExport || format == importer.FormatAutomatic {
 		hisarFormat, err := export.DetectFormat(content)
 		if err == nil {
-			return s.stageHisarExport(&pendingImport{filePath: path, format: hisarFormat}, content)
+			return s.stageHisarExport(&pendingImport{filePath: source.filePath, sourceName: source.sourceName, format: hisarFormat}, content)
 		}
 		if format == FormatHisarExport || !errors.Is(err, export.ErrNotExport) {
 			return ImportPreview{}, err
 		}
 	}
-	result, err := importer.Parse(filepath.Base(path), content, format)
+	result, err := importer.Parse(fileName, content, format)
+	if errors.Is(err, importer.ErrPasswordRequired) {
+		return s.stageProtectedImport(source, resolveProtectedFormat(fileName, content, format), content)
+	}
 	if err != nil {
 		return ImportPreview{}, err
 	}
@@ -214,8 +233,23 @@ func (s *Service) ChooseImportFile(vaultID, format string) (ImportPreview, error
 		return ImportPreview{}, err
 	}
 	s.dropPendingImport()
-	s.pendingImport = &pendingImport{filePath: path, format: result.Format, items: result.Items, skipped: result.Skipped}
+	s.pendingImport = &pendingImport{filePath: source.filePath, sourceName: source.sourceName, format: result.Format, items: result.Items, skipped: result.Skipped}
 	return s.prepareImportGroups(result.SourceGroups(), nil)
+}
+
+// PrepareFileImport reads a file the phone's file picker handed over: a Hisar export or another password manager's
+// export, detected from fileName and content, and previews it for vaultID like a chosen file. A password-protected file
+// (an encrypted Hisar export, a KeePass database, a password-protected Bitwarden export) comes back with
+// IsPassphraseRequired; SetImportKeyFile adds a KeePass key file, and OpenImportFile opens it. Not a method, so the
+// desktop UI cannot call it.
+func PrepareFileImport(s *Service, vaultID, fileName string, content []byte) (ImportPreview, error) {
+	if len(content) > maxImportFileSize {
+		return ImportPreview{}, errors.New("the file is larger than 100 MB")
+	}
+	if err := s.checkEditableVault(vaultID); err != nil {
+		return ImportPreview{}, err
+	}
+	return s.prepareImportContent(pendingImport{sourceName: filepath.Base(fileName)}, importer.FormatAutomatic, content)
 }
 
 // PrepareCredentialExchangeImport reads the Credential Exchange (CXF) JSON another password manager handed over, such
@@ -611,6 +645,7 @@ func (s *Service) CancelImport() {
 func (s *Service) dropPendingImport() {
 	if s.pendingImport != nil {
 		clear(s.pendingImport.content)
+		clear(s.pendingImport.keyFile)
 	}
 	s.pendingImport = nil
 }
@@ -631,7 +666,7 @@ func (s *Service) DeleteImportFile() error {
 		return fmt.Errorf("keep %s: %d of its entries are not in Hisar", pending.getName(), leftCount)
 	}
 	if pending.isSourceKept {
-		return fmt.Errorf("keep %s: Hisar never deletes an encrypted export or a copy that may not hold everything", pending.getName())
+		return fmt.Errorf("keep %s: Hisar never deletes an encrypted export, a password database or a copy that may not hold everything", pending.getName())
 	}
 	if pending.filePath != "" {
 		if err := os.Remove(pending.filePath); err != nil && !errors.Is(err, os.ErrNotExist) {

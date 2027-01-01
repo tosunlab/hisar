@@ -1,0 +1,4 @@
+type,account_name,account_holder,cc_number,code,expiration_month,expiration_year,routing_number,account_number,country,issuing_bank,note,name
+payment_card,Alice Example,,4111111111111111,123,3,2027,,,US,,Travel card,Visa
+bank,Alice's savings,Alice Example,,,,,021000021,000123456789,US,US-ALLY,,Savings
+crypto_wallet,Wallet,,,,,,,,,,,

@@ -75,7 +75,16 @@ protocol VaultBackend: AnyObject {
     /// prepareHisarExportImport reads a Hisar export the file picker opened (.hisar or plain .json) and previews it. An
     /// encrypted export comes back with isPassphraseRequired, and openImportFile opens it with the export passphrase.
     func prepareHisarExportImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview
-    /// openImportFile opens the waiting encrypted Hisar export with its passphrase; a wrong one keeps it waiting.
+    /// prepareFileImport reads a file the file picker opened: a Hisar export or another password manager's export, which
+    /// the backend detects. A password-protected file comes back with isPassphraseRequired, a KeePass database also with
+    /// isKeyFileAccepted; openImportFile then opens it.
+    func prepareFileImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview
+    /// setImportKeyFile gives the waiting KeePass database the key file the file picker opened.
+    func setImportKeyFile(fileName: String, content: Data) throws -> ImportPreview
+    /// removeImportKeyFile forgets the waiting KeePass database's key file.
+    func removeImportKeyFile() throws -> ImportPreview
+    /// openImportFile opens the waiting encrypted Hisar export with its passphrase, or another password manager's
+    /// protected file with its password (and a KeePass database's key file); a wrong one keeps it waiting.
     func openImportFile(passphrase: String) throws -> ImportPreview
     /// previewImport shows the prepared import again for another vault, with that vault's duplicates.
     func previewImport(vaultID: String) throws -> ImportPreview
