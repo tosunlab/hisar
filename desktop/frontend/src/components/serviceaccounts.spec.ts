@@ -68,7 +68,7 @@ describe("service accounts", () => {
     await wrapper.find('input[name="serviceAccountName"]').setValue("GitHub deploy");
     await wrapper.find('[data-testid="service-account-require-approval"]').setValue(true);
     await wrapper.find('[data-testid="service-account-vault-vault-deploy"]').setValue(true);
-    await wrapper.find('[data-testid="create-service-account-form"] form').trigger("submit");
+    await wrapper.find('[data-testid="create-service-account-form"]').trigger("submit");
     await flushPromises();
 
     expect(api.createServiceAccount).toHaveBeenCalledWith("GitHub deploy", 90, true, ["vault-deploy"]);

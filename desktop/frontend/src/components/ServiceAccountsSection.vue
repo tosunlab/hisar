@@ -218,11 +218,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="isCreating" class="settings-group" data-testid="create-service-account-form">
-      <form @submit.prevent="submitCreate">
+    <form v-if="isCreating" class="settings-group" data-testid="create-service-account-form" @submit.prevent="submitCreate">
         <div class="setting">
           <div class="setting-text"><strong>Name</strong></div>
-          <input v-model="newName" name="serviceAccountName" aria-label="Name" placeholder="GitHub deploy" autocomplete="off" autofocus required />
+          <input v-model="newName" class="name-input" name="serviceAccountName" aria-label="Name" placeholder="GitHub deploy" autocomplete="off" autofocus required />
         </div>
         <div class="setting">
           <div class="setting-text"><strong>Expires after</strong></div>
@@ -251,8 +250,7 @@ onBeforeUnmount(() => {
           <button type="button" class="ghost" @click="isCreating = false">Cancel</button>
           <button class="primary" type="submit" data-testid="submit-service-account" :disabled="isWorking || !newName.trim()">Create</button>
         </div>
-      </form>
-    </div>
+    </form>
 
     <p v-if="!hasLoaded" class="muted empty-note">Loading service accounts…</p>
     <div v-else class="settings-group">
@@ -269,7 +267,7 @@ onBeforeUnmount(() => {
           <p v-for="vault in serviceAccount.vaults" :key="vault.vaultId" class="muted vault-line">
             Reads {{ vault.vaultName }}<span v-if="vault.isOutdated" class="warning-text"> · Needs the vault's new key</span>
             <button v-if="vault.isOutdated" class="link" :disabled="isWorking" @click="(grantVaultID = vault.vaultId), grant(serviceAccount)">Give again</button>
-            <button class="link" :disabled="isWorking" :data-testid="`revoke-service-account-vault-${vault.vaultId}`" @click="revoke(serviceAccount, vault.vaultId)">Take back</button>
+            <button class="link" :disabled="isWorking" :data-testid="`revoke-service-account-vault-${serviceAccount.id}-${vault.vaultId}`" @click="revoke(serviceAccount, vault.vaultId)">Take back</button>
           </p>
           <form v-if="grantingServiceAccountID === serviceAccount.id" class="settings-group-form" @submit.prevent="grant(serviceAccount)">
             <select v-model="grantVaultID" aria-label="Vault" data-testid="grant-service-account-vault">
@@ -307,6 +305,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.name-input {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+
 .token {
   display: block;
   margin-top: 8px;

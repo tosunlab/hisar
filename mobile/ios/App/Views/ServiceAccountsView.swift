@@ -4,6 +4,8 @@ import SwiftUI
 /// account that requires approval come to Approvals, like the Mac's requests.
 struct ServiceAccountsView: View {
     @EnvironmentObject private var model: AppModel
+    /// previewServiceAccounts, set only by the debug screenshot preview, is shown instead of loading.
+    var previewServiceAccounts: [ServiceAccount]? = nil
     @State private var allServiceAccount: [ServiceAccount]?
     @State private var didFail = false
     @State private var isCreating = false
@@ -75,6 +77,10 @@ struct ServiceAccountsView: View {
     }
 
     private func load() async {
+        if let previewServiceAccounts {
+            allServiceAccount = previewServiceAccounts
+            return
+        }
         model.clearError()
         if let listed = await model.loadAllServiceAccount() {
             allServiceAccount = listed
@@ -119,6 +125,8 @@ struct ServiceAccountRow: View {
 
 struct CreateServiceAccountView: View {
     var finish: (CreatedServiceAccount) -> Void
+    /// previewVaults, set only by the debug screenshot preview, replaces the unlocked vaults.
+    var previewVaults: [VaultSummary]? = nil
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -128,8 +136,18 @@ struct CreateServiceAccountView: View {
     @State private var chosenVaultIDs: Set<String> = []
     @State private var isCreating = false
 
+    /// The initial values are for the debug screenshot preview; the app opens the form empty.
+    init(previewVaults: [VaultSummary]? = nil, initialName: String = "", isInitiallyApprovalRequired: Bool = false, initialVaultIDs: Set<String> = [],
+         finish: @escaping (CreatedServiceAccount) -> Void) {
+        self.previewVaults = previewVaults
+        self.finish = finish
+        _name = State(initialValue: initialName)
+        _isApprovalRequired = State(initialValue: isInitiallyApprovalRequired)
+        _chosenVaultIDs = State(initialValue: initialVaultIDs)
+    }
+
     var body: some View {
-        let allGrantableVault = ServiceAccountLogic.listGrantableVaults(model.allVault)
+        let allGrantableVault = ServiceAccountLogic.listGrantableVaults(previewVaults ?? model.allVault)
         Form {
             if let errorMessage = model.errorMessage {
                 Section { ErrorBanner(message: errorMessage) }

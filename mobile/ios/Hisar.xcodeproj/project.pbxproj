@@ -79,6 +79,7 @@
 		481FE0BCCD0D2166F4469760 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F067661397CABF889DA6CF7C /* Theme.swift */; };
 		4A1917A6438708F4C6DE2272 /* RecentlyDeletedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E1F0E15697EB275D2AA4F8E /* RecentlyDeletedView.swift */; };
 		4AC348C1E48603BA2998A584 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7FEB2D8C212608F4623951C3 /* Localizable.strings */; };
+		4C92EB358894D5E61DC04313 /* ServiceAccountsPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32A3E37C06B499CCFF47864E /* ServiceAccountsPreviewView.swift */; };
 		50C2ADE3D8276E6618F84030 /* SignUpForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 544DDC7A2F29FFCFCCEF433E /* SignUpForm.swift */; };
 		51EDF0E5D9F05E3726D3D785 /* KeychainSecretKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA05D6AEDA2B1F45CB3B9F26 /* KeychainSecretKeyStore.swift */; };
 		533B0A4DECB46EBC18E5E195 /* ImportFileNameLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE9DF2B8FD523FD827775A9 /* ImportFileNameLayoutTests.swift */; };
@@ -221,6 +222,7 @@
 		EA833CBB067E3359B6FD37BA /* ItemHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EE3D500A2684EF88B0B0D51 /* ItemHistory.swift */; };
 		EAD1315A96CEAD8897ECE413 /* NewVaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80117468D27E2887C9AFA79B /* NewVaultView.swift */; };
 		ECBA7372AFB77CBCAF2A5AE4 /* PushPayloadKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BDD150DB904FF34A7EE81FC /* PushPayloadKeyStore.swift */; };
+		ECFD145DBA92DE520D7894F4 /* ServiceAccountsPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32A3E37C06B499CCFF47864E /* ServiceAccountsPreviewView.swift */; };
 		EDC88D06F4D8197CA36D4D41 /* PendingRecoveryCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B04DFF84B5CF30844AF78FDA /* PendingRecoveryCopy.swift */; };
 		EF2E5A93BBA6F019569EF8B9 /* VaultManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64E051721EA2F755340973BE /* VaultManagementView.swift */; };
 		F0E60FB94814A89C2A03DCB0 /* NewVaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80117468D27E2887C9AFA79B /* NewVaultView.swift */; };
@@ -317,6 +319,7 @@
 		2EBDE8A6FD6D000957E09DBB /* TypedText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypedText.swift; sourceTree = "<group>"; };
 		30A647C9592D0839BD485353 /* HisarTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HisarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		31B75B59E329DF165CDA0667 /* HisarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HisarApp.swift; sourceTree = "<group>"; };
+		32A3E37C06B499CCFF47864E /* ServiceAccountsPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceAccountsPreviewView.swift; sourceTree = "<group>"; };
 		3573A4BEA82AFBD320C27A14 /* VaultBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBackend.swift; sourceTree = "<group>"; };
 		36F2BE095F513A43A814C85D /* HisarUITestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HisarUITestCase.swift; sourceTree = "<group>"; };
 		3766EC2BF71158CD0225F090 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -618,6 +621,7 @@
 				6A0557C083DC71D33D7D838B /* PrivacyShield.swift */,
 				4E1F0E15697EB275D2AA4F8E /* RecentlyDeletedView.swift */,
 				DDEDF97D4D5D844AB4DA42AD /* RootView.swift */,
+				32A3E37C06B499CCFF47864E /* ServiceAccountsPreviewView.swift */,
 				E2452A57278FB46A2D266A62 /* ServiceAccountsView.swift */,
 				CA215E0ABDBB6E239127F971 /* SettingsView.swift */,
 				3A27E1D1B8F40B6BD8851EA2 /* SignInView.swift */,
@@ -1073,6 +1077,7 @@
 				848341F8DAA3EB113A0F4436 /* RootView.swift in Sources */,
 				5D67C835F513D2BA9CA76A61 /* SecretKeySection.swift in Sources */,
 				9D3BEC10AA1C508B52DB9801 /* ServiceAccount.swift in Sources */,
+				4C92EB358894D5E61DC04313 /* ServiceAccountsPreviewView.swift in Sources */,
 				A939A5392D4ACB742211DA6C /* ServiceAccountsView.swift in Sources */,
 				AF33590B3B67B6BA9B2F0ABC /* SettingsView.swift in Sources */,
 				F51E96AB09998823E5D15348 /* SharingPushText.swift in Sources */,
@@ -1166,6 +1171,7 @@
 				0D867B76B6AB8BC768789633 /* RootView.swift in Sources */,
 				65C1A4A5415DD37DFA5900BD /* SecretKeySection.swift in Sources */,
 				C93E5AF4D4D8F64EFB3C0098 /* ServiceAccount.swift in Sources */,
+				ECFD145DBA92DE520D7894F4 /* ServiceAccountsPreviewView.swift in Sources */,
 				D305355666DDFA233C35570A /* ServiceAccountsView.swift in Sources */,
 				11F465CF048D4B7EACF71385 /* SettingsView.swift in Sources */,
 				F82E0381927174EE0F8DF321 /* SharingPushText.swift in Sources */,
