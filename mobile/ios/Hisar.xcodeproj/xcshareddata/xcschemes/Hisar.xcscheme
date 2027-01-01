@@ -49,6 +49,20 @@
                ReferencedContainer = "container:Hisar.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "43C20AFA7830113840598701"
+               BuildableName = "HisarWidgets.appex"
+               BlueprintName = "HisarWidgets"
+               ReferencedContainer = "container:Hisar.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction

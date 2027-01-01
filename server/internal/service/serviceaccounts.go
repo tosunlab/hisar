@@ -299,6 +299,7 @@ func (s *Service) requestServiceAccountApproval(ctx context.Context, actor Actor
 	s.recordAudit(ctx, Actor{AccountID: creator.ID, IP: actor.IP}, auditServiceAccountApprovalRequested, map[string]string{"serviceAccount": account.ID, "request": request.RequestID})
 	s.publishApprovalEvent(creator.ID, apitypes.EventApprovalRequested, request.RequestID)
 	s.notifyPhones(creator.ID, apitypes.PushMessage{Kind: apitypes.PushKindApproval}, "", nil)
+	s.startApprovalLiveActivities(creator.ID, "", request.RequestID, request.ExpiresAt)
 	expiresAt := request.ExpiresAt
 	return apitypes.ServiceAccountSignInResponse{ApprovalRequestID: request.RequestID, ApprovalExpiresAt: &expiresAt}, nil
 }

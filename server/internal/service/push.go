@@ -47,9 +47,10 @@ func newWebPushClient() *http.Client {
 }
 
 // GetPushConfig tells a phone which push relay this server sends iPhones' pushes through; an empty URL means push
-// notifications are off. A phone may register its payload key and the account's signature over its key.
+// notifications are off. A phone may register its payload key, the account's signature over its key, and an iPhone its
+// push-to-start handle for approval Live Activities.
 func (s *Service) GetPushConfig() apitypes.PushConfig {
-	return apitypes.PushConfig{RelayURL: s.currentSettings().Push.GetRelayURL(), AcceptsPayloadKey: true, AcceptsKeySignature: true}
+	return apitypes.PushConfig{RelayURL: s.currentSettings().Push.GetRelayURL(), AcceptsPayloadKey: true, AcceptsKeySignature: true, AcceptsLiveActivity: true}
 }
 
 // SetDevicePush saves where the caller's phone gets its pushes, its relay handle or its Web Push subscription, and the
@@ -61,6 +62,9 @@ func (s *Service) SetDevicePush(ctx context.Context, actor Actor, registration *
 		return err
 	}
 	target.DeviceID = actor.DeviceID
+	if err := parseLiveActivityHandle(registration, &target); err != nil {
+		return err
+	}
 	allKind := []string{}
 	for _, kind := range registration.AllKind {
 		if !apitypes.IsValidPushKind(kind) {

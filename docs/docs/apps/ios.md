@@ -246,6 +246,14 @@ copy and its symbol, or `-HisarApprovalPreviewPassword` for the master password 
 followed by a kind (`-HisarApprovalBannerPreview launcher-share`), it shows only that request. The simulator cannot run the Mac side; `TestIntegrationPhoneApproval` in `mobile/hisarkit` runs the
 whole flow between a desktop backend and a HisarKit backend in `make test-end-to-end`.
 
+**Waiting approvals on the Lock Screen.** Each waiting request is also a Live Activity on the Lock Screen and in the
+Dynamic Island (the `HisarWidgets` extension; [Design](../design.md) §9.9): its countdown, and the approval card's
+sentences only while Show Previews for Hisar is Always. **Deny** there denies at once while Hisar is unlocked, or opens
+Hisar and denies after the unlock; **Approve…** opens the request's sheet, where Face ID approves it. Settings → Mac
+approvals → **Show waiting approvals on the Lock Screen** turns it off. XCUITest cannot drive a Live Activity, so
+`ApprovalActivityTests` covers it as unit tests; launch a debug build with `-HisarLiveActivityPreview ssh` (or
+`service-account`, `generic`) to start a made-up activity and see its views in the app.
+
 The waiting-request card has a remember switch when the Mac allows remembering. Approve sends the switch's value.
 The card shows the app's warning, such as an unsigned app's or a share link's, in full between the request and the
 switch, so approving from the card never skips it. The sheet puts the request summary first, shows app warnings
@@ -310,15 +318,21 @@ automatic signing. The **Hisar** app and its AutoFill extension therefore sign m
 this.
 
 1. The team ID is in `Configuration/Signing.xcconfig` (`DEVELOPMENT_TEAM`).
-2. The developer portal has the app `com.tryhisar.hisar`, the extension `com.tryhisar.hisar.autofill`, the app group
-   `group.com.tryhisar.hisar` and the AutoFill Credential Provider capability on both the app and the extension (App
-   Store Connect rejects an upload whose app lacks its extension's entitlement), and four profiles named after the
-   target:
+2. The developer portal has the app `com.tryhisar.hisar`, the extensions `com.tryhisar.hisar.autofill`,
+   `com.tryhisar.hisar.notification-service` and `com.tryhisar.hisar.widgets` (the Live Activity of waiting approvals;
+   it needs no capability), the app group `group.com.tryhisar.hisar` and the AutoFill Credential Provider capability on
+   both the app and the AutoFill extension (App Store Connect rejects an upload whose app lacks its extension's
+   entitlement), and a profile per target and configuration, named after the target:
 
    | Target | Debug (a device from Xcode) | Release (archive) |
    |---|---|---|
    | Hisar | `Hisar Development` | `Hisar App Store` |
    | HisarAutoFill | `HisarAutoFill Development` | `HisarAutoFill App Store` |
+   | HisarNotificationService | `HisarNotificationService Development` | `HisarNotificationService App Store` |
+   | HisarWidgets | `HisarWidgets Development` | `HisarWidgets App Store` |
+
+   `scripts/package-ios.sh` takes the App Store profile of every extension in the archive, so an export fails until
+   `HisarWidgets App Store` exists. Simulator builds and tests need none of them.
 
 3. To build for an iPhone, install the team's Apple Development certificate (with its private key) in your keychain and
    the two Development profiles (double-click them, or Xcode → Settings → Accounts → Download Manual Profiles). Your
@@ -337,5 +351,5 @@ this.
    and build number; Xcode's Product → Archive refuses to ([Releasing](../development/releasing.md#the-iphone-app)).
 
 To use another bundle identifier prefix (for example a fork), change `HISAR_BUNDLE_IDENTIFIER_PREFIX` and
-`DEVELOPMENT_TEAM` in `Configuration/Signing.xcconfig`, and create the four profiles above in your team under the same
+`DEVELOPMENT_TEAM` in `Configuration/Signing.xcconfig`, and create the profiles above in your team under the same
 names. The extension, app group and keychain group are derived from the prefix.

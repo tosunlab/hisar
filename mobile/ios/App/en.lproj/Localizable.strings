@@ -5,3 +5,7 @@
 
 /* The reminder Hisar leaves when it goes to the background with an approval request still waiting. */
 "push.approval.waiting" = "An approval request is still waiting in Hisar.";
+
+/* The alert of a Live Activity the server starts for an approval request: like its push, it carries only the key. */
+"liveactivity.approval.title" = "Approval requested";
+"liveactivity.approval.body" = "A request is waiting for your approval.";

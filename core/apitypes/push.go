@@ -90,6 +90,10 @@ type PushRegistration struct {
 	PayloadKey   *PushPayloadKey      `json:"payloadKey,omitempty"`
 	KeySignature string               `json:"keySignature,omitempty"`
 	AllKind      []PushKind           `json:"kinds"`
+	// LiveActivityHandle, with a handle only, is the relay's handle for the iPhone's push-to-start token for approval
+	// Live Activities: the server starts one there for each approval request. Only a server whose PushConfig says
+	// AcceptsLiveActivity takes it; a phone leaves it out while its Lock Screen setting is off.
+	LiveActivityHandle string `json:"liveActivityHandle,omitempty"`
 }
 
 // DevicePushKey is a phone's key for push messages with the account's signature over it, as GET /api/v1/push/keys
@@ -127,6 +131,9 @@ type PushConfig struct {
 	RelayURL            string `json:"relayURL"`
 	AcceptsPayloadKey   bool   `json:"acceptsPayloadKey,omitempty"`
 	AcceptsKeySignature bool   `json:"acceptsKeySignature,omitempty"`
+	// AcceptsLiveActivity means PushRegistration may carry a LiveActivityHandle and PUT /approvals/{id}/live-activity
+	// exists.
+	AcceptsLiveActivity bool `json:"acceptsLiveActivity,omitempty"`
 }
 
 // RelayRegisterRequest is the body of the push relay's POST /v1/register, which the phone sends with its push service
@@ -152,3 +159,30 @@ type RelayPushRequest struct {
 
 // MaximumRelayPushPayload bounds RelayPushRequest.Payload, so the APNs payload stays under its 4 KB.
 const MaximumRelayPushPayload = 3072
+
+// LiveActivityEvent is what a Live Activity push does to an approval's activity on an iPhone.
+type LiveActivityEvent string
+
+const (
+	// LiveActivityStart starts the activity through the phone's push-to-start token.
+	LiveActivityStart LiveActivityEvent = "start"
+	// LiveActivityEnd ends it through the activity's own push token: the request was answered, withdrawn or expired.
+	LiveActivityEnd LiveActivityEvent = "end"
+)
+
+// RelayLiveActivityRequest is the body of the push relay's POST /v1/live-activity, which a Hisar server sends for an
+// approval request. The relay writes the ActivityKit payload itself from these fields alone, so a server can make a
+// phone show nothing but the request's ID and countdown: the words are the phone's own. It answers 410 when APNs no
+// longer knows the token.
+type RelayLiveActivityRequest struct {
+	Handle    string            `json:"handle"`
+	Event     LiveActivityEvent `json:"event"`
+	RequestID string            `json:"requestId"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+}
+
+// ApprovalLiveActivityRequest is the body of PUT /api/v1/approvals/{id}/live-activity: the relay handle of the push
+// token of the Live Activity an iPhone shows for the request, which the server ends when the request closes.
+type ApprovalLiveActivityRequest struct {
+	Handle string `json:"handle"`
+}

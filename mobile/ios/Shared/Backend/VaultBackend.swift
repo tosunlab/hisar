@@ -191,6 +191,14 @@ protocol VaultBackend: AnyObject {
     /// getApprovalPushVerifier returns the signed-in account and its public signing key, which the notification service
     /// extension checks an approval preview against; both are empty before the first unlock.
     func getApprovalPushVerifier() throws -> ApprovalPushVerifier
+    /// setLiveActivityStartToken registers ActivityKit's push-to-start token (hex) with the push relay and the server, so
+    /// the server can start an approval's Live Activity while Hisar is closed; it runs in the background.
+    func setLiveActivityStartToken(platform: String, token: String) throws
+    /// setApprovalLiveActivityToken gives the server the relay handle of the activity shown for a request, so it ends the
+    /// activity when the request closes; it fails with "the request is no longer waiting" for a closed request.
+    func setApprovalLiveActivityToken(requestID: String, platform: String, token: String) throws
+    func isLiveActivityEnabled() -> Bool
+    func setLiveActivityEnabled(_ isEnabled: Bool) throws
 }
 
 struct BackendError: LocalizedError, Equatable {

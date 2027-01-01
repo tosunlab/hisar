@@ -34,3 +34,9 @@ func (c *Client) AnswerServiceAccountApproval(ctx context.Context, requestID str
 func (c *Client) ResolveApproval(ctx context.Context, requestID string) error {
 	return c.sendRequest(ctx, "DELETE", "/api/v1/approvals/"+url.PathEscape(requestID), nil, nil, nil, nil)
 }
+
+// SetApprovalLiveActivity gives the server the relay handle of the Live Activity this phone shows for a request, so
+// the server ends it when the request closes.
+func (c *Client) SetApprovalLiveActivity(ctx context.Context, requestID, handle string) error {
+	return c.sendRequest(ctx, "PUT", "/api/v1/approvals/"+url.PathEscape(requestID)+"/live-activity", nil, &apitypes.ApprovalLiveActivityRequest{Handle: handle}, nil, nil)
+}
