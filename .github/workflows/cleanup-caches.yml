@@ -1,33 +1,42 @@
 name: Delete closed pull request caches
 
 # A closed pull request's caches are deleted, so they stop counting against the repository's 10 GB and evicting the ones
-# caches.yml saves for main. This is its own workflow with one small job: as an event of caches.yml, whose jobs include the
-# macOS HisarKit build, pull_request_target failed to start on every run. pull_request_target runs this workflow as main has
-# it and never checks out the pull request's code.
+# caches.yml saves for main. This runs on a schedule, not on the pull request closing: GitHub refuses pull_request_target
+# on public repositories by default ("GitHub restricts pull_request_target on public repositories by default"), and every
+# such run ended in startup_failure. The schedule needs no such policy and never touches a pull request's code: it lists
+# the caches of refs/pull/<n>/merge and deletes those whose pull request is closed or merged.
 on:
-  pull_request_target:
-    types: [closed]
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
 
 concurrency:
-  group: cleanup-caches-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: cleanup-caches
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  delete-pull-request-caches:
-    name: Delete the closed pull request's caches
+  delete-closed-pull-request-caches:
+    name: Delete closed pull requests' caches
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: write
+      pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      REF: refs/pull/${{ github.event.pull_request.number }}/merge
     steps:
       - run: |
-          for id in $(gh cache list --ref "$REF" --limit 1000 --json id --jq '.[].id'); do
-            gh cache delete "$id"
+          deleted=0
+          # Each pull request's caches are saved under refs/pull/<n>/merge; ask once per pull request whether it is open.
+          for number in $(gh cache list --limit 1000 --json ref --jq '.[].ref' | sed -n 's#^refs/pull/\([0-9]*\)/merge$#\1#p' | sort -un); do
+            state=$(gh pr view "$number" --json state --jq .state 2>/dev/null || echo UNKNOWN)
+            [ "$state" = OPEN ] && continue
+            for id in $(gh cache list --ref "refs/pull/$number/merge" --limit 1000 --json id --jq '.[].id'); do
+              gh cache delete "$id" && deleted=$((deleted + 1))
+            done
           done
+          echo "Deleted $deleted caches of closed pull requests." >> "$GITHUB_STEP_SUMMARY"
