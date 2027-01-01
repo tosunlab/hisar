@@ -130,10 +130,8 @@ jobs:
           path: desktop/bin/Hisar-macos.zip
           retention-days: 14
 
-  # The build job also runs the first part of the UI tests: its simulator booted while the app built, so that part skips the
-  # minutes a fresh simulator spends on its post-boot work.
   ios-build:
-    name: iPhone app build, unit tests and UI tests (part 1 of 3)
+    name: iPhone app build and unit tests
     needs: changes
     if: needs.changes.outputs.isMobileChanged == 'true' && !contains(github.event.pull_request.labels.*.name, 'skip-ios')
     # The iPhone app is built with the iOS 27.1 SDK, which lets it use the whole inner display of the iPhone Duo; the
@@ -142,11 +140,9 @@ jobs:
     timeout-minutes: 75
     env:
       XCODE_PATH: /Applications/Xcode_27.1.app
-      DATABASE_NAME: hisar_ios_${{ github.run_id }}_${{ github.run_attempt }}
       IOS_DERIVED_DATA: ${{ github.workspace }}/DerivedData
-      # make build-ios builds the app and the tests once; the unit tests and the UI test jobs run what it built.
+      # make build-ios builds the app and test bundles once; the UI test jobs run what it built.
       IOS_TESTS_PREBUILT: "1"
-      IS_RUNNING_UI_TESTS: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -164,15 +160,6 @@ jobs:
           IOS_SIMULATOR_ID=$(mobile/ios/scripts/find-simulator.sh)
           echo "IOS_SIMULATOR_ID=$IOS_SIMULATOR_ID" >> "$GITHUB_ENV"
           xcrun simctl boot "$IOS_SIMULATOR_ID"
-      # Part 1's database starts while the app builds rather than before its UI tests.
-      - name: Start Postgres
-        if: env.IS_RUNNING_UI_TESTS == 'true'
-        run: |
-          brew list postgresql@17 >/dev/null 2>&1 || brew install postgresql@17
-          brew services start postgresql@17
-          for _ in $(seq 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" -h localhost && break; sleep 1; done
-          "$(brew --prefix postgresql@17)/bin/createdb" -h localhost "$DATABASE_NAME"
-          echo "$(brew --prefix postgresql@17)/bin" >> "$GITHUB_PATH"
       - name: Install XcodeGen
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
@@ -199,7 +186,7 @@ jobs:
           test -d mobile/build/HisarKit.xcframework/ios-arm64/HisarKit.framework
           test -d mobile/build/HisarKit.xcframework/ios-arm64_x86_64-simulator/HisarKit.framework
       - run: make build-ios
-      # The other UI test parts wait for this artifact, so it goes up before the unit tests run.
+      # The UI test jobs wait for this artifact, so it goes up before the unit tests run.
       # A tar keeps the executable bits of the app, which an artifact's zip loses.
       - name: Pack the app and the test bundles for the UI test jobs
         run: tar -cf "$RUNNER_TEMP/ios-build.tar" -C "$IOS_DERIVED_DATA" Build/Products
@@ -209,27 +196,12 @@ jobs:
           path: ${{ runner.temp }}/ios-build.tar
           retention-days: 1
       - run: make test-ios
-      - name: iPhone UI tests (part 1 of 3)
-        if: env.IS_RUNNING_UI_TESTS == 'true'
-        run: HISAR_DATABASE_URL="postgres://$(whoami)@localhost:5432/$DATABASE_NAME?sslmode=disable" IOS_RESULT_BUNDLE=$GITHUB_WORKSPACE/HisarUITests.xcresult IOS_UI_TEST_PART=1 make test-ios-ui
-      - name: Drop the test database
-        if: always() && env.IS_RUNNING_UI_TESTS == 'true'
-        run: '"$(brew --prefix postgresql@17)/bin/dropdb" -h localhost --if-exists "$DATABASE_NAME" || true'
-      # A second run (scripts/test-ios-ui.sh) keeps the first run's bundle, so a test that passed only then can be looked at.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (failure() || cancelled() || hashFiles('HisarUITests-second-run.xcresult/Info.plist') != '') && env.IS_RUNNING_UI_TESTS == 'true'
-        with:
-          name: HisarUITests-1.xcresult
-          path: |
-            HisarUITests.xcresult
-            HisarUITests-second-run.xcresult
-          retention-days: 7
 
-  # Each part runs about a third of the UI tests (IOS_UI_TEST_PART in scripts/test-ios-ui.sh) on its own simulator, with the
-  # app and tests ios-build built. It starts with ios-build rather than after it: the simulator boots and runs its post-boot
-  # work while the app builds, and the job polls the simulator while it waits, so CoreSimulatorService stays in use.
+  # Every UI test part runs on its own simulator using the app and test bundles built by ios-build. The jobs start alongside
+  # ios-build: each simulator boots and runs its post-boot work while the app builds, then polls the simulator while waiting
+  # for the artifact, so CoreSimulatorService stays in use. No UI test part is tied to the build job.
   ios:
-    name: iPhone UI tests against the server (part ${{ matrix.part }} of 3)
+    name: iPhone UI tests against the server (part ${{ matrix.part }} of 5)
     needs: changes
     if: >-
       needs.changes.outputs.isMobileChanged == 'true' && !contains(github.event.pull_request.labels.*.name, 'skip-ios') &&
@@ -242,7 +214,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [2, 3]
+        part: [1, 2, 3, 4, 5]
     env:
       XCODE_PATH: /Applications/Xcode_27.1.app
       DATABASE_NAME: hisar_ios_${{ github.run_id }}_${{ github.run_attempt }}
@@ -270,11 +242,11 @@ jobs:
           for _ in $(seq 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" -h localhost && break; sleep 1; done
           "$(brew --prefix postgresql@17)/bin/createdb" -h localhost "$DATABASE_NAME"
           echo "$(brew --prefix postgresql@17)/bin" >> "$GITHUB_PATH"
-      # A re-run of this job alone finds the artifact of the earlier attempt's ios-build.
+      # A re-run of a test job alone finds the artifact of the earlier attempt's ios-build.
       - name: Wait for ios-build's app and test bundles
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_JOB_NAME: iPhone app build, unit tests and UI tests (part 1 of 3)
+          BUILD_JOB_NAME: iPhone app build and unit tests
         run: |
           while [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=ios-build" --jq .total_count || echo 0)" = 0 ]; do
             buildStatus=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
