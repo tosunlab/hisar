@@ -110,9 +110,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var credentialImportProgress: ImportProgress?
     @Published private(set) var isImportingCredentials = false
     @Published var credentialImportMessage: String?
-    /// isHisarExportImport is true while the open import sheet is a Hisar export the user picked, not another app's
-    /// Credential Exchange data; it chooses the sheet's wording.
-    @Published private(set) var isHisarExportImport = false
+    /// isFileImport is true while the open import sheet is a file the user picked (a Hisar export or another password
+    /// manager's export), not another app's Credential Exchange data; it chooses the sheet's wording.
+    @Published private(set) var isFileImport = false
     private var startedRefreshCount: UInt64 = 0
     private var shownRefresh: UInt64 = 0
     #if DEBUG
@@ -1280,36 +1280,50 @@ final class AppModel: ObservableObject {
         handlePendingCredentialImport()
     }
 
-    // A Hisar export (.hisar or plain .json) the user picks in Settings → Account. The file picker hands over a
-    // security-scoped URL; its bytes go to the backend, which previews the export like a chosen file.
+    // A file the user picks in Settings → Account: a Hisar export (.hisar or plain .json), or another password manager's
+    // export (1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane, a browser's CSV). The file picker hands
+    // over a security-scoped URL; its bytes go to the backend, which detects the format and previews the file like a
+    // chosen one.
     static let importFileSizeLimit = 100 * 1024 * 1024
+    /// The largest KeePass key file Hisar reads; real ones are a few hundred bytes.
+    static let importKeyFileSizeLimit = 10 * 1024 * 1024
 
-    /// importHisarExport reads the Hisar export at url, previews it for the personal vault, and opens the import sheet.
-    /// An encrypted export shows the passphrase step first; openCredentialImportFile then opens it.
-    func importHisarExport(from url: URL) async {
+    /// readPickedFile reads the file at url, a security-scoped URL from the file picker, refusing one over limit before
+    /// it is read into memory; nil, with errorMessage set, when it can't.
+    private func readPickedFile(at url: URL, limit: Int, tooLargeMessage: String) -> Data? {
+        let fileName = url.lastPathComponent
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        do {
+            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit {
+                errorMessage = tooLargeMessage
+                return nil
+            }
+            let content = try Data(contentsOf: url)
+            guard content.count <= limit else {
+                errorMessage = tooLargeMessage
+                return nil
+            }
+            return content
+        } catch {
+            errorMessage = "Hisar couldn't read \(fileName). (\(describeError(error)))"
+            return nil
+        }
+    }
+
+    /// importFile reads the file at url, previews it for the personal vault, and opens the import sheet. A
+    /// password-protected file (an encrypted Hisar export, a KeePass database, a password-protected Bitwarden export)
+    /// shows the password step first; openCredentialImportFile then opens it.
+    func importFile(from url: URL) async {
         guard status.isUnlocked, status.updateRequired == nil, !isCredentialImportShown else { return }
         errorMessage = nil
-        isHisarExportImport = true
+        isFileImport = true
         isCredentialImportShown = true
         isReceivingCredentialImport = true
         defer { isReceivingCredentialImport = false }
         let fileName = url.lastPathComponent
-        let content: Data
-        let didAccess = url.startAccessingSecurityScopedResource()
-        do {
-            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
-            // A file over the limit is refused before it is read into memory.
-            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > Self.importFileSizeLimit {
-                if isCredentialImportShown { errorMessage = "the file is larger than 100 MB" }
-                return
-            }
-            content = try Data(contentsOf: url)
-        } catch {
-            if isCredentialImportShown { errorMessage = "Hisar couldn't read \(fileName). (\(describeError(error)))" }
-            return
-        }
-        guard content.count <= Self.importFileSizeLimit else {
-            if isCredentialImportShown { errorMessage = "the file is larger than 100 MB" }
+        guard let content = readPickedFile(at: url, limit: Self.importFileSizeLimit, tooLargeMessage: "the file is larger than 100 MB") else {
+            if !isCredentialImportShown { errorMessage = nil }
             return
         }
         let allKnownVault = allVault
@@ -1318,7 +1332,7 @@ final class AppModel: ObservableObject {
             guard let vault = Self.chooseCredentialImportVault(allVault) else {
                 throw BackendError(message: "You have no vault you can add items to.")
             }
-            return try backend.prepareHisarExportImport(vaultID: vault.id, fileName: fileName, content: content)
+            return try backend.prepareFileImport(vaultID: vault.id, fileName: fileName, content: content)
         }
         guard isCredentialImportShown else {
             // Closed or locked while preparing: drop what the backend just prepared, and any sentence about it.
@@ -1329,8 +1343,26 @@ final class AppModel: ObservableObject {
         credentialImportPreview = preview
     }
 
-    /// openCredentialImportFile opens the waiting encrypted Hisar export with its passphrase. A wrong one keeps the
-    /// export waiting, with the backend's sentence, so the user can try again.
+    /// chooseImportKeyFile gives the waiting KeePass database the key file at url, from the file picker.
+    func chooseImportKeyFile(from url: URL) async {
+        guard let preview = credentialImportPreview, preview.isPassphraseRequired, preview.isKeyFileAccepted else { return }
+        errorMessage = nil
+        let fileName = url.lastPathComponent
+        guard let content = readPickedFile(at: url, limit: Self.importKeyFileSizeLimit,
+                                           tooLargeMessage: "could not read \(fileName) as a key file; a key file is at most 10 MB") else { return }
+        guard let chosen = await perform({ try $0.setImportKeyFile(fileName: fileName, content: content) }), isCredentialImportShown else { return }
+        credentialImportPreview = chosen
+    }
+
+    /// removeImportKeyFile opens the waiting KeePass database with its password alone.
+    func removeImportKeyFile() async {
+        guard let preview = credentialImportPreview, preview.isPassphraseRequired, !preview.keyFileName.isEmpty else { return }
+        guard let removed = await perform({ try $0.removeImportKeyFile() }), isCredentialImportShown else { return }
+        credentialImportPreview = removed
+    }
+
+    /// openCredentialImportFile opens the waiting protected file with its passphrase or password, and a KeePass
+    /// database's key file. A wrong one keeps the file waiting, with the backend's sentence, so the user can try again.
     func openCredentialImportFile(passphrase: String) async {
         guard let preview = credentialImportPreview, preview.isPassphraseRequired, credentialImportProgress == nil else { return }
         guard let opened = await perform({ try $0.openImportFile(passphrase: passphrase) }), isCredentialImportShown else { return }
@@ -1471,7 +1503,7 @@ final class AppModel: ObservableObject {
         isReceivingCredentialImport = false
         credentialImportPreview = nil
         credentialImportProgress = nil
-        isHisarExportImport = false
+        isFileImport = false
     }
 
     func saveItem(vaultID: String, item: ItemDetail) async -> ItemDetail? {

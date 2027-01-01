@@ -17,14 +17,14 @@ const maxKeyFileSize = 10 << 20
 // stageProtectedImport keeps a password-protected file of another password manager until OpenImportFile gets its
 // password. Such a file is never offered for deletion: a KeePass database is the user's own, and an encrypted export
 // may be their backup. The caller keeps and clears content.
-func (s *Service) stageProtectedImport(path, format string, content []byte) (ImportPreview, error) {
+func (s *Service) stageProtectedImport(source pendingImport, format string, content []byte) (ImportPreview, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if err := s.requireUnlocked(); err != nil {
 		return ImportPreview{}, err
 	}
 	s.dropPendingImport()
-	s.pendingImport = &pendingImport{filePath: path, format: format, content: bytes.Clone(content), isSourceKept: true}
+	s.pendingImport = &pendingImport{filePath: source.filePath, sourceName: source.sourceName, format: format, content: bytes.Clone(content), isSourceKept: true}
 	return s.buildPasswordPreview(), nil
 }
 
@@ -93,6 +93,31 @@ func (s *Service) ChooseImportKeyFile() (ImportPreview, error) {
 		clear(pending.keyFile)
 		pending.keyFile, pending.keyFileName = keyFile, filepath.Base(path)
 	}
+	return s.buildPasswordPreview(), nil
+}
+
+// SetImportKeyFile gives the KeePass database waiting for its password the key file the phone's file picker read, named
+// fileName; OpenImportFile then opens the database with the password, the key file or both. Not a method, so the
+// desktop UI, which reads key files through ChooseImportKeyFile's dialog, cannot call it. The caller keeps and clears
+// content.
+func SetImportKeyFile(s *Service, fileName string, content []byte) (ImportPreview, error) {
+	if len(content) > maxKeyFileSize {
+		return ImportPreview{}, fmt.Errorf("could not read %s as a key file; a key file is at most 10 MB", filepath.Base(fileName))
+	}
+	if len(content) == 0 {
+		return ImportPreview{}, fmt.Errorf("could not read %s as a key file; the file is empty", filepath.Base(fileName))
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	if err := s.requireUnlocked(); err != nil {
+		return ImportPreview{}, err
+	}
+	pending := s.pendingImport
+	if pending == nil || pending.content == nil || !importer.AcceptsKeyFile(pending.format) {
+		return ImportPreview{}, ErrNoPendingImport
+	}
+	clear(pending.keyFile)
+	pending.keyFile, pending.keyFileName = bytes.Clone(content), filepath.Base(fileName)
 	return s.buildPasswordPreview(), nil
 }
 

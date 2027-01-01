@@ -202,18 +202,26 @@ func (s *Service) ChooseImportFile(vaultID, format string) (ImportPreview, error
 		return ImportPreview{}, err
 	}
 	defer clear(content)
+	return s.prepareImportContent(pendingImport{filePath: path}, format, content)
+}
+
+// prepareImportContent reads content in format, or detects it, Hisar's own export included, and makes it the pending
+// import named by source (its filePath, or its sourceName when the phone's file picker handed over the bytes). A
+// password-protected file waits for OpenImportFile. The caller keeps and clears content.
+func (s *Service) prepareImportContent(source pendingImport, format string, content []byte) (ImportPreview, error) {
+	fileName := source.getName()
 	if format == FormatHisarExport || format == importer.FormatAutomatic {
 		hisarFormat, err := export.DetectFormat(content)
 		if err == nil {
-			return s.stageHisarExport(&pendingImport{filePath: path, format: hisarFormat}, content)
+			return s.stageHisarExport(&pendingImport{filePath: source.filePath, sourceName: source.sourceName, format: hisarFormat}, content)
 		}
 		if format == FormatHisarExport || !errors.Is(err, export.ErrNotExport) {
 			return ImportPreview{}, err
 		}
 	}
-	result, err := importer.Parse(filepath.Base(path), content, format)
+	result, err := importer.Parse(fileName, content, format)
 	if errors.Is(err, importer.ErrPasswordRequired) {
-		return s.stageProtectedImport(path, resolveProtectedFormat(filepath.Base(path), content, format), content)
+		return s.stageProtectedImport(source, resolveProtectedFormat(fileName, content, format), content)
 	}
 	if err != nil {
 		return ImportPreview{}, err
@@ -225,8 +233,23 @@ func (s *Service) ChooseImportFile(vaultID, format string) (ImportPreview, error
 		return ImportPreview{}, err
 	}
 	s.dropPendingImport()
-	s.pendingImport = &pendingImport{filePath: path, format: result.Format, items: result.Items, skipped: result.Skipped}
+	s.pendingImport = &pendingImport{filePath: source.filePath, sourceName: source.sourceName, format: result.Format, items: result.Items, skipped: result.Skipped}
 	return s.prepareImportGroups(result.SourceGroups(), nil)
+}
+
+// PrepareFileImport reads a file the phone's file picker handed over: a Hisar export or another password manager's
+// export, detected from fileName and content, and previews it for vaultID like a chosen file. A password-protected file
+// (an encrypted Hisar export, a KeePass database, a password-protected Bitwarden export) comes back with
+// IsPassphraseRequired; SetImportKeyFile adds a KeePass key file, and OpenImportFile opens it. Not a method, so the
+// desktop UI cannot call it.
+func PrepareFileImport(s *Service, vaultID, fileName string, content []byte) (ImportPreview, error) {
+	if len(content) > maxImportFileSize {
+		return ImportPreview{}, errors.New("the file is larger than 100 MB")
+	}
+	if err := s.checkEditableVault(vaultID); err != nil {
+		return ImportPreview{}, err
+	}
+	return s.prepareImportContent(pendingImport{sourceName: filepath.Base(fileName)}, importer.FormatAutomatic, content)
 }
 
 // PrepareCredentialExchangeImport reads the Credential Exchange (CXF) JSON another password manager handed over, such

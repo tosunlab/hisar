@@ -138,6 +138,10 @@ class FakeBackend: VaultBackend {
     /// The passphrase that opens the waiting encrypted export.
     var hisarExportPassphrase = "orange cactus harbor"
     private var isHisarExportWaiting = false
+    /// The preview of the file waiting for its password, with the key file setImportKeyFile gave it.
+    private var waitingPreview: ImportPreview?
+    /// The key file that, with hisarExportPassphrase, opens a waiting KeePass database; nil when none is needed.
+    var requiredKeyFileName: String?
     private let approvalLock = NSLock()
 
     func withApprovalLock<Value>(_ operation: () throws -> Value) rethrows -> Value {
@@ -1155,6 +1159,17 @@ extension FakeBackend {
         return preview
     }
 
+    /// A KeePass database waiting for its password and, optionally, its key file.
+    static func keePassDatabasePreview() -> ImportPreview {
+        var preview = ImportPreview(fileName: "Passwords.kdbx", vaultID: "", vaultName: "")
+        preview.format = ImportPreview.formatKeePass
+        preview.formatName = "KeePass or KeePassXC database (.kdbx)"
+        preview.isPassphraseRequired = true
+        preview.isKeyFileAccepted = true
+        preview.isSourceKept = true
+        return preview
+    }
+
     /// A plain Hisar export preview: one group per exported vault, previewed at once.
     static func plainHisarExportPreview() -> ImportPreview {
         var preview = ImportPreview(fileName: "Vault export.json", vaultID: "personal", vaultName: "Personal", itemCount: 3, loginCount: 3)
@@ -1174,12 +1189,43 @@ extension FakeBackend {
         return hisarExportPreview
     }
 
-    /// openImportFile opens the waiting export only for hisarExportPassphrase; any other keeps it waiting.
+    /// prepareFileImport returns the configured preview, as prepareHisarExportImport does; a protected file then waits for
+    /// openImportFile, and a KeePass database for its key file too when requiredKeyFileName is set.
+    func prepareFileImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview {
+        record("prepareFileImport")
+        try requireUnlocked()
+        isHisarExportWaiting = hisarExportPreview.isPassphraseRequired
+        waitingPreview = hisarExportPreview
+        return hisarExportPreview
+    }
+
+    func setImportKeyFile(fileName: String, content: Data) throws -> ImportPreview {
+        record("setImportKeyFile")
+        try requireUnlocked()
+        guard isHisarExportWaiting, var preview = waitingPreview, preview.isKeyFileAccepted else { throw BackendError(message: "There is no import to continue") }
+        preview.keyFileName = fileName
+        waitingPreview = preview
+        return preview
+    }
+
+    func removeImportKeyFile() throws -> ImportPreview {
+        record("removeImportKeyFile")
+        try requireUnlocked()
+        guard isHisarExportWaiting, var preview = waitingPreview, preview.isKeyFileAccepted else { throw BackendError(message: "There is no import to continue") }
+        preview.keyFileName = ""
+        waitingPreview = preview
+        return preview
+    }
+
+    /// openImportFile opens the waiting export only for hisarExportPassphrase, and a waiting KeePass database only with
+    /// requiredKeyFileName as its key file; any other keeps it waiting.
     func openImportFile(passphrase: String) throws -> ImportPreview {
         record("openImportFile")
         try requireUnlocked()
         guard isHisarExportWaiting else { throw BackendError(message: "There is no import to continue") }
-        guard passphrase == hisarExportPassphrase else { throw BackendError(message: "that passphrase doesn't open this export") }
+        guard passphrase == hisarExportPassphrase, requiredKeyFileName.map({ $0 == waitingPreview?.keyFileName }) ?? true else {
+            throw BackendError(message: hisarExportPreview.isHisarExport ? "that passphrase doesn't open this export" : "the password does not open this file")
+        }
         isHisarExportWaiting = false
         return openedHisarExportPreview
     }

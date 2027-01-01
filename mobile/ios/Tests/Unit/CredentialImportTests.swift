@@ -48,7 +48,7 @@ final class CredentialImportTests: XCTestCase {
         await waitUntil("the preview arrives") { model.credentialImportPreview != nil }
     }
 
-    /// Writes a throwaway file the file picker would hand to importHisarExport; FakeBackend ignores its bytes.
+    /// Writes a throwaway file the file picker would hand to importFile; FakeBackend ignores its bytes.
     private func makeExportFile(_ name: String = "export.hisar") -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-\(name)")
         try! Data("{\"format\":\"hisar-encrypted-export\"}".utf8).write(to: url)
@@ -244,19 +244,19 @@ final class CredentialImportTests: XCTestCase {
 
     func testImportingAnEncryptedHisarExportAsksForItsPassphrase() async {
         let model = await createUnlockedModel()
-        await model.importHisarExport(from: makeExportFile())
+        await model.importFile(from: makeExportFile())
 
         XCTAssertTrue(model.isCredentialImportShown)
-        XCTAssertTrue(model.isHisarExportImport)
+        XCTAssertTrue(model.isFileImport)
         XCTAssertEqual(model.credentialImportPreview?.isPassphraseRequired, true)
         XCTAssertNil(model.credentialImportProgress)
-        XCTAssertEqual(countCall("prepareHisarExportImport"), 1)
+        XCTAssertEqual(countCall("prepareFileImport"), 1)
         XCTAssertEqual(countCall("openImportFile"), 0)
     }
 
     func testAWrongExportPassphraseKeepsTheExportWaiting() async {
         let model = await createUnlockedModel()
-        await model.importHisarExport(from: makeExportFile())
+        await model.importFile(from: makeExportFile())
 
         await model.openCredentialImportFile(passphrase: "not the one")
         XCTAssertEqual(model.errorMessage, "that passphrase doesn't open this export")
@@ -272,12 +272,56 @@ final class CredentialImportTests: XCTestCase {
     func testAPlainHisarExportPreviewsAtOnce() async {
         backend.hisarExportPreview = FakeBackend.plainHisarExportPreview()
         let model = await createUnlockedModel()
-        await model.importHisarExport(from: makeExportFile("export.json"))
+        await model.importFile(from: makeExportFile("export.json"))
 
         XCTAssertTrue(model.isCredentialImportShown)
         XCTAssertEqual(model.credentialImportPreview?.isPassphraseRequired, false)
         XCTAssertEqual(model.credentialImportPreview?.itemCount, 3)
         XCTAssertEqual(model.credentialImportPreview?.groups.map(\.name), ["Personal"])
         XCTAssertEqual(countCall("openImportFile"), 0)
+    }
+
+    func testAKeePassDatabaseAsksForItsPasswordAndKeyFile() async {
+        backend.hisarExportPreview = FakeBackend.keePassDatabasePreview()
+        backend.requiredKeyFileName = "Passwords.keyx"
+        let model = await createUnlockedModel()
+        await model.importFile(from: makeExportFile("Passwords.kdbx"))
+
+        XCTAssertTrue(model.isFileImport)
+        XCTAssertEqual(model.credentialImportPreview?.isPassphraseRequired, true)
+        XCTAssertEqual(model.credentialImportPreview?.isKeyFileAccepted, true)
+        XCTAssertEqual(model.credentialImportPreview?.passwordPrompt.label, "Database password")
+
+        await model.openCredentialImportFile(passphrase: backend.hisarExportPassphrase)
+        XCTAssertEqual(model.errorMessage, "the password does not open this file")
+        XCTAssertEqual(model.credentialImportPreview?.isPassphraseRequired, true, "the database still waits for its key file")
+
+        await model.chooseImportKeyFile(from: makeExportFile("Passwords.keyx"))
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.credentialImportPreview?.keyFileName.hasSuffix("Passwords.keyx"), true)
+        XCTAssertEqual(countCall("setImportKeyFile"), 1)
+    }
+
+    func testRemovingTheKeyFileOpensWithThePasswordAlone() async {
+        backend.hisarExportPreview = FakeBackend.keePassDatabasePreview()
+        let model = await createUnlockedModel()
+        await model.importFile(from: makeExportFile("Passwords.kdbx"))
+        await model.chooseImportKeyFile(from: makeExportFile("Other.keyx"))
+        XCTAssertEqual(model.credentialImportPreview?.keyFileName.isEmpty, false)
+
+        await model.removeImportKeyFile()
+        XCTAssertEqual(model.credentialImportPreview?.keyFileName, "")
+        await model.openCredentialImportFile(passphrase: backend.hisarExportPassphrase)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(model.credentialImportPreview?.isPassphraseRequired, false)
+    }
+
+    func testThePasswordStepNamesWhatOpensTheFile() {
+        var preview = FakeBackend.encryptedHisarExportPreview()
+        XCTAssertEqual(preview.passwordPrompt.label, "Export passphrase")
+        preview.format = ImportPreview.formatBitwardenEncryptedJSON
+        XCTAssertEqual(preview.passwordPrompt.heading, "Enter the file password")
+        preview.format = ImportPreview.formatKeePass
+        XCTAssertEqual(preview.passwordPrompt.heading, "Enter the database password")
     }
 }

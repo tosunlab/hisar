@@ -366,6 +366,18 @@ final class HisarKitBackend: VaultBackend {
         try decode(ImportPreview.self, from: callReturningText { hisar.prepareExportImport(vaultID, fileName: fileName, content: content, error: $0) })
     }
 
+    func prepareFileImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview {
+        try decode(ImportPreview.self, from: callReturningText { hisar.prepareFileImport(vaultID, fileName: fileName, content: content, error: $0) })
+    }
+
+    func setImportKeyFile(fileName: String, content: Data) throws -> ImportPreview {
+        try decode(ImportPreview.self, from: callReturningText { hisar.setImportKeyFile(fileName, content: content, error: $0) })
+    }
+
+    func removeImportKeyFile() throws -> ImportPreview {
+        try decode(ImportPreview.self, from: callReturningText { hisar.removeImportKeyFile($0) })
+    }
+
     func openImportFile(passphrase: String) throws -> ImportPreview {
         try decode(ImportPreview.self, from: callReturningText { hisar.openImportFile(passphrase, error: $0) })
     }

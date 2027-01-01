@@ -107,3 +107,60 @@ func TestImportOpensAPasswordProtectedBitwardenExport(t *testing.T) {
 		t.Errorf("after cancelling: %v", err)
 	}
 }
+
+// The phone's file picker hands over the bytes: PrepareFileImport detects the format, a KeePass database waits for its
+// password and the key file SetImportKeyFile gives it, and a CSV previews at once under its picked name.
+func TestPrepareFileImportDetectsFormatsAndTakesAKeyFile(t *testing.T) {
+	test := createUnlockedTestService(t)
+	service := test.service
+	database := []byte(readImporterFixture(t, "keepass-keyfile.kdbx"))
+	keyFile := []byte(readImporterFixture(t, "keepass-keyfile.keyx"))
+
+	if _, err := SetImportKeyFile(service, "Passwords.keyx", keyFile); !errors.Is(err, ErrNoPendingImport) {
+		t.Errorf("a key file without a database: %v", err)
+	}
+	waiting, err := PrepareFileImport(service, test.personalID, "Passwords.kdbx", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !waiting.IsPassphraseRequired || !waiting.IsKeyFileAccepted || waiting.Format != importer.FormatKeePass || waiting.FileName != "Passwords.kdbx" || waiting.FilePath != "" {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	if _, err := SetImportKeyFile(service, "empty.keyx", nil); err == nil {
+		t.Error("an empty key file was taken")
+	}
+	withKeyFile, err := SetImportKeyFile(service, "Passwords.keyx", keyFile)
+	if err != nil || withKeyFile.KeyFileName != "Passwords.keyx" || !withKeyFile.IsPassphraseRequired {
+		t.Fatalf("key file = %+v %v", withKeyFile, err)
+	}
+	if removed, err := service.RemoveImportKeyFile(); err != nil || removed.KeyFileName != "" {
+		t.Fatalf("removed = %+v %v", removed, err)
+	}
+	if _, err := service.OpenImportFile("correct horse battery staple"); !errors.Is(err, importer.ErrWrongPassword) {
+		t.Fatalf("without the key file: %v", err)
+	}
+	if _, err := SetImportKeyFile(service, "Passwords.keyx", keyFile); err != nil {
+		t.Fatal(err)
+	}
+	preview, err := service.OpenImportFile("correct horse battery staple")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview.IsPassphraseRequired || preview.ItemCount != 4 || preview.FileName != "Passwords.kdbx" {
+		t.Errorf("preview = %+v", preview)
+	}
+
+	csv, err := PrepareFileImport(service, test.personalID, "passwords.csv", []byte("name,url,username,password\nExample,https://example.com,alice,hunter22\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if csv.IsPassphraseRequired || csv.ItemCount != 1 || csv.FileName != "passwords.csv" {
+		t.Errorf("csv = %+v", csv)
+	}
+	if _, err := SetImportKeyFile(service, "Passwords.keyx", keyFile); !errors.Is(err, ErrNoPendingImport) {
+		t.Errorf("a key file for a CSV: %v", err)
+	}
+	if _, err := PrepareFileImport(service, test.personalID, "notes.txt", []byte("hello")); err == nil {
+		t.Error("an unknown file was read")
+	}
+}

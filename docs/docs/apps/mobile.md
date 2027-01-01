@@ -215,6 +215,13 @@ The new master password and encrypted-export passphrase forms count extended gra
 ten-character minimum, like the iPhone app. Combining marks, flags and joined emoji each stay with their character.
 This validation does not normalize the password or change the shared Go checks.
 
+On the iPhone, **Import from a file…** in Settings → Account reads a Hisar export or another password manager's export:
+1Password (.1pux or CSV), Bitwarden (JSON, password-protected JSON or CSV), LastPass CSV, a KeePass or KeePassXC
+database (.kdbx) or KeePassXC CSV, Proton Pass (.zip or .json, without PGP encryption), Dashlane (.zip of CSVs) and a
+browser's CSV. Hisar detects the format. A KeePass database asks for its password, and **Choose key file…** adds its key
+file; a password-protected Bitwarden export asks for the password it was exported with. Android imports Hisar exports
+only, with **Import a Hisar export…**.
+
 A Hisar export restores each source vault to its original writable vault when available, or to Personal.
 Review each destination and its current members before importing.
 Each source group has one destination selector. Open it to choose a writable vault; its current members remain visible
