@@ -124,7 +124,8 @@ The run then goes on by itself (`scripts/plan-release.sh` plans it):
    except for the docs site, which is made of it). It refuses a
    release without such commits, and warns about a patch release with a breaking change (`feat(core)!: …` or a
    `BREAKING CHANGE:` footer). The run summary shows the plan.
-2. **CI** runs every `ci.yml` job on the exact event commit, plus the desktop jobs in `macos.yml` for desktop releases.
+2. **CI** runs, on the exact event commit, the `ci.yml` jobs that test what the released app is built from (the server image also
+   runs Go and the admin dashboard, the desktop app Go and omp, the CLI Go; a nightly runs every job), plus the desktop jobs in `macos.yml` for desktop releases.
    Successful tests are mandatory, including custom builds, unless the run was started with **Skip the tests**; then both
    jobs are skipped and the evidence records it. A dry run stops after the plan.
 3. **Tag**: the annotated tag on that commit; its message is the title and the changes, which the desktop app's Sparkle

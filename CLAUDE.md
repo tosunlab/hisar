@@ -298,7 +298,7 @@ the desktop and admin `themes.css`, from `assets/themes/themes.json`.
 ## Releases
 
 One run of Actions → Release per release (`gh workflow run release.yml -f app=<server|cli|desktop|extension|docs> -f type=<patch|minor|major|custom> [-f version=X.Y.Z]`):
-it plans the version (`scripts/plan-release.sh`), requires full CI on the exact release SHA and macOS tests for desktop,
+it plans the version (`scripts/plan-release.sh`), requires CI on the exact release SHA (the jobs that test what that app is built from; a nightly runs all of them) and macOS tests for desktop,
 pushes the `<app>-X.Y.Z` tag, and builds through `release-<app>.yml`. It attests every delivered file and the server and
 docs image digests, creates the GitHub prerelease, then verifies that evidence before approval-gated publication in
 `publish-<app>`. Dry runs only plan. Custom builds require the same tests and cannot publish. An extension release also has the Firefox add-on,

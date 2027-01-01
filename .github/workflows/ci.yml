@@ -1,14 +1,19 @@
 name: CI
 
-# Pull requests and manual runs test their event commit. Release calls this workflow with an empty baseRef to run every
-# job on the exact release SHA, even when no files changed since the previous release.
+# Pull requests and manual runs test their event commit. Release calls this workflow with an empty baseRef and its app to
+# run, on the exact release SHA, every job that tests what that app is built from (scripts/detect-app-changes.sh), even
+# when no files changed since the previous release; a manual run and a nightly run every job.
 on:
   pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
       baseRef:
-        description: The tag or commit to compare with; empty runs every job
+        description: The tag or commit to compare with; empty runs every job, or with releaseApp that app's jobs
+        type: string
+        default: ""
+      releaseApp:
+        description: The app a release with an empty baseRef tests (server, cli, desktop, extension or docs); empty for all
         type: string
         default: ""
 
@@ -63,6 +68,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.baseRef }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           IS_FORCED: ${{ github.event_name != 'pull_request' && inputs.baseRef == '' }}
+          RELEASE_APP: ${{ inputs.releaseApp }}
           WORKFLOW_FILE: .github/workflows/ci.yml
         run: scripts/detect-app-changes.sh
 
