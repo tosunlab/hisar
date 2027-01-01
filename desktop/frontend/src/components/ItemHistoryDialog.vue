@@ -122,7 +122,9 @@ function describeAuthor(version: ItemVersion): string {
           </span>
         </div>
       </div>
-      <p v-if="(shownVersion.detail.passkeys ?? []).length > 0" class="muted">Restoring a version keeps the item's current passkeys.</p>
+      <p v-if="(shownVersion.detail.passkeys ?? []).length > 0 || (shownVersion.detail.attachments ?? []).length > 0" class="muted">
+        Restoring a version keeps the item's current passkeys and attachments.
+      </p>
       <div v-if="isConfirmingRestore" class="confirm-restore" data-testid="item-version-confirm">
         <p>Restore this version? It becomes the current version of “{{ title }}” on all devices with access. The current version stays in the history.</p>
       </div>

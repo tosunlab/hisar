@@ -314,6 +314,7 @@ func TestIntegrationMobileFlow(t *testing.T) {
 		t.Errorf("items (without secrets) = %+v", items)
 	}
 	checkFavoriteFlow(t, hisar, personalID, saved.ID)
+	checkItemHistoryFlow(t, hisar, personalID, saved.ID)
 	checkVaultManagementAndExport(t, hisar, personalID, password)
 	type oneTimeCode struct {
 		Code      string `json:"code"`

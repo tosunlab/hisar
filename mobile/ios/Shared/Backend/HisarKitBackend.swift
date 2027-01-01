@@ -442,6 +442,18 @@ final class HisarKitBackend: VaultBackend {
         try decode(ItemDetail.self, from: callReturningText { hisar.convert(toSecureNote: vaultID, itemID: itemID, error: $0) })
     }
 
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList {
+        try decode(ItemVersionList.self, from: callReturningText { hisar.listAllItemVersion(vaultID, itemID: itemID, error: $0) })
+    }
+
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.getItemVersion(vaultID, itemID: itemID, revision: revision, error: $0) })
+    }
+
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.restoreItemVersion(vaultID, itemID: itemID, revision: revision, error: $0) })
+    }
+
     func getOneTimeCode(vaultID: String, itemID: String) throws -> OneTimeCode {
         try decode(OneTimeCode.self, from: callReturningText { hisar.getOneTimeCode(vaultID, itemID: itemID, error: $0) })
     }

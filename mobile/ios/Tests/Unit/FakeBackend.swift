@@ -31,6 +31,10 @@ class FakeBackend: VaultBackend {
     var deletePasskeyErrorMessage: String?
     /// Refuses attachment uploads with this message, as the server does for a full vault.
     var addAttachmentErrorMessage: String?
+    /// Each item's versions, oldest first, as the server keeps them: tests seed them, and saving or restoring an item
+    /// adds its new version. A version without an item is one sealed with a vault key this account doesn't have.
+    var allItemHistoryByItemID: [String: [FakeItemVersion]] = [:]
+    var listItemVersionErrorMessage: String?
     /// The content of each attachment, as the server would keep it.
     var allAttachmentContentByID: [String: Data] = [:]
     var attachmentProgressHandler: ((AttachmentProgress) -> Void)?
@@ -935,6 +939,86 @@ extension FakeBackend {
 
     func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?) {
         attachmentProgressHandler = handler
+    }
+}
+
+/// One version of an item as FakeBackend's server keeps it.
+struct FakeItemVersion {
+    var item: ItemDetail?
+    var revision: String
+    var updatedAt = "2026-12-01T09:00:00Z"
+    var updatedBy = "You"
+    var isDeleted = false
+
+    init(item: ItemDetail, updatedAt: String = "2026-12-01T09:00:00Z", updatedBy: String = "You") {
+        self.item = item
+        self.revision = item.revision
+        self.updatedAt = updatedAt
+        self.updatedBy = updatedBy
+    }
+
+    init(unavailableRevision: String, updatedAt: String = "2026-11-01T09:00:00Z") {
+        self.revision = unavailableRevision
+        self.updatedAt = updatedAt
+        self.updatedBy = ""
+    }
+}
+
+// Item history: versions come from allItemHistoryByItemID; restoring saves the version as a new current one, as core/app
+// does, keeping the item's passkeys and attachments.
+extension FakeBackend {
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList {
+        record("listAllItemVersion")
+        if let listItemVersionErrorMessage { throw BackendError(message: listItemVersionErrorMessage) }
+        let current = try getItem(vaultID: vaultID, itemID: itemID)
+        let allStored = allItemHistoryByItemID[itemID] ?? []
+        var allVersion: [ItemVersion] = []
+        for (index, stored) in allStored.enumerated() {
+            let older = allStored[..<index].last { $0.item != nil }?.item
+            var changed: [String] = []
+            if let item = stored.item, let older {
+                if item.title != older.title { changed.append("Title") }
+                if item.username != older.username { changed.append("Username") }
+                if item.password != older.password { changed.append("Password") }
+                if item.notes != older.notes { changed.append("Notes") }
+            }
+            allVersion.append(ItemVersion(
+                revision: stored.revision, updatedAt: stored.updatedAt, updatedBy: stored.updatedBy, title: stored.item?.title ?? "",
+                isCurrent: stored.revision == current.revision, isDeleted: stored.isDeleted, isUnavailable: stored.item == nil && !stored.isDeleted,
+                allChangedField: changed
+            ))
+        }
+        return ItemVersionList(allVersion: allVersion.reversed(), canRestore: canRestoreItemVersion(vaultID: vaultID))
+    }
+
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        record("getItemVersion")
+        try requireUnlocked()
+        guard let stored = allItemHistoryByItemID[itemID]?.first(where: { $0.revision == revision }) else {
+            throw BackendError(message: "Version not found; the server may no longer keep it")
+        }
+        guard let item = stored.item else { throw BackendError(message: "This version was saved with a vault key you don't have, so Hisar can't open it") }
+        return item
+    }
+
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        record("restoreItemVersion")
+        guard canRestoreItemVersion(vaultID: vaultID) else { throw BackendError(message: "Only owners and editors of this vault can restore a version") }
+        let current = try getItem(vaultID: vaultID, itemID: itemID)
+        guard current.revision != revision else { throw BackendError(message: "This version is already the current one") }
+        var restored = try getItemVersion(vaultID: vaultID, itemID: itemID, revision: revision)
+        restored.revision = UUID().uuidString
+        restored.allPasskey = current.allPasskey
+        restored.allAttachment = current.allAttachment
+        restored.isFavorite = current.isFavorite
+        replaceItem(vaultID: vaultID, item: restored)
+        allItemHistoryByItemID[itemID, default: []].append(FakeItemVersion(item: restored, updatedAt: "2026-12-02T09:00:00Z"))
+        return restored
+    }
+
+    private func canRestoreItemVersion(vaultID: String) -> Bool {
+        guard let vault = allVault.first(where: { $0.id == vaultID }) else { return false }
+        return vault.type == VaultSummary.typePersonal || vault.role != Member.vaultRoleReader
     }
 }
 

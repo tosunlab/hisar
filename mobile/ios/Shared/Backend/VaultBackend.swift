@@ -94,6 +94,12 @@ protocol VaultBackend: AnyObject {
     func listAllFavoriteItem() throws -> [FavoriteItem]
     func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool) throws
     func convertToSecureNote(vaultID: String, itemID: String) throws -> ItemDetail
+    /// The item's history, newest first, without values; every member of the vault can list it.
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList
+    /// One version of the item with its values, as getItem returns the current one.
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail
+    /// Saves a version's values as the item's new current version; the item keeps its passkeys and attachments.
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail
     func deleteUnreadableItem(vaultID: String, itemID: String, revision: String) throws
     func deleteUnreadableVault(vaultID: String, revision: String) throws
     func repairVaultName(vaultID: String, revision: String, name: String) throws -> VaultSummary
