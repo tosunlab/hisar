@@ -62,9 +62,9 @@ omp plugin and the Raycast extension. A change to the workflow runs every job, a
 `.github/workflows/caches.yml` runs on every push to `main`: it compiles every Go test and builds the Android app and both
 `HisarKit` builds, so main's caches hold what pull requests restore; a pull request saves a cache only when main has none for its
 key. Pushes queue rather than cancel each other, so the slowest job finishes, and the macOS HisarKit job may fail (no
-`xcode-27` runner) without failing the run. `cleanup-caches.yml` deletes a closed pull request's caches, which otherwise count
-against the repository's 10 GB and evict main's; it is its own workflow because `pull_request_target` failed to start as an
-event of `caches.yml`.
+`xcode-27` runner) without failing the run. `cleanup-caches.yml` deletes closed pull requests' caches, which otherwise count
+against the repository's 10 GB and evict main's, daily on a schedule: GitHub refuses `pull_request_target` on public
+repositories by default, so a workflow on that event never starts.
 Gradle's configuration cache is saved only with the repository secret `GRADLE_ENCRYPTION_KEY` (`openssl rand -base64 16`).
 
 The extension job installs dependencies once. Its Chromium tests build the Chrome and Firefox outputs, then the job lints

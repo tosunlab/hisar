@@ -3,8 +3,8 @@ name: Caches
 # A pull request restores the caches its base branch saved, and saves its own only when none matches. Every push to main
 # builds what the CI and macOS workflows cache, so pull requests start from main's caches instead of each saving a copy.
 # Each cache here must keep the key and path of the step it stands in for in ci.yml or macos.yml. A closed pull request's
-# caches are deleted by cleanup-caches.yml, a workflow of its own: as an event of this one, pull_request_target failed to
-# start on every run (a startup_failure before any job, with this workflow's macOS job in it).
+# caches are deleted by cleanup-caches.yml on a daily schedule: GitHub refuses pull_request_target on public repositories
+# by default, so the event this workflow used for it ended every run in startup_failure.
 #
 # Pushes to main queue rather than cancel each other: with merges minutes apart, cancelling left the macOS job, the
 # slowest, almost never finishing. GitHub keeps one run waiting, the newest, so a burst of merges builds the last once.
