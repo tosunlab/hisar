@@ -8,6 +8,7 @@ import (
 	"github.com/tryhisar/hisar/core/localstate"
 	"github.com/tryhisar/hisar/core/session"
 	"github.com/tryhisar/hisar/core/signin"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 const (
@@ -343,6 +344,9 @@ type ItemDetail struct {
 	// AndroidApps are the Android apps a login fills into, which the item stores among its URLs; URLs holds only its
 	// websites. SaveItem keeps the stored ones; AddAndroidApp and RemoveAndroidApp change them.
 	AndroidApps []ItemAndroidApp `json:"androidApps"`
+	// Attachments are the item's files, without their keys; SaveItem keeps them, and AddAttachment and RemoveAttachment
+	// change them.
+	Attachments []ItemAttachment `json:"attachments,omitempty"`
 	// CanConvertToSecureNote: a login with only notes and custom fields, which ConvertToSecureNote turns into a secure note.
 	CanConvertToSecureNote bool `json:"canConvertToSecureNote"`
 	// Card holds a credit card's values, which are stored as named custom fields; Fields then holds only the others.
@@ -500,6 +504,22 @@ type PasswordConfig struct {
 	Symbols bool `json:"symbols"`
 }
 
+// PassphraseConfig shapes a passphrase from the EFF large wordlist: Words words (3 to 20; 0 is the default 5) joined by
+// Separator, one of "-", ".", "_", " ", "," or "digit" (a random digit between each pair; "" is "-"), each capitalized
+// when Capitalize is set, with a random digit added to one word when Number is set.
+type PassphraseConfig struct {
+	Words      int    `json:"words"`
+	Separator  string `json:"separator"`
+	Capitalize bool   `json:"capitalize"`
+	Number     bool   `json:"number"`
+}
+
+// GeneratedPassphrase is a passphrase and the bits of randomness a passphrase of its shape holds.
+type GeneratedPassphrase struct {
+	Passphrase  string  `json:"passphrase"`
+	EntropyBits float64 `json:"entropyBits"`
+}
+
 type Clipboard interface {
 	SetText(text string) bool
 	GetText() (string, bool)
@@ -574,6 +594,9 @@ type Config struct {
 	OnLock func()
 	// OnRemoteChange runs after the backend synced a change another device made; the UI refreshes.
 	OnRemoteChange func()
+	// OnAttachmentProgress reports an attachment upload or download as it goes, at most about every 1 MiB and once at
+	// its end; nil reports nothing.
+	OnAttachmentProgress func(progress AttachmentProgress)
 	// OnShareLinksChange runs when one of the account's share links was created, viewed, used up or revoked.
 	OnShareLinksChange func()
 	// OnApprovalEvent hears approval-requested, approval-answered and approval-resolved; the iOS app lists phone approvals on them.
@@ -589,8 +612,14 @@ type Config struct {
 	FileSaver FileSaver
 	// FileOpener asks which file to open; it returns "" when the user cancels.
 	FileOpener FileOpener
+	// AttachmentFiles chooses the files the desktop attaches and where it saves them; nil where attachments are not
+	// offered (the phones, for now).
+	AttachmentFiles AttachmentFileChooser
 	// WebsiteIconFetcher fetches website icons; nil uses itemicon.NewFetcher, which asks the websites themselves.
 	WebsiteIconFetcher WebsiteIconFetcher
+	// BreachChecker checks Password health's passwords against known breaches when the device setting allows it; nil uses
+	// breach.NewClient, which asks haveibeenpwned.com.
+	BreachChecker watchtower.BreachChecker
 	// OnUpdateRequired runs on its own goroutine when the server starts refusing this version.
 	OnUpdateRequired func(requirement UpdateRequirement)
 	// ShowItem shows an item, or its editor, in the app's window for launcher.items.open; nil, as on the iPhone, refuses
@@ -612,6 +641,38 @@ type WebsiteIconFetcher interface {
 
 type FileSaver interface {
 	ChooseSavePath(defaultFileName string) (string, error)
+}
+
+// AttachmentFileChooser asks the user, in a native dialog, for a file to attach and for where to save one; "" when the
+// user cancels.
+type AttachmentFileChooser interface {
+	ChooseAttachmentToAdd() (string, error)
+	ChooseAttachmentSavePath(fileName string) (string, error)
+	// ConfirmDroppedFiles asks, in a native dialog the UI cannot answer for the user, whether to attach the files
+	// named to the item titled itemTitle.
+	ConfirmDroppedFiles(itemTitle string, fileNames []string) (bool, error)
+	// RevealFile shows a saved file in Finder or the file manager.
+	RevealFile(path string) error
+}
+
+// AttachmentProgress is how far an attachment upload or download of the item has come: Done of Total bytes. Direction
+// is "upload" or "download"; AttachmentID is empty while an upload has none yet.
+type AttachmentProgress struct {
+	VaultID      string `json:"vaultID"`
+	ItemID       string `json:"itemID"`
+	AttachmentID string `json:"attachmentID"`
+	Name         string `json:"name"`
+	Direction    string `json:"direction"`
+	Done         int64  `json:"done"`
+	Total        int64  `json:"total"`
+}
+
+// ItemAttachment is an attachment as the UI shows it: never its key.
+type ItemAttachment struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type FileOpener interface {

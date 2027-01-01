@@ -3,6 +3,7 @@ package cliprotocol
 import (
 	"github.com/tryhisar/hisar/core/export"
 	"github.com/tryhisar/hisar/core/session"
+	"github.com/tryhisar/hisar/core/watchtower"
 	"slices"
 )
 
@@ -75,6 +76,23 @@ type Item struct {
 	Passkeys           []Passkey `json:"passkeys,omitempty"`
 	PublicKey          string    `json:"publicKey,omitempty"`
 	Fingerprint        string    `json:"fingerprint,omitempty"`
+	// Attachments name the item's files, never their keys (FeatureAttachments).
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// Attachment is a file kept with an item, as items.get describes it.
+type Attachment struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// AttachmentDataResult answers attachments.read: the file's plaintext from the requested offset, empty at its end, and
+// the file's size.
+type AttachmentDataResult struct {
+	Data []byte `json:"data"`
+	Size int64  `json:"size"`
 }
 
 // ItemListResult answers items.list and items.read. Provenance, on items.read only, says where the items came from and
@@ -171,6 +189,11 @@ type ImportFailure struct {
 type Favorite struct {
 	VaultID string `json:"vaultID"`
 	ItemID  string `json:"itemID"`
+}
+
+// AuditResult is the answer to items.audit.
+type AuditResult struct {
+	Report watchtower.Report `json:"report"`
 }
 
 type FavoriteListResult struct {

@@ -176,6 +176,12 @@ func TestNewAndSignedOutStatus(t *testing.T) {
 	if password, err := hisar.GeneratePassword(24, true, true); err != nil || len(password) != 24 {
 		t.Errorf("generate: %q %v", password, err)
 	}
+	if generated, err := hisar.GeneratePassphrase(4, ".", true, false); err != nil || strings.Count(generated, ".") < 3 || !strings.Contains(generated, `"entropyBits":51.69`) {
+		t.Errorf("generate a passphrase: %s %v", generated, err)
+	}
+	if generated, err := hisar.GeneratePassphrase(2, "-", false, false); err == nil {
+		t.Errorf("two words accepted: %s", generated)
+	}
 	if strength, err := hisar.RatePassword("password1234"); err != nil || strength != `{"level":"weak","label":"Weak","bits":8}` {
 		t.Errorf("rate: %s %v", strength, err)
 	}

@@ -91,6 +91,20 @@ export interface AlwaysAgentAccessWhileLocked {
     "isEnabled": boolean;
 }
 
+/**
+ * AttachmentProgress is how far an attachment upload or download of the item has come: Done of Total bytes. Direction
+ * is "upload" or "download"; AttachmentID is empty while an upload has none yet.
+ */
+export interface AttachmentProgress {
+    "vaultID": string;
+    "itemID": string;
+    "attachmentID": string;
+    "name": string;
+    "direction": string;
+    "done": number;
+    "total": number;
+}
+
 export interface BrowserPairingRequest {
     "browser": string;
     "code": string;
@@ -237,6 +251,14 @@ export interface FavoriteItem {
     "vaultName": string;
     "vaultType": string;
     "item": ItemDetail;
+}
+
+/**
+ * GeneratedPassphrase is a passphrase and the bits of randomness a passphrase of its shape holds.
+ */
+export interface GeneratedPassphrase {
+    "passphrase": string;
+    "entropyBits": number;
 }
 
 /**
@@ -410,6 +432,16 @@ export interface ItemAndroidApp {
 }
 
 /**
+ * ItemAttachment is an attachment as the UI shows it: never its key.
+ */
+export interface ItemAttachment {
+    "id": string;
+    "name": string;
+    "size": number;
+    "createdAt": string;
+}
+
+/**
  * ItemCard is a card's values. Type is the brand saved with the card, which the user may choose; Brand is the one its
  * number points to. Lists show Type, or Brand when the card has no type.
  * Its billing address is in the embedded ItemAddress; BillingAddress is a one-line address saved before cards had one, kept
@@ -482,6 +514,12 @@ export interface ItemDetail {
      * websites. SaveItem keeps the stored ones; AddAndroidApp and RemoveAndroidApp change them.
      */
     "androidApps": ItemAndroidApp[] | null;
+
+    /**
+     * Attachments are the item's files, without their keys; SaveItem keeps them, and AddAttachment and RemoveAttachment
+     * change them.
+     */
+    "attachments"?: ItemAttachment[] | null;
 
     /**
      * CanConvertToSecureNote: a login with only notes and custom fields, which ConvertToSecureNote turns into a secure note.
@@ -698,6 +736,18 @@ export interface PairedBrowser {
     "browser": string;
     "pairedAt": string;
     "lastUsedAt": string;
+}
+
+/**
+ * PassphraseConfig shapes a passphrase from the EFF large wordlist: Words words (3 to 20; 0 is the default 5) joined by
+ * Separator, one of "-", ".", "_", " ", "," or "digit" (a random digit between each pair; "" is "-"), each capitalized
+ * when Capitalize is set, with a random digit added to one word when Number is set.
+ */
+export interface PassphraseConfig {
+    "words": number;
+    "separator": string;
+    "capitalize": boolean;
+    "number": boolean;
 }
 
 export interface PasswordConfig {

@@ -691,5 +691,5 @@ func describeEntry(title string) string {
 
 // describeAttachment is the reason for an attached file of an imported item, which stays behind in the export.
 func describeAttachment(fileName string) string {
-	return fmt.Sprintf("its attachment “%s” was not imported; Hisar does not store files", describeEntry(fileName))
+	return fmt.Sprintf("its attachment “%s” was not imported; attach the file to the item in Hisar", describeEntry(fileName))
 }

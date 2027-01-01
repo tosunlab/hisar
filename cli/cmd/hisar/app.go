@@ -176,6 +176,13 @@ func convertFromAppItem(appItem cliprotocol.Item) item.Item {
 	for _, passkey := range appItem.Passkeys {
 		vaultItem.Details.Passkeys = append(vaultItem.Details.Passkeys, item.Passkey{RelyingPartyID: passkey.RelyingPartyID, UserName: passkey.UserName})
 	}
+	// The app never sends an attachment's key: hisar reads and adds files through it.
+	for _, attachment := range appItem.Attachments {
+		createdAt, _ := time.Parse(time.RFC3339, attachment.CreatedAt)
+		vaultItem.Details.Attachments = append(vaultItem.Details.Attachments, item.Attachment{
+			ID: attachment.ID, Name: attachment.Name, Size: attachment.Size, CreatedAt: createdAt,
+		})
+	}
 	return vaultItem
 }
 

@@ -28,6 +28,7 @@ import type {
   LoginItemStatus,
   MasterPasswordFeedback,
   PasswordConfig,
+  PassphraseConfig,
   PasswordStrength,
   ShareInvitations,
   ShareLink,
@@ -311,6 +312,7 @@ let previewState = getInitialState();
 let previewSignedOutEmail = "alper@tryhisar.com";
 let isPreviewBiometricEnabled = new URLSearchParams(window.location.search).get("touchId") === "1";
 let previewAutoLockSeconds = 600;
+let previewBreachCheck = false;
 let previewSignedOutReason =
   previewParameter.get("signedOutReason") === "1"
     ? "This device was signed out. If your master password or Secret Key was changed on another device, sign in with the new one."
@@ -1613,6 +1615,29 @@ export const previewApi = {
   getWebsiteIcon: () => Promise.resolve(""),
   isWebsiteIconsEnabled: () => Promise.resolve(true),
   setWebsiteIconsEnabled: () => Promise.resolve(),
+  getPasswordHealth: () =>
+    resolveAfterDelay({
+      items: [
+        {
+          vaultId: "personal",
+          vaultName: "Personal",
+          itemId: "preview-weak",
+          title: "Router admin",
+          category: "login",
+          findings: [{ kind: "weak", message: "This password is easy to guess.", sharedWith: [] }],
+        },
+      ],
+      summary: { breached: 0, reused: 0, weak: 1, expired: 0, expiring: 0 },
+      itemCount: 12,
+      passwordCount: 9,
+      breachCheck: previewBreachCheck ? "checked" : "off",
+      unreadableItemCount: 0,
+    }),
+  isBreachCheckEnabled: () => Promise.resolve(previewBreachCheck),
+  setBreachCheckEnabled: (isEnabled: boolean) => {
+    previewBreachCheck = isEnabled;
+    return Promise.resolve();
+  },
   prepareItemIcon: () => Promise.reject(new Error("uploading icons needs the app")),
   setTheme: (appearance: string, color: string) => {
     previewTheme = { appearance, color };
@@ -1786,6 +1811,22 @@ export const previewApi = {
     const alphabet = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ" + (config.digits ? "23456789" : "") + (config.symbols ? "!@#$%^&*-_=+?" : "");
     const allRandom = crypto.getRandomValues(new Uint32Array(config.length || 24));
     return resolveAfterDelay(Array.from(allRandom, (random) => alphabet[random % alphabet.length]).join(""));
+  },
+  generatePassphrase: (config: PassphraseConfig) => {
+    // A preview stand-in for the EFF large wordlist the app draws from.
+    const words = ["abacus", "harbor", "lantern", "meadow", "pebble", "quartz", "saddle", "timber", "velvet", "willow"];
+    const wordCount = config.words || 5;
+    const allRandom = crypto.getRandomValues(new Uint32Array(wordCount * 2 + 2));
+    const chosen = Array.from({ length: wordCount }, (_, index) => {
+      const word = words[allRandom[index] % words.length];
+      return config.capitalize ? word[0].toUpperCase() + word.slice(1) : word;
+    });
+    if (config.number) chosen[allRandom[wordCount] % wordCount] += String(allRandom[wordCount + 1] % 10);
+    const separator = config.separator || "-";
+    const passphrase =
+      separator === "digit" ? chosen.reduce((joined, word, index) => joined + String(allRandom[wordCount + 2 + index - 1] % 10) + word) : chosen.join(separator);
+    const entropyBits = wordCount * Math.log2(7776) + (separator === "digit" ? (wordCount - 1) * Math.log2(10) : 0) + (config.number ? Math.log2(10 * wordCount) : 0);
+    return resolveAfterDelay({ passphrase, entropyBits });
   },
   generateSSHKey: (vaultID: string, title: string, keyType: SSHKeyType) => {
     if (!title.trim()) {

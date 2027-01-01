@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -314,6 +315,13 @@ func TestBrowserLogins(t *testing.T) {
 	generated, code := testBridge.sendRequest(browserprotocol.Request{Type: "password.generate", Token: token, Length: 30})
 	if code != "" || len(generated.(browserprotocol.PasswordResult).Password) != 30 {
 		t.Errorf("generate: %+v %s", generated, code)
+	}
+	generated, code = testBridge.sendRequest(browserprotocol.Request{Type: "passphrase.generate", Token: token, Words: 4, Separator: "_", Capitalize: true})
+	if passphrase, isPassphrase := generated.(browserprotocol.PassphraseResult); code != "" || !isPassphrase || strings.Count(passphrase.Passphrase, "_") < 3 || passphrase.EntropyBits < 51 {
+		t.Errorf("generate a passphrase: %+v %s", generated, code)
+	}
+	if _, code := testBridge.sendRequest(browserprotocol.Request{Type: "passphrase.generate", Token: token, Words: 30}); code != browserprotocol.ErrorInvalidRequest {
+		t.Errorf("thirty words: %s", code)
 	}
 	if _, code := testBridge.sendRequest(browserprotocol.Request{Type: "unlock", Token: token}); code != "" || testBridge.showCount < 2 {
 		t.Errorf("unlock: %s, window shown %d times", code, testBridge.showCount)

@@ -230,7 +230,7 @@ func convertProtonPassItem(entry protonPassItem, skipped *[]SkippedEntry) (item.
 	vaultItem := item.Item{Overview: item.Overview{Title: title}, Details: item.Details{Notes: notes}}
 	omissions := []string{}
 	if count := len(entry.Files); count > 0 {
-		omissions = append(omissions, countProtonPass(count, "its attached file was", "its %d attached files were")+" not imported; Hisar does not store files")
+		omissions = append(omissions, countProtonPass(count, "its attached file was not imported; attach it", "its %d attached files were not imported; attach them")+" to the item in Hisar")
 	}
 	switch entry.Data.Type {
 	case "login":

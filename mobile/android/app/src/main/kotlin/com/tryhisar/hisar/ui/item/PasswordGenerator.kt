@@ -43,10 +43,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tryhisar.hisar.app.AppModel
+import com.tryhisar.hisar.model.PassphraseSeparator
 import com.tryhisar.hisar.ui.components.FormRow
 import com.tryhisar.hisar.ui.components.FormSection
 import com.tryhisar.hisar.ui.components.LargeTitle
 import com.tryhisar.hisar.ui.components.RowDivider
+import com.tryhisar.hisar.ui.components.SegmentedControl
 import com.tryhisar.hisar.ui.components.ToolbarIconButton
 import com.tryhisar.hisar.ui.settings.ToggleRow
 import com.tryhisar.hisar.ui.theme.HisarTheme
@@ -54,6 +56,14 @@ import com.tryhisar.hisar.ui.theme.HisarType
 
 private const val MIN_LENGTH = 8
 private const val MAX_LENGTH = 64
+private const val MIN_WORDS = 3
+private const val MAX_WORDS = 20
+
+/** What the generator makes: a password of random characters or a passphrase of random words. */
+enum class GeneratorKind(val label: String) {
+    PASSWORD("Password"),
+    PASSPHRASE("Passphrase"),
+}
 
 /** The generator over the editor, as the iPhone's half-height sheet: Close leaves it, Use fills the password. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,17 +114,31 @@ fun StandalonePasswordGeneratorScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 /** The generated password with Regenerate and Copy, then the options; every change of an option makes a new password. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ColumnScope.PasswordGeneratorForm(model: AppModel, password: String, onPasswordChange: (String) -> Unit) {
+    var kind by remember { mutableStateOf(GeneratorKind.PASSWORD) }
     var length by remember { mutableIntStateOf(24) }
     var isDigitIncluded by remember { mutableStateOf(true) }
     var isSymbolIncluded by remember { mutableStateOf(true) }
+    var wordCount by remember { mutableIntStateOf(5) }
+    var separator by remember { mutableStateOf(PassphraseSeparator.HYPHEN) }
+    var isCapitalized by remember { mutableStateOf(false) }
+    var isNumberIncluded by remember { mutableStateOf(false) }
+    var entropyBits by remember { mutableStateOf(0.0) }
     var generation by remember { mutableIntStateOf(0) }
-    LaunchedEffect(length, isDigitIncluded, isSymbolIncluded, generation) {
-        model.itemEditor.generatePassword(length, isDigitIncluded, isSymbolIncluded)?.let(onPasswordChange)
+    LaunchedEffect(kind, length, isDigitIncluded, isSymbolIncluded, wordCount, separator, isCapitalized, isNumberIncluded, generation) {
+        when (kind) {
+            GeneratorKind.PASSWORD -> model.itemEditor.generatePassword(length, isDigitIncluded, isSymbolIncluded)?.let(onPasswordChange)
+            GeneratorKind.PASSPHRASE -> model.itemEditor.generatePassphrase(wordCount, separator, isCapitalized, isNumberIncluded)?.let {
+                onPasswordChange(it.passphrase)
+                entropyBits = it.entropyBits
+            }
+        }
     }
     FormSection {
+        FormRow {
+            SegmentedControl(GeneratorKind.entries, kind, { it.label }, { kind = it }, testTag = "generator-kind")
+        }
         FormRow(Modifier.heightIn(min = 44.dp)) {
             SelectionContainer {
                 Text(
@@ -128,55 +152,85 @@ private fun ColumnScope.PasswordGeneratorForm(model: AppModel, password: String,
             }
         }
         ItemPasswordStrengthMeter(model, password, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (kind == GeneratorKind.PASSPHRASE && entropyBits > 0) {
+            Text(
+                "${entropyBits.toInt()} bits of entropy",
+                style = HisarType.footnote,
+                color = HisarTheme.colors.secondaryLabel,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 8.dp)
+                    .testTag("generated-entropy"),
+            )
+        }
         RowDivider()
         EditorButtonRow("Regenerate", Icons.Filled.Refresh, onClick = { generation += 1 }, testTag = "generator-regenerate")
         RowDivider()
-        EditorButtonRow("Copy", Icons.Outlined.ContentCopy, onClick = { model.copyText(password, "Password") }, testTag = "generator-copy", enabled = password.isNotEmpty())
+        EditorButtonRow("Copy", Icons.Outlined.ContentCopy, onClick = { model.copyText(password, kind.label) }, testTag = "generator-copy", enabled = password.isNotEmpty())
     }
     FormSection(header = "Options") {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Length", style = HisarType.body, color = HisarTheme.colors.label)
-            val sliderColors = SliderDefaults.colors(
-                activeTrackColor = HisarTheme.colors.tint,
-                inactiveTrackColor = HisarTheme.colors.fill,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            )
-            Slider(
-                value = length.toFloat(),
-                onValueChange = { length = it.toInt() },
-                valueRange = MIN_LENGTH.toFloat()..MAX_LENGTH.toFloat(),
-                steps = MAX_LENGTH - MIN_LENGTH - 1,
-                colors = sliderColors,
-                thumb = { Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
-                track = { state ->
-                    SliderDefaults.Track(
-                        sliderState = state,
-                        colors = sliderColors,
-                        drawStopIndicator = null,
-                        drawTick = { _, _ -> },
-                        thumbTrackGapSize = 0.dp,
-                        trackInsideCornerSize = 0.dp,
-                        modifier = Modifier.height(4.dp),
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("generator-length")
-                    .semantics { contentDescription = "Length" },
-            )
-            Text("$length", style = HisarType.body, color = HisarTheme.colors.label, modifier = Modifier.testTag("generator-length-value"))
+        when (kind) {
+            GeneratorKind.PASSWORD -> {
+                CountSliderRow("Length", length, MIN_LENGTH, MAX_LENGTH, { length = it }, testTag = "generator-length")
+                RowDivider()
+                ToggleRow("Digits", isDigitIncluded, { isDigitIncluded = it }, testTag = "generator-digits")
+                RowDivider()
+                ToggleRow("Symbols", isSymbolIncluded, { isSymbolIncluded = it }, testTag = "generator-symbols")
+            }
+            GeneratorKind.PASSPHRASE -> {
+                CountSliderRow("Words", wordCount, MIN_WORDS, MAX_WORDS, { wordCount = it }, testTag = "generator-words")
+                RowDivider()
+                MenuPickerRow("Separator", PassphraseSeparator.entries, separator, { it.label }, { separator = it }, testTag = "generator-separator")
+                RowDivider()
+                ToggleRow("Capitalize", isCapitalized, { isCapitalized = it }, testTag = "generator-capitalize")
+                RowDivider()
+                ToggleRow("Number", isNumberIncluded, { isNumberIncluded = it }, testTag = "generator-number")
+            }
         }
-        RowDivider()
-        ToggleRow("Digits", isDigitIncluded, { isDigitIncluded = it }, testTag = "generator-digits")
-        RowDivider()
-        ToggleRow("Symbols", isSymbolIncluded, { isSymbolIncluded = it }, testTag = "generator-symbols")
     }
 }
 
+/** A labelled slider over a whole-number range with its value trailing, as the iPhone's Length and Words rows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountSliderRow(label: String, value: Int, minimum: Int, maximum: Int, onValueChange: (Int) -> Unit, testTag: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = HisarType.body, color = HisarTheme.colors.label)
+        val sliderColors = SliderDefaults.colors(
+            activeTrackColor = HisarTheme.colors.tint,
+            inactiveTrackColor = HisarTheme.colors.fill,
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent,
+        )
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onValueChange(it.toInt()) },
+            valueRange = minimum.toFloat()..maximum.toFloat(),
+            steps = maximum - minimum - 1,
+            colors = sliderColors,
+            thumb = { Box(Modifier.size(28.dp).shadow(3.dp, CircleShape).background(Color.White, CircleShape)) },
+            track = { state ->
+                SliderDefaults.Track(
+                    sliderState = state,
+                    colors = sliderColors,
+                    drawStopIndicator = null,
+                    drawTick = { _, _ -> },
+                    thumbTrackGapSize = 0.dp,
+                    trackInsideCornerSize = 0.dp,
+                    modifier = Modifier.height(4.dp),
+                )
+            },
+            modifier = Modifier
+                .weight(1f)
+                .testTag(testTag)
+                .semantics { contentDescription = label },
+        )
+        Text("$value", style = HisarType.body, color = HisarTheme.colors.label, modifier = Modifier.testTag("$testTag-value"))
+    }
+}

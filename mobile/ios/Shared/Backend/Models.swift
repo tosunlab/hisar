@@ -251,6 +251,8 @@ struct ItemDetail: Codable, Identifiable, Hashable {
     var allPasskey: [ItemPasskey]
     /// The Android apps a login fills into, linked on an Android phone; the backend keeps them when the item is saved.
     var allAndroidApp: [ItemAndroidApp]
+    /// The item's files, without their keys; the backend keeps them when the item is saved.
+    var allAttachment: [ItemAttachment] = []
     /// A login with nothing but notes and custom fields, which the backend can turn into a secure note.
     var canConvertToSecureNote: Bool
     /// A credit card's values, stored as named custom fields; allField then holds only the others. Summaries keep only the
@@ -287,6 +289,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         case allField = "fields"
         case allPasskey = "passkeys"
         case allAndroidApp = "androidApps"
+        case allAttachment = "attachments"
     }
 
     init(id: String = "", revision: String = "", category: String = ItemDetail.categoryLogin, title: String = "", username: String = "", allURL: [String] = [], allTag: [String] = [], password: String = "", notes: String = "", allField: [ItemField] = [], publicKey: String = "", fingerprint: String = "", keyType: String = "", oneTimePassword: String = "", hasOneTimePassword: Bool = false, allPasskey: [ItemPasskey] = [], allAndroidApp: [ItemAndroidApp] = [], canConvertToSecureNote: Bool = false, card: ItemCard? = nil, identity: ItemIdentity? = nil, isFavorite: Bool = false, apiCredential: ItemAPICredential? = nil, address: ItemAddress? = nil, softwareLicense: ItemSoftwareLicense? = nil, server: ItemServer? = nil, database: ItemDatabase? = nil, icon: ChosenIcon? = nil) {
@@ -339,6 +342,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         hasOneTimePassword = try container.decodeIfPresent(Bool.self, forKey: .hasOneTimePassword) ?? false
         allPasskey = try container.decodeIfPresent([ItemPasskey].self, forKey: .allPasskey) ?? []
         allAndroidApp = try container.decodeIfPresent([ItemAndroidApp].self, forKey: .allAndroidApp) ?? []
+        allAttachment = try container.decodeIfPresent([ItemAttachment].self, forKey: .allAttachment) ?? []
         canConvertToSecureNote = try container.decodeIfPresent(Bool.self, forKey: .canConvertToSecureNote) ?? false
         card = try container.decodeIfPresent(ItemCard.self, forKey: .card)
         identity = try container.decodeIfPresent(ItemIdentity.self, forKey: .identity)
@@ -1124,6 +1128,36 @@ struct LoginCredential: Codable, Equatable {
     }
 }
 
+/// A passphrase of words from the EFF large wordlist and the bits of randomness a passphrase of its shape holds.
+struct GeneratedPassphrase: Codable, Equatable {
+    var passphrase = ""
+    var entropyBits = 0.0
+}
+
+/// The separators a passphrase may use (core/item's PassphraseSeparators), the default first: "digit" puts a random digit
+/// between each pair of words.
+enum PassphraseSeparator: String, CaseIterable, Identifiable {
+    case hyphen = "-"
+    case period = "."
+    case underscore = "_"
+    case space = " "
+    case comma = ","
+    case digit
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hyphen: "Hyphen (-)"
+        case .period: "Period (.)"
+        case .underscore: "Underscore (_)"
+        case .space: "Space"
+        case .comma: "Comma (,)"
+        case .digit: "Random digit"
+        }
+    }
+}
+
 /// core/item's rating of a password for the strength meter: level is "" for an empty password, else "weak", "fair", "good"
 /// or "strong", and label is the word the meter shows.
 struct PasswordStrength: Codable, Equatable {
@@ -1206,6 +1240,43 @@ struct ItemPasskey: Codable, Hashable, Identifiable {
 
     var id: String { credentialID }
     var createdDate: Date? { ISO8601DateFormatter().date(from: createdAt) }
+}
+
+/// A file kept with an item, encrypted like the rest of it. The backend never hands its key to Swift.
+struct ItemAttachment: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var size: Int64
+    var createdAt: String
+
+    /// The largest file an item takes, and how many files.
+    static let maximumSize: Int64 = 100 * 1024 * 1024
+    static let maximumCount = 64
+
+    var formattedSize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
+
+    var createdDate: Date? { ISO8601DateFormatter().date(from: createdAt) }
+
+    func removalMessage(vault: VaultSummary?) -> String {
+        if vault?.type == VaultSummary.typePersonal {
+            return "It is removed from all your devices. It can't be undone."
+        }
+        return "It is removed from \(vault?.name ?? "this vault") for everyone with access to the vault. It can't be undone."
+    }
+}
+
+/// How far an attachment upload or download has come (core/app AttachmentProgress).
+struct AttachmentProgress: Codable, Hashable {
+    var vaultID: String
+    var itemID: String
+    var attachmentID: String
+    var name: String
+    var direction: String
+    var done: Int64
+    var total: Int64
+
+    var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 1 }
+    var isUpload: Bool { direction == "upload" }
 }
 
 struct ItemAndroidApp: Codable, Hashable, Identifiable {

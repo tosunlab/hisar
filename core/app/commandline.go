@@ -241,6 +241,8 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 		return nil, s.DeleteItem(request.VaultID, request.ItemID)
 	case cliprotocol.TypeImportItem:
 		return s.saveCommandLineImports(request.VaultID, request.ImportedItems, request.ImportScope)
+	case cliprotocol.TypeReadAttachment, cliprotocol.TypeAddAttachment, cliprotocol.TypeRemoveAttachment:
+		return bridge.answerAttachmentRequest(request)
 	case cliprotocol.TypeListFavorite:
 		favorites, err := s.ListFavoriteItems()
 		if err != nil {
@@ -318,6 +320,9 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 		return nil, s.RevokeDevice(request.DeviceID)
 	case cliprotocol.TypeResolveSecret:
 		return s.resolveSecrets(request.References)
+	case cliprotocol.TypeAudit:
+		report, err := s.GetPasswordHealth()
+		return cliprotocol.AuditResult{Report: report}, err
 	case cliprotocol.TypeCreateShareLink:
 		return bridge.createShareLink(request)
 	case cliprotocol.TypeListShareLink:
@@ -488,6 +493,11 @@ func convertToCommandLineItem(detail ItemDetail) cliprotocol.Item {
 	}
 	for _, passkey := range detail.Passkeys {
 		commandLineItem.Passkeys = append(commandLineItem.Passkeys, cliprotocol.Passkey{RelyingPartyID: passkey.RelyingPartyID, UserName: passkey.UserName})
+	}
+	for _, attachment := range detail.Attachments {
+		commandLineItem.Attachments = append(commandLineItem.Attachments, cliprotocol.Attachment{
+			ID: attachment.ID, Name: attachment.Name, Size: attachment.Size, CreatedAt: attachment.CreatedAt,
+		})
 	}
 	return commandLineItem
 }
