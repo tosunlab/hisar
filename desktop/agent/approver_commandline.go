@@ -39,6 +39,9 @@ func (approver *Approver) buildCommandLineEvent(requestID string, request clisoc
 	if request.ShareLink != nil {
 		applyShareLink(&event, request.ShareLink)
 	}
+	if request.ServiceAccount != nil {
+		applyServiceAccount(&event, request.ServiceAccount)
+	}
 	if request.Export != nil {
 		event.Action = "export all your vaults"
 		event.CommandLine = "Encrypted with an export passphrase · " + request.Export.Path
@@ -78,6 +81,31 @@ func applyShareLink(event *ApprovalEvent, shareLink *clisocket.ShareLinkDescript
 	event.CommandLine = shareLink.Detail
 	event.SecretNames, event.MoreSecretCount = limitSecretName(shareLink.FieldLabels)
 	event.Warning = shareLinkWarning
+}
+
+// applyServiceAccount says what a service account creation or grant lets its token read without the user (§5.12), in
+// the purpose sentence and the warning, which every phone shows, older ones included.
+func applyServiceAccount(event *ApprovalEvent, serviceAccount *clisocket.ServiceAccountDescription) {
+	name := truncateText(serviceAccount.Name, maximumSecretNameCount)
+	approvalSentence := "Its sign-ins don't wait for your approval."
+	if serviceAccount.IsApprovalRequired {
+		approvalSentence = "Each of its sign-ins waits for your approval."
+	}
+	if serviceAccount.IsCreating {
+		event.Action = fmt.Sprintf("create the service account “%s” that expires in %s", name, describeDays(serviceAccount.LifetimeDays))
+		event.Warning = "Its token can read every vault you give it, without you, until it expires or is deleted. " + approvalSentence
+		return
+	}
+	vaultName := truncateText(serviceAccount.VaultName, maximumSecretNameCount)
+	event.Action = fmt.Sprintf("give the service account “%s” the vault “%s”", name, vaultName)
+	event.Warning = fmt.Sprintf("Its token can then read %s without you until it expires or is deleted. %s", vaultName, approvalSentence)
+}
+
+func describeDays(days int) string {
+	if days == 1 {
+		return "1 day"
+	}
+	return fmt.Sprintf("%d days", days)
 }
 
 // listPhoneSecrets is the dialog's list of secrets as the phone shows it.

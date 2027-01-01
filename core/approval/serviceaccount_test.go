@@ -74,3 +74,23 @@ func TestServerVerifiesTheClearAnswerOfAServiceAccountRequest(t *testing.T) {
 		t.Error("the answer verified for another account")
 	}
 }
+
+// A Mac's command-line request to create a service account or give it a vault carries what the token will read in its
+// purpose and warning, which every phone shows (§5.12); the phone opens them unchanged and never offers to remember it.
+func TestServiceAccountChangeRequestReachesThePhoneDescribed(t *testing.T) {
+	keyset := createTestKeyset(t)
+	purpose := "create the service account “GitHub deploy” that expires in 90 days"
+	warning := "Its token can read every vault you give it, without you, until it expires or is deleted. Its sign-ins don't wait for your approval."
+	request := NewRequest(macDeviceID, "Alper's MacBook Pro", Description{Kind: KindCommandLine, AppName: "hisar in Terminal", Purpose: purpose, AppWarning: warning, TerminalName: "ttys003"}, testNow, MaximumLifetime)
+	sealedRequest, err := SealRequest(keyset, testAccountID, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := OpenRequest(keyset, testAccountID, request.RequestID, sealedRequest, phoneDeviceID, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened.Purpose != purpose || opened.AppWarning != warning || opened.RememberLabel != "" || opened.CommandLine != "" {
+		t.Errorf("opened %+v", opened.Description)
+	}
+}

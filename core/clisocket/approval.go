@@ -52,6 +52,18 @@ type ApprovalRequest struct {
 	CommandLine     []string
 	ShareLink       *ShareLinkDescription
 	Export          *ExportDescription
+	ServiceAccount  *ServiceAccountDescription
+}
+
+// ServiceAccountDescription is a service account being created, or given a vault (§5.12): what its token will read
+// without the user. LifetimeDays is set for a creation; VaultName for a grant. IsApprovalRequired says whether its
+// sign-ins wait for the user.
+type ServiceAccountDescription struct {
+	IsCreating         bool
+	Name               string
+	VaultName          string
+	LifetimeDays       int
+	IsApprovalRequired bool
 }
 
 // ExportDescription is an export of every vault to Path; IsPlain means the file is not encrypted.

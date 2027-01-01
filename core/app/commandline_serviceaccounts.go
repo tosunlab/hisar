@@ -31,6 +31,32 @@ func (bridge *CommandLineBridge) answerServiceAccountRequest(request *cliprotoco
 	return nil, false, nil
 }
 
+// DescribeServiceAccountGrant names the service account and vault of a service-accounts.grant request for the approval
+// window (clisocket.ServiceAccountDescriber); it returns an empty name when Hisar is locked or can't find them.
+func (bridge *CommandLineBridge) DescribeServiceAccountGrant(request *cliprotocol.Request) (string, string, bool) {
+	s := bridge.service
+	if s.GetStatus().State != StateUnlocked {
+		return "", "", false
+	}
+	accounts, err := s.ListServiceAccounts()
+	if err != nil {
+		return "", "", false
+	}
+	for _, account := range accounts {
+		if account.ID != request.ServiceAccountID {
+			continue
+		}
+		s.mutex.Lock()
+		vaultName := ""
+		if vault := s.vaultsByID[request.VaultID]; vault != nil {
+			vaultName = vault.Name
+		}
+		s.mutex.Unlock()
+		return account.Name, vaultName, account.RequireApproval
+	}
+	return "", "", false
+}
+
 // ConvertToCommandLineServiceAccount is shared with hisar's standalone backend.
 func ConvertToCommandLineServiceAccount(account session.ServiceAccount) cliprotocol.ServiceAccount {
 	result := cliprotocol.ServiceAccount{ID: account.ID, Name: account.Name, CreatedAt: account.CreatedAt, ExpiresAt: account.ExpiresAt,
