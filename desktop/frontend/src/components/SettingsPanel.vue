@@ -18,6 +18,7 @@ import AppearanceSection from "./AppearanceSection.vue";
 import BrowserExtensionSection from "./BrowserExtensionSection.vue";
 import CodingAgentsSection from "./CodingAgentsSection.vue";
 import CommandLineSection from "./CommandLineSection.vue";
+import ServiceAccountsSection from "./ServiceAccountsSection.vue";
 import DevicesSection from "./DevicesSection.vue";
 import ExportSection from "./ExportSection.vue";
 import HelpSection from "./HelpSection.vue";
@@ -246,6 +247,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", handleKeydown));
           <div v-show="displayedSection?.id === 'developer'" data-testid="settings-page-developer">
             <CommandLineSection />
             <CodingAgentsSection @review-approvals="reviewAgentApprovals" />
+            <ServiceAccountsSection />
           </div>
           <div v-show="displayedSection?.id === 'browser'" data-testid="settings-page-browser">
             <BrowserExtensionSection />

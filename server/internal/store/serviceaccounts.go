@@ -24,19 +24,20 @@ var (
 )
 
 type ServiceAccount struct {
-	ID         string
-	CreatedBy  string
-	EncName    []byte
-	Verifier   []byte
-	EncKeyset  []byte
-	KEMPub     []byte
-	SignPub    []byte
-	KEMSig     []byte
-	CreatorSig []byte
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	LastUsedAt *time.Time
-	Grants     []ServiceAccountGrant
+	ID              string
+	CreatedBy       string
+	EncName         []byte
+	Verifier        []byte
+	EncKeyset       []byte
+	KEMPub          []byte
+	SignPub         []byte
+	KEMSig          []byte
+	CreatorSig      []byte
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	LastUsedAt      *time.Time
+	Grants          []ServiceAccountGrant
+	RequireApproval bool
 }
 
 type ServiceAccountGrant struct {
@@ -77,10 +78,10 @@ func (s *Store) CreateServiceAccount(ctx context.Context, account *ServiceAccoun
 			return ErrServiceAccountBudget
 		}
 		_, err := transaction.Exec(ctx, `
-			INSERT INTO service_accounts (id, created_by, enc_name, verifier, enc_keyset, kem_pub, sign_pub, kem_sig, creator_sig, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+			INSERT INTO service_accounts (id, created_by, enc_name, verifier, enc_keyset, kem_pub, sign_pub, kem_sig, creator_sig, expires_at, require_approval)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			account.ID, account.CreatedBy, account.EncName, account.Verifier, account.EncKeyset, account.KEMPub, account.SignPub,
-			account.KEMSig, account.CreatorSig, account.ExpiresAt)
+			account.KEMSig, account.CreatorSig, account.ExpiresAt, account.RequireApproval)
 		if isUniqueViolation(err) {
 			return ErrExists
 		}
@@ -91,7 +92,7 @@ func (s *Store) CreateServiceAccount(ctx context.Context, account *ServiceAccoun
 // ListServiceAccounts returns the creator's service accounts with their grants, oldest first.
 func (s *Store) ListServiceAccounts(ctx context.Context, createdBy string) ([]ServiceAccount, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, created_by, enc_name, verifier, enc_keyset, kem_pub, sign_pub, kem_sig, creator_sig, created_at, expires_at, last_used_at
+		SELECT id::text, created_by, enc_name, verifier, enc_keyset, kem_pub, sign_pub, kem_sig, creator_sig, created_at, expires_at, last_used_at, require_approval
 		FROM service_accounts WHERE created_by = $1 ORDER BY created_at, id`, createdBy)
 	if err != nil {
 		return nil, err
@@ -126,7 +127,7 @@ func (s *Store) ListServiceAccounts(ctx context.Context, createdBy string) ([]Se
 func scanServiceAccount(row pgx.CollectableRow) (ServiceAccount, error) {
 	var account ServiceAccount
 	err := row.Scan(&account.ID, &account.CreatedBy, &account.EncName, &account.Verifier, &account.EncKeyset, &account.KEMPub,
-		&account.SignPub, &account.KEMSig, &account.CreatorSig, &account.CreatedAt, &account.ExpiresAt, &account.LastUsedAt)
+		&account.SignPub, &account.KEMSig, &account.CreatorSig, &account.CreatedAt, &account.ExpiresAt, &account.LastUsedAt, &account.RequireApproval)
 	return account, err
 }
 
@@ -135,7 +136,7 @@ func scanServiceAccount(row pgx.CollectableRow) (ServiceAccount, error) {
 func (s *Store) GetServiceAccountForSignIn(ctx context.Context, serviceAccountID string) (*ServiceAccount, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT sa.id::text, sa.created_by, sa.enc_name, sa.verifier, sa.enc_keyset, sa.kem_pub, sa.sign_pub, sa.kem_sig, sa.creator_sig,
-			sa.created_at, sa.expires_at, sa.last_used_at
+			sa.created_at, sa.expires_at, sa.last_used_at, sa.require_approval
 		FROM service_accounts sa JOIN accounts a ON a.id = sa.created_by
 		WHERE sa.id = $1 AND sa.expires_at > now() AND a.suspended_at IS NULL`, serviceAccountID)
 	if err != nil {
@@ -146,6 +147,25 @@ func (s *Store) GetServiceAccountForSignIn(ctx context.Context, serviceAccountID
 		return nil, convertNoRowsToNotFound(err)
 	}
 	return &account, nil
+}
+
+// RequireServiceAccountApproval turns approval on for the creator's service account; it is never turned off (§5.12).
+// It reports whether it was off before.
+func (s *Store) RequireServiceAccountApproval(ctx context.Context, createdBy, serviceAccountID string) (wasChanged bool, err error) {
+	err = s.runInTransaction(ctx, func(transaction pgx.Tx) error {
+		var wasRequired bool
+		if err := transaction.QueryRow(ctx, `SELECT require_approval FROM service_accounts WHERE id = $1 AND created_by = $2 FOR UPDATE`,
+			serviceAccountID, createdBy).Scan(&wasRequired); err != nil {
+			return convertNoRowsToNotFound(err)
+		}
+		if wasRequired {
+			return nil
+		}
+		wasChanged = true
+		_, err := transaction.Exec(ctx, `UPDATE service_accounts SET require_approval = true WHERE id = $1`, serviceAccountID)
+		return err
+	})
+	return wasChanged, err
 }
 
 // CreateServiceAccountSession stores a session for a service account that may still sign in, records its use and drops

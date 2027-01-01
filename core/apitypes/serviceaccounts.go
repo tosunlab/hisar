@@ -27,7 +27,17 @@ type CreateServiceAccountRequest struct {
 	Verifier  []byte             `json:"verifier"`
 	EncKeyset []byte             `json:"encKeyset"`
 	Keys      ServiceAccountKeys `json:"keys"`
+	// RequireApproval makes every sign-in wait for the creator's approval (§5.12).
+	RequireApproval bool `json:"requireApproval,omitempty"`
 }
+
+// UpdateServiceAccountRequest turns approval on; false is refused, since approval cannot be turned off (§5.12).
+type UpdateServiceAccountRequest struct {
+	RequireApproval bool `json:"requireApproval"`
+}
+
+// MaxServiceAccountContextLength bounds what a runner says about itself in a sign-in that waits for approval.
+const MaxServiceAccountContextLength = 256
 
 type ServiceAccountGrant struct {
 	VaultID       string    `json:"vaultId"`
@@ -44,6 +54,8 @@ type ServiceAccount struct {
 	LastUsedAt *time.Time            `json:"lastUsedAt,omitempty"`
 	Keys       ServiceAccountKeys    `json:"keys"`
 	Vaults     []ServiceAccountGrant `json:"vaults"`
+	// RequireApproval: every sign-in waits for the creator's approval.
+	RequireApproval bool `json:"requireApproval"`
 }
 
 type GrantServiceAccountVaultRequest struct {
@@ -54,12 +66,19 @@ type GrantServiceAccountVaultRequest struct {
 type ServiceAccountSignInRequest struct {
 	ServiceAccountID string `json:"serviceAccountId"`
 	AuthKey          []byte `json:"authKey"`
+	// Context is what the runner says about itself, shown to the approver; ApprovalRequestID claims an approved
+	// sign-in (§5.12).
+	Context           string `json:"context,omitempty"`
+	ApprovalRequestID string `json:"approvalRequestId,omitempty"`
 }
 
+// ServiceAccountSignInResponse is a session, or (202) the approval request the sign-in waits for, with nothing else.
 type ServiceAccountSignInResponse struct {
-	Token          string                    `json:"token"`
-	ExpiresAt      time.Time                 `json:"expiresAt"`
-	ServiceAccount ServiceAccountCredentials `json:"serviceAccount"`
+	Token             string                    `json:"token,omitempty"`
+	ExpiresAt         time.Time                 `json:"expiresAt"`
+	ServiceAccount    ServiceAccountCredentials `json:"serviceAccount"`
+	ApprovalRequestID string                    `json:"approvalRequestId,omitempty"`
+	ApprovalExpiresAt *time.Time                `json:"approvalExpiresAt,omitempty"`
 }
 
 // ServiceAccountCredentials are what a signed-in service account opens its keyset with and checks it against.

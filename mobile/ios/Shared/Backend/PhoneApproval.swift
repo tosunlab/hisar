@@ -6,6 +6,8 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     static let kindSSH = "ssh"
     static let kindCommandLine = "cli"
     static let kindLauncher = "launcher"
+    // kindServiceAccount is a service account's sign-in, which the server asks about for the user's own service account.
+    static let kindServiceAccount = "service-account"
     static let eventRequested = "approval-requested"
     static let eventAnswered = "approval-answered"
     static let eventResolved = "approval-resolved"
@@ -43,8 +45,15 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     // commandLineLifetime is how long approving a command-line request also lets its terminal, app or connection use
     // Hisar, as the Mac words it ("until 10 minutes after …"); empty from an older Mac and for a request approved once.
     var commandLineLifetime: String
+    // serviceAccountName, vaultNames and context describe a service account's sign-in: the name the user gave it, the
+    // vaults it would read, and what the runner says about itself, which nothing proves.
+    var serviceAccountName: String = ""
+    var vaultNames: [String] = []
+    var context: String = ""
 
     var id: String { requestID }
+
+    var isServiceAccount: Bool { kind == Self.kindServiceAccount }
 
     var isRememberable: Bool { !rememberLabel.isEmpty }
 
@@ -58,6 +67,7 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
         case requesterDeviceName, createdAt, expiresAt, kind, appName, purpose, host, commandLine, repositoryPath, projectPath, keyName, isForwarded, forwardedFromHost, terminalName, secrets, appIcon, appWarning, rememberLabel, isRememberedByDefault
         case allowance
         case commandLineLifetime = "lifetime"
+        case serviceAccountName, vaultNames, context
     }
 
     init(requestID: String, requesterDeviceName: String, createdAt: String = "", expiresAt: String, kind: String, appName: String, purpose: String, host: String = "", commandLine: String = "", repositoryPath: String = "", projectPath: String = "", keyName: String = "", isForwarded: Bool = false, forwardedFromHost: String = "", terminalName: String = "", secrets: [String] = [], appIcon: Data? = nil, appWarning: String = "", allowance: String = "", rememberLabel: String = "", isRememberedByDefault: Bool = false, commandLineLifetime: String = "") {
@@ -109,6 +119,9 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
         rememberLabel = try container.decodeIfPresent(String.self, forKey: .rememberLabel) ?? ""
         isRememberedByDefault = try container.decodeIfPresent(Bool.self, forKey: .isRememberedByDefault) ?? false
         commandLineLifetime = try container.decodeIfPresent(String.self, forKey: .commandLineLifetime) ?? ""
+        serviceAccountName = try container.decodeIfPresent(String.self, forKey: .serviceAccountName) ?? ""
+        vaultNames = try container.decodeIfPresent([String].self, forKey: .vaultNames) ?? []
+        context = try container.decodeIfPresent(String.self, forKey: .context) ?? ""
     }
 
     var expiryDate: Date? { Self.parseDate(expiresAt) }
@@ -116,12 +129,17 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     var macName: String { requesterDeviceName.isEmpty ? "your Mac" : requesterDeviceName }
 
     var summary: String {
+        if isServiceAccount {
+            return "\(macName) wants to sign in and read secrets"
+        }
         let requester = isForwarded ? (forwardedFromHost.isEmpty ? "Another computer" : forwardedFromHost) : appName
         return "\(requester) wants to \(purpose)"
     }
 
     var bannerTitle: String {
         switch kind {
+        case Self.kindServiceAccount:
+            return "Service account “\(macName)” is asking to sign in"
         case Self.kindCommandLine:
             return "\(macName) is asking to use Hisar from the command line"
         case Self.kindLauncher:
@@ -135,6 +153,9 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     // and a command-line approval lasts as long as commandLineLifetime says. A launcher request that names secrets is a
     // share link, which is approved once like any other request.
     var lifetime: String {
+        if isServiceAccount {
+            return "Up to 1 hour"
+        }
         if kind == Self.kindLauncher {
             return secrets.isEmpty ? "Until Hisar locks on \(macName)" : ""
         }
@@ -142,6 +163,9 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     }
 
     var approvalNote: String {
+        if isServiceAccount {
+            return "Approving lets this one sign-in read these vaults for up to 1 hour. Deny it if you did not start it."
+        }
         if kind == Self.kindLauncher && !lifetime.isEmpty {
             return "Approving lets \(appName) use Hisar until it locks on your Mac; it does not unlock Hisar there."
         }
@@ -152,6 +176,9 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     }
 
     var detailLine: String {
+        if isServiceAccount {
+            return vaultNames.isEmpty ? "No vaults" : vaultNames.joined(separator: ", ")
+        }
         if !keyName.isEmpty {
             return "with “\(keyName)”"
         }
@@ -174,6 +201,8 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
 
     var systemImage: String {
         switch kind {
+        case Self.kindServiceAccount:
+            return "server.rack"
         case Self.kindCommandLine:
             return "apple.terminal"
         case Self.kindLauncher:
@@ -186,6 +215,14 @@ struct PhoneApproval: Codable, Equatable, Identifiable {
     var allDetailRow: [DetailRow] {
         let appRow = DetailRow(label: "App", value: appName, isMonospaced: false)
         let secretRow = DetailRow(label: "Secrets", value: secrets.joined(separator: "\n"), isMonospaced: false)
+        if isServiceAccount {
+            return [
+                DetailRow(label: "Vaults", value: vaultNames.joined(separator: "\n"), isMonospaced: false),
+                DetailRow(label: "IP address", value: host, isMonospaced: true),
+                DetailRow(label: "Reported by the runner", value: context, isMonospaced: false),
+                DetailRow(label: "Lasts", value: lifetime, isMonospaced: false),
+            ].filter { !$0.value.isEmpty }
+        }
         // The sheet shows appWarning as a notice of its own, above these rows.
         let allCandidate = kind == Self.kindLauncher ? [
             appRow,

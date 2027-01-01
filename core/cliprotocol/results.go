@@ -432,12 +432,13 @@ type OrganizationKeysResult struct {
 // ServiceAccount is one of the user's service accounts (§5.12); Vaults are the vaults it reads, each with the key
 // generation it was given.
 type ServiceAccount struct {
-	ID         string                `json:"id"`
-	Name       string                `json:"name"`
-	CreatedAt  time.Time             `json:"createdAt"`
-	ExpiresAt  time.Time             `json:"expiresAt"`
-	LastUsedAt *time.Time            `json:"lastUsedAt,omitempty"`
-	Vaults     []ServiceAccountVault `json:"vaults"`
+	ID              string                `json:"id"`
+	Name            string                `json:"name"`
+	CreatedAt       time.Time             `json:"createdAt"`
+	ExpiresAt       time.Time             `json:"expiresAt"`
+	LastUsedAt      *time.Time            `json:"lastUsedAt,omitempty"`
+	Vaults          []ServiceAccountVault `json:"vaults"`
+	RequireApproval bool                  `json:"requireApproval"`
 }
 
 type ServiceAccountVault struct {

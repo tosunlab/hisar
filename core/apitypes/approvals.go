@@ -41,6 +41,8 @@ type PendingApproval struct {
 	RequesterDeviceID string    `json:"requesterDeviceId"`
 	CreatedAt         time.Time `json:"createdAt"`
 	ExpiresAt         time.Time `json:"expiresAt"`
+	// ServiceAccountID is set for a request the server wrote for a service account's sign-in (§5.12).
+	ServiceAccountID string `json:"serviceAccountId,omitempty"`
 }
 
 // Approval is one request with its answer; SealedAnswer is nil until a device answered.
@@ -50,8 +52,25 @@ type Approval struct {
 	SealedAnswer  []byte    `json:"sealedAnswer"`
 	IsResolved    bool      `json:"isResolved"`
 	ExpiresAt     time.Time `json:"expiresAt"`
+	// ServiceAccountID is set for a request the server wrote for a service account's sign-in (§5.12).
+	ServiceAccountID string `json:"serviceAccountId,omitempty"`
 }
 
 type AnswerApprovalRequest struct {
 	SealedAnswer []byte `json:"sealedAnswer"`
+	// ServiceAccountAnswer is the signed answer in the clear, required for a service-account request and refused for
+	// every other one, so the server can check the creator's decision itself (§5.12).
+	ServiceAccountAnswer *ApprovalAnswer `json:"serviceAccountAnswer,omitempty"`
+}
+
+// ApprovalAnswer is a device's signed answer (§9.9), the JSON of approval.Answer.
+type ApprovalAnswer struct {
+	RequestID           string `json:"requestId"`
+	Decision            string `json:"decision"`
+	AnsweringDeviceID   string `json:"answeringDeviceId"`
+	AnsweringDeviceName string `json:"answeringDeviceName"`
+	AnsweredAt          string `json:"answeredAt"`
+	RequestHash         []byte `json:"requestHash"`
+	Signature           []byte `json:"signature"`
+	IsRemembered        *bool  `json:"isRemembered,omitempty"`
 }

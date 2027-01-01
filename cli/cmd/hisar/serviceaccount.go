@@ -21,7 +21,7 @@ import (
 	"github.com/tryhisar/hisar/core/watchtower"
 )
 
-const serviceAccountUsage = "create <name> [--expires-in days] [-v vault]... | list | grant <account> <vault> | revoke <account> <vault> | delete <account> [-y]"
+const serviceAccountUsage = "create <name> [--expires-in days] [--require-approval] [-v vault]... | list | grant <account> <vault> | revoke <account> <vault> | require-approval <account> | delete <account> [-y]"
 
 // serviceAccountCommandNames are the commands that work with HISAR_SERVICE_ACCOUNT_TOKEN set: the ones that only read.
 var serviceAccountCommandNames = []string{"whoami", "vaults", "ls", "get", "read", "run", "generate"}
@@ -38,6 +38,48 @@ func refuseAsServiceAccount(commandName string) error {
 	}
 	return fmt.Errorf("`hisar %s` is not available to a service account, which only reads secrets (hisar %s); unset %s to use your own account",
 		commandName, strings.Join(serviceAccountCommandNames[:6], ", "), apitypes.ServiceAccountTokenEnvironment)
+}
+
+// describeRunner says where hisar runs, for the person who approves a service account's sign-in: the CI provider,
+// repository, workflow and run, from the variables CI providers set. The runner says it; nothing proves it.
+func describeRunner() string {
+	parts := []string{}
+	add := func(label, value string) {
+		if value = strings.TrimSpace(value); value != "" {
+			parts = append(parts, label+value)
+		}
+	}
+	switch {
+	case os.Getenv("GITHUB_ACTIONS") == "true":
+		add("", "GitHub Actions")
+		add("", os.Getenv("GITHUB_REPOSITORY"))
+		add("workflow ", os.Getenv("GITHUB_WORKFLOW"))
+		add("run ", os.Getenv("GITHUB_RUN_ID"))
+		add("by ", os.Getenv("GITHUB_ACTOR"))
+	case os.Getenv("GITLAB_CI") == "true":
+		add("", "GitLab CI")
+		add("", os.Getenv("CI_PROJECT_PATH"))
+		add("job ", os.Getenv("CI_JOB_NAME"))
+		add("pipeline ", os.Getenv("CI_PIPELINE_ID"))
+	case os.Getenv("BUILDKITE") == "true":
+		add("", "Buildkite")
+		add("", os.Getenv("BUILDKITE_PIPELINE_SLUG"))
+		add("build ", os.Getenv("BUILDKITE_BUILD_NUMBER"))
+	case os.Getenv("CIRCLECI") == "true":
+		add("", "CircleCI")
+		add("", os.Getenv("CIRCLE_PROJECT_REPONAME"))
+		add("build ", os.Getenv("CIRCLE_BUILD_NUM"))
+	case os.Getenv("CI") != "":
+		add("", "CI")
+	}
+	if host, err := os.Hostname(); err == nil {
+		add("host ", host)
+	}
+	text := strings.Join(parts, " · ")
+	if len(text) > apitypes.MaxServiceAccountContextLength {
+		text = text[:apitypes.MaxServiceAccountContextLength]
+	}
+	return text
 }
 
 // serviceAccountBackend is hisar signed in with a service account token (§5.12): it never uses the app or the state
@@ -59,7 +101,12 @@ func (access *serviceAccountBackend) requireSession(ctx context.Context) error {
 		return err
 	}
 	defer token.Wipe()
-	signedIn, err := session.SignInServiceAccount(ctx, createClient(token.ServerURL), token)
+	signedIn, err := session.SignInServiceAccountWithOptions(ctx, createClient(token.ServerURL), token, session.ServiceAccountSignInOptions{
+		Context: describeRunner(),
+		OnWaiting: func(expiresAt time.Time) {
+			fmt.Fprintf(standardError(), "This service account requires approval. Waiting until %s for its creator to approve this sign-in on their iPhone or Mac...\n", expiresAt.Local().Format("15:04:05"))
+		},
+	})
 	if err != nil {
 		return err
 	}
@@ -283,7 +330,10 @@ func (*serviceAccountBackend) completeOrganizationKeys(context.Context) (cliprot
 func (*serviceAccountBackend) listServiceAccounts(context.Context) ([]cliprotocol.ServiceAccount, error) {
 	return nil, errReadOnly
 }
-func (*serviceAccountBackend) createServiceAccount(context.Context, string, int) (cliprotocol.ServiceAccountCreatedResult, error) {
+func (*serviceAccountBackend) requireServiceAccountApproval(context.Context, string) error {
+	return errReadOnly
+}
+func (*serviceAccountBackend) createServiceAccount(context.Context, string, int, bool) (cliprotocol.ServiceAccountCreatedResult, error) {
 	return cliprotocol.ServiceAccountCreatedResult{}, errReadOnly
 }
 func (*serviceAccountBackend) grantServiceAccount(context.Context, string, string) error {
@@ -406,6 +456,23 @@ func runServiceAccount(ctx context.Context, access backend, flags *flag.FlagSet,
 		}
 		fmt.Fprintf(standardError(), "%s can no longer read %s.\n", serviceAccount.Name, vault.Name)
 		return reportServiceAccountRotation(result)
+	case "require-approval":
+		positionals, err := parse(flags, args)
+		if err != nil {
+			return err
+		}
+		if len(positionals) != 1 {
+			return errUsage
+		}
+		serviceAccount, err := findServiceAccount(ctx, access, positionals[0])
+		if err != nil {
+			return err
+		}
+		if err := access.requireServiceAccountApproval(ctx, serviceAccount.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(standardError(), "Every sign-in of %s now waits for your approval on your iPhone or Mac. This can't be turned off.\n", serviceAccount.Name)
+		return nil
 	case "delete", "rm":
 		isConfirmed := flags.Bool("y", false, "delete without asking")
 		positionals, err := parse(flags, args)
@@ -440,6 +507,7 @@ func runServiceAccount(ctx context.Context, access backend, flags *flag.FlagSet,
 
 func runCreateServiceAccount(ctx context.Context, access backend, flags *flag.FlagSet, args []string) error {
 	lifetimeDays := flags.Int("expires-in", int(apitypes.DefaultServiceAccountLifetime/(24*time.Hour)), "days until the service account expires (1 to 366)")
+	isApprovalRequired := flags.Bool("require-approval", false, "make every sign-in wait for your approval on your iPhone or Mac")
 	vaultNames := repeatedFlag{}
 	flags.Var(&vaultNames, "v", "a vault to give it (repeatable)")
 	positionals, err := parse(flags, args)
@@ -460,7 +528,7 @@ func runCreateServiceAccount(ctx context.Context, access backend, flags *flag.Fl
 		}
 		vaults = append(vaults, vault)
 	}
-	created, err := access.createServiceAccount(ctx, positionals[0], *lifetimeDays)
+	created, err := access.createServiceAccount(ctx, positionals[0], *lifetimeDays, *isApprovalRequired)
 	if err != nil {
 		return err
 	}
@@ -492,7 +560,7 @@ func listServiceAccounts(ctx context.Context, access backend) error {
 		}
 	}
 	writer := newTableWriter(os.Stdout)
-	fmt.Fprintln(writer, "NAME\tEXPIRES\tLAST USED\tVAULTS\tID")
+	fmt.Fprintln(writer, "NAME\tEXPIRES\tLAST USED\tAPPROVAL\tVAULTS\tID")
 	for _, account := range accounts {
 		expires := account.ExpiresAt.Local().Format("2006-01-02")
 		if !account.ExpiresAt.After(time.Now()) {
@@ -506,7 +574,11 @@ func listServiceAccounts(ctx context.Context, access backend) error {
 		for _, grant := range account.Vaults {
 			names = append(names, cmp.Or(vaultNames[grant.VaultID], grant.VaultID))
 		}
-		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\n", account.Name, expires, lastUsed, strings.Join(names, ", "), account.ID)
+		approvalText := "not required"
+		if account.RequireApproval {
+			approvalText = "required"
+		}
+		fmt.Fprintf(writer, "%s\t%s\t%s\t%s\t%s\t%s\n", account.Name, expires, lastUsed, approvalText, strings.Join(names, ", "), account.ID)
 	}
 	return writer.Flush()
 }

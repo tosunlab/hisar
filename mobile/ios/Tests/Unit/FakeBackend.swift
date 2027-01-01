@@ -75,6 +75,9 @@ class FakeBackend: VaultBackend {
     var onListAllPendingApproval: (() -> Void)?
     var allApprovalAnswer: [String] = []
     var allDevice: [Device] = []
+    var allServiceAccount: [ServiceAccount] = []
+    var serviceAccountErrorMessage: String?
+    var lastCreatedServiceAccountRequest: (name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String])?
     var deviceListError: String?
     var isMacApprovalAllowedValue = true
     var isExactHostMatchValue = false
@@ -1129,6 +1132,55 @@ extension FakeBackend {
         guard let device = allDevice.first(where: { $0.id == deviceID }) else { throw BackendError(message: "this device is already signed out") }
         guard !device.isCurrent else { throw BackendError(message: "sign out this device instead") }
         allDevice.removeAll { $0.id == deviceID }
+    }
+
+    func listAllServiceAccount() throws -> [ServiceAccount] {
+        record("listAllServiceAccount")
+        try requireUnlocked()
+        if let serviceAccountErrorMessage { throw BackendError(message: serviceAccountErrorMessage) }
+        return allServiceAccount
+    }
+
+    func createServiceAccount(name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String]) throws -> CreatedServiceAccount {
+        record("createServiceAccount")
+        try requireUnlocked()
+        if let serviceAccountErrorMessage { throw BackendError(message: serviceAccountErrorMessage) }
+        lastCreatedServiceAccountRequest = (name, lifetimeDays, isApprovalRequired, vaultIDs)
+        let vaults = vaultIDs.map { vaultID in ServiceAccount.Vault(vaultID: vaultID, vaultName: allVault.first { $0.id == vaultID }?.name ?? "") }
+        let serviceAccount = ServiceAccount(id: "service-account-\(allServiceAccount.count + 1)", name: name, expiresAt: "2027-04-01T00:00:00Z", requireApproval: isApprovalRequired, vaults: vaults)
+        allServiceAccount.append(serviceAccount)
+        return CreatedServiceAccount(serviceAccount: serviceAccount, token: "hisar_sa1.\(serviceAccount.id).secret.server")
+    }
+
+    func grantServiceAccountVault(serviceAccountID: String, vaultID: String) throws {
+        record("grantServiceAccountVault")
+        try requireUnlocked()
+        guard let index = allServiceAccount.firstIndex(where: { $0.id == serviceAccountID }) else { throw BackendError(message: "service account not found") }
+        allServiceAccount[index].vaults.removeAll { $0.vaultID == vaultID }
+        allServiceAccount[index].vaults.append(ServiceAccount.Vault(vaultID: vaultID, vaultName: allVault.first { $0.id == vaultID }?.name ?? ""))
+    }
+
+    func revokeServiceAccountVault(serviceAccountID: String, vaultID: String) throws -> ServiceAccountRevocation {
+        record("revokeServiceAccountVault")
+        try requireUnlocked()
+        guard let index = allServiceAccount.firstIndex(where: { $0.id == serviceAccountID }) else { throw BackendError(message: "service account not found") }
+        allServiceAccount[index].vaults.removeAll { $0.vaultID == vaultID }
+        return ServiceAccountRevocation(rotatedCount: 1)
+    }
+
+    func deleteServiceAccount(serviceAccountID: String) throws -> ServiceAccountRevocation {
+        record("deleteServiceAccount")
+        try requireUnlocked()
+        let rotatedCount = allServiceAccount.first { $0.id == serviceAccountID }?.vaults.count ?? 0
+        allServiceAccount.removeAll { $0.id == serviceAccountID }
+        return ServiceAccountRevocation(rotatedCount: rotatedCount)
+    }
+
+    func requireServiceAccountApproval(serviceAccountID: String) throws {
+        record("requireServiceAccountApproval")
+        try requireUnlocked()
+        guard let index = allServiceAccount.firstIndex(where: { $0.id == serviceAccountID }) else { throw BackendError(message: "service account not found") }
+        allServiceAccount[index].requireApproval = true
     }
 
 

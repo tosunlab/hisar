@@ -900,7 +900,7 @@ func (access *standaloneBackend) listServiceAccounts(ctx context.Context) ([]cli
 	return result, nil
 }
 
-func (access *standaloneBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int) (cliprotocol.ServiceAccountCreatedResult, error) {
+func (access *standaloneBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int, isApprovalRequired bool) (cliprotocol.ServiceAccountCreatedResult, error) {
 	if err := access.requireSession(ctx); err != nil {
 		return cliprotocol.ServiceAccountCreatedResult{}, err
 	}
@@ -908,11 +908,18 @@ func (access *standaloneBackend) createServiceAccount(ctx context.Context, name 
 	if lifetimeDays != 0 {
 		lifetime = time.Duration(lifetimeDays) * 24 * time.Hour
 	}
-	created, err := access.unlockedSession.CreateServiceAccount(ctx, name, lifetime)
+	created, err := access.unlockedSession.CreateServiceAccount(ctx, name, lifetime, isApprovalRequired)
 	if err != nil {
 		return cliprotocol.ServiceAccountCreatedResult{}, err
 	}
 	return cliprotocol.ServiceAccountCreatedResult{ServiceAccount: app.ConvertToCommandLineServiceAccount(created.ServiceAccount), Token: created.Token}, nil
+}
+
+func (access *standaloneBackend) requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	if err := access.requireSession(ctx); err != nil {
+		return err
+	}
+	return access.unlockedSession.RequireServiceAccountApproval(ctx, serviceAccountID)
 }
 
 func (access *standaloneBackend) grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error {

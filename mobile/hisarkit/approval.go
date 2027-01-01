@@ -1,27 +1,51 @@
 package hisarkit
 
 import (
+	"slices"
+
 	"github.com/tryhisar/hisar/core/app"
+	"github.com/tryhisar/hisar/core/approval"
 )
 
 // ListAllPendingApproval returns the requests other devices of the account are waiting on ([]app.PhoneApprovalRequest) as JSON.
 func (hisar *Hisar) ListAllPendingApproval() (string, error) {
 	if !hisar.IsMacApprovalAllowed() {
-		return "[]", nil
+		if !isServiceAccountApprovalListed {
+			return "[]", nil
+		}
+		// Service accounts' sign-ins still come through: no Mac is asking (§5.12). When they can't be listed (locked,
+		// signed out, offline), the list stays empty as it always was with approving turned off.
+		requests, err := hisar.service.ListServiceAccountApprovals()
+		if err != nil {
+			return "[]", nil
+		}
+		return encodeJSON(requests, nil)
 	}
-	return encodeJSON(app.ListPendingPhoneApprovals(hisar.service))
+	requests, err := app.ListPendingPhoneApprovals(hisar.service)
+	if err != nil {
+		return "", err
+	}
+	if !isServiceAccountApprovalListed {
+		requests = slices.DeleteFunc(requests, func(request app.PhoneApprovalRequest) bool { return request.Kind == approval.KindServiceAccount })
+	}
+	return encodeJSON(requests, nil)
 }
 
 // ApproveApproval asks for biometrics, then signs and sends the approval with the sheet's remember switch.
 func (hisar *Hisar) ApproveApproval(requestID string, isRemembered bool) error {
-	if !hisar.IsMacApprovalAllowed() {
+	isServiceAccount := hisar.isServiceAccountApproval(requestID)
+	if !hisar.IsMacApprovalAllowed() && !isServiceAccount {
 		return errMacApprovalDisabled
 	}
 	if hisar.biometric == nil || !hisar.biometric.IsAvailable() {
 		return errBiometricUnavailable
 	}
+	reason := "approve this request from your Mac"
+	if isServiceAccount {
+		reason = "approve this service account's sign-in"
+	}
 	if err := app.NewApprovalUnlocker(hisar.service, nil).ConfirmWithTouchID(func() error {
-		return hisar.biometric.Authenticate("approve this request from your Mac")
+		return hisar.biometric.Authenticate(reason)
 	}); err != nil {
 		return err
 	}
@@ -31,7 +55,7 @@ func (hisar *Hisar) ApproveApproval(requestID string, isRemembered bool) error {
 // ApproveApprovalWithPassword checks the master password instead of biometrics, then signs and sends the approval.
 func (hisar *Hisar) ApproveApprovalWithPassword(requestID, password string, isRemembered bool) error {
 	defer releaseMemory()
-	if !hisar.IsMacApprovalAllowed() {
+	if !hisar.IsMacApprovalAllowed() && !hisar.isServiceAccountApproval(requestID) {
 		return errMacApprovalDisabled
 	}
 	if err := app.NewApprovalUnlocker(hisar.service, nil).VerifyPassword(password); err != nil {

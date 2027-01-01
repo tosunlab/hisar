@@ -46,6 +46,12 @@ func (token ServiceAccountToken) String() string {
 
 func (token *ServiceAccountToken) Wipe() { clear(token.secret) }
 
+// DeriveKeys derives the token's auth and unlock keys, for callers that speak to the sign-in route directly, such as
+// tests that check what the server answers before an approval.
+func (token ServiceAccountToken) DeriveKeys() (*crypt.ServiceAccountKeys, error) {
+	return crypt.DeriveServiceAccountKeys(token.secret, token.ServiceAccountID)
+}
+
 // ParseServiceAccountToken reads a token, ignoring surrounding white space.
 func ParseServiceAccountToken(text string) (ServiceAccountToken, error) {
 	rest, isPrefixed := strings.CutPrefix(strings.TrimSpace(text), serviceAccountTokenPrefix)
@@ -80,15 +86,41 @@ type ServiceAccountSession struct {
 	keyset           *crypt.Keyset
 }
 
+var (
+	// ErrServiceAccountApprovalDenied and ErrServiceAccountApprovalExpired end a sign-in that waited for approval.
+	ErrServiceAccountApprovalDenied  = errors.New("the service account's creator denied this sign-in; nothing was read")
+	ErrServiceAccountApprovalExpired = errors.New("nobody approved this sign-in in time; nothing was read. Start it again and approve it on one of the creator's devices")
+)
+
+// ServiceAccountSignInOptions are what a sign-in that waits for approval (§5.12) tells the approver and its caller.
+type ServiceAccountSignInOptions struct {
+	// Context is what the runner says about itself, such as its CI provider, repository and run.
+	Context string
+	// OnWaiting is called once when the sign-in starts waiting for approval, with the request's expiry.
+	OnWaiting func(expiresAt time.Time)
+	// PollInterval is how often the sign-in asks whether it was approved; 3 seconds when zero.
+	PollInterval time.Duration
+}
+
 // SignInServiceAccount signs in with a token on client, whose BaseURL should be the token's server. It opens the
 // service account's keyset and checks it against the public keys the server lists.
 func SignInServiceAccount(ctx context.Context, client *apiclient.Client, token ServiceAccountToken) (*ServiceAccountSession, error) {
+	return SignInServiceAccountWithOptions(ctx, client, token, ServiceAccountSignInOptions{})
+}
+
+// SignInServiceAccountWithOptions is SignInServiceAccount that, for a service account that requires approval, waits
+// until its creator approves, denies or lets the request expire.
+func SignInServiceAccountWithOptions(ctx context.Context, client *apiclient.Client, token ServiceAccountToken, options ServiceAccountSignInOptions) (*ServiceAccountSession, error) {
 	keys, err := crypt.DeriveServiceAccountKeys(token.secret, token.ServiceAccountID)
 	if err != nil {
 		return nil, ErrBadServiceAccountToken
 	}
 	defer keys.Wipe()
-	response, err := client.SignInServiceAccount(ctx, &apitypes.ServiceAccountSignInRequest{ServiceAccountID: token.ServiceAccountID, AuthKey: keys.AuthKey})
+	request := &apitypes.ServiceAccountSignInRequest{ServiceAccountID: token.ServiceAccountID, AuthKey: keys.AuthKey, Context: options.Context}
+	response, err := client.SignInServiceAccount(ctx, request)
+	if err == nil && response.ApprovalRequestID != "" {
+		response, err = waitForServiceAccountApproval(ctx, client, request, response, options)
+	}
 	if apiclient.IsStatus(err, 401) {
 		return nil, errors.New("the service account token was refused: the service account was deleted or expired, or its creator's account is suspended")
 	}
@@ -106,6 +138,39 @@ func SignInServiceAccount(ctx context.Context, client *apiclient.Client, token S
 		return nil, ErrKeyMismatch
 	}
 	return &ServiceAccountSession{Client: client, ServiceAccountID: token.ServiceAccountID, ExpiresAt: response.ServiceAccount.ExpiresAt, keyset: keyset}, nil
+}
+
+// waitForServiceAccountApproval polls the sign-in with the request's ID until the server answers with a session, a
+// denial (403) or an expiry (410).
+func waitForServiceAccountApproval(ctx context.Context, client *apiclient.Client, request *apitypes.ServiceAccountSignInRequest, waiting *apitypes.ServiceAccountSignInResponse, options ServiceAccountSignInOptions) (*apitypes.ServiceAccountSignInResponse, error) {
+	if options.OnWaiting != nil && waiting.ApprovalExpiresAt != nil {
+		options.OnWaiting(*waiting.ApprovalExpiresAt)
+	}
+	interval := options.PollInterval
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	request.ApprovalRequestID = waiting.ApprovalRequestID
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(interval):
+		}
+		response, err := client.SignInServiceAccount(ctx, request)
+		switch {
+		case apiclient.IsStatus(err, 403):
+			return nil, ErrServiceAccountApprovalDenied
+		case apiclient.IsStatus(err, 410):
+			return nil, ErrServiceAccountApprovalExpired
+		case apiclient.IsStatus(err, 429):
+			continue
+		case err != nil:
+			return nil, err
+		case response.ApprovalRequestID == "":
+			return response, nil
+		}
+	}
 }
 
 // Close signs the session out and wipes the keyset.
@@ -200,7 +265,7 @@ type CreatedServiceAccount struct {
 
 // CreateServiceAccount generates a service account's keyset and token on this device and registers it; the server
 // receives only the verifier, the sealed keyset, the public keys and this account's signature over them.
-func (s *Session) CreateServiceAccount(ctx context.Context, name string, lifetime time.Duration) (*CreatedServiceAccount, error) {
+func (s *Session) CreateServiceAccount(ctx context.Context, name string, lifetime time.Duration, isApprovalRequired bool) (*CreatedServiceAccount, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > apitypes.MaxOrganizationNameLength || strings.ContainsFunc(name, isControlRune) {
 		return nil, fmt.Errorf("the name must be 1 to %d characters, without line breaks or other control characters", apitypes.MaxOrganizationNameLength)
@@ -236,6 +301,7 @@ func (s *Session) CreateServiceAccount(ctx context.Context, name string, lifetim
 		Verifier: crypt.ComputeServiceAccountVerifier(serviceAccountID, keys.AuthKey), EncKeyset: encKeyset,
 		Keys: apitypes.ServiceAccountKeys{KEM: publicKeys.KEM, Sign: publicKeys.Sign, KEMSig: publicKeys.KEMSig,
 			CreatorSignature: s.Keyset.SignServiceAccountKeys(serviceAccountID, s.AccountID, publicKeys)},
+		RequireApproval: isApprovalRequired,
 	})
 	if err != nil {
 		return nil, err
@@ -322,6 +388,11 @@ func (s *Session) GrantServiceAccount(ctx context.Context, serviceAccount *Servi
 // current key, which RotatePendingVaults then performs.
 func (s *Session) RevokeServiceAccountVault(ctx context.Context, serviceAccountID, vaultID string) error {
 	return s.Client.RevokeServiceAccountVault(ctx, serviceAccountID, vaultID)
+}
+
+// RequireServiceAccountApproval turns approval on for every later sign-in; it cannot be turned off (§5.12).
+func (s *Session) RequireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	return s.Client.RequireServiceAccountApproval(ctx, serviceAccountID)
 }
 
 func (s *Session) DeleteServiceAccount(ctx context.Context, serviceAccountID string) error {

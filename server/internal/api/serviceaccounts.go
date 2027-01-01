@@ -19,6 +19,7 @@ func (s *Server) registerServiceAccountRoutes(apiGroup fiber.Router) {
 	apiGroup.Post("/service-accounts", s.requireSession, s.handleCreateServiceAccount)
 	apiGroup.Get("/service-accounts", s.requireSession, s.handleListServiceAccounts)
 	apiGroup.Delete("/service-accounts/:serviceAccount", s.requireSession, s.handleDeleteServiceAccount)
+	apiGroup.Patch("/service-accounts/:serviceAccount", s.requireSession, s.handleUpdateServiceAccount)
 	apiGroup.Put("/service-accounts/:serviceAccount/vaults/:vault", s.requireSession, s.handleGrantServiceAccountVault)
 	apiGroup.Delete("/service-accounts/:serviceAccount/vaults/:vault", s.requireSession, s.handleRevokeServiceAccountVault)
 
@@ -85,6 +86,17 @@ func (s *Server) handleDeleteServiceAccount(c fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
+func (s *Server) handleUpdateServiceAccount(c fiber.Ctx) error {
+	var request apitypes.UpdateServiceAccountRequest
+	if err := decodeBody(c, &request); err != nil {
+		return err
+	}
+	if err := s.service.RequireServiceAccountApproval(c.Context(), s.getActor(c), c.Params("serviceAccount"), &request); err != nil {
+		return err
+	}
+	return c.SendStatus(fiber.StatusNoContent)
+}
+
 func (s *Server) handleGrantServiceAccountVault(c fiber.Ctx) error {
 	var request apitypes.GrantServiceAccountVaultRequest
 	if err := decodeBody(c, &request); err != nil {
@@ -111,6 +123,9 @@ func (s *Server) handleSignInServiceAccount(c fiber.Ctx) error {
 	response, err := s.service.SignInServiceAccount(c.Context(), s.getActor(c), &request)
 	if err != nil {
 		return err
+	}
+	if response.ApprovalRequestID != "" {
+		return c.Status(fiber.StatusAccepted).JSON(response)
 	}
 	return c.JSON(response)
 }

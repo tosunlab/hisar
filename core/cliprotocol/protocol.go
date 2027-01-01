@@ -187,11 +187,12 @@ const (
 	TypeCreateOrganizationVault       = "vaults.create-organization-vault"
 
 	// The service account requests need FeatureServiceAccounts.
-	TypeListServiceAccount        = "service-accounts.list"
-	TypeCreateServiceAccount      = "service-accounts.create"
-	TypeGrantServiceAccountVault  = "service-accounts.grant"
-	TypeRevokeServiceAccountVault = "service-accounts.revoke"
-	TypeDeleteServiceAccount      = "service-accounts.delete"
+	TypeListServiceAccount            = "service-accounts.list"
+	TypeCreateServiceAccount          = "service-accounts.create"
+	TypeGrantServiceAccountVault      = "service-accounts.grant"
+	TypeRevokeServiceAccountVault     = "service-accounts.revoke"
+	TypeDeleteServiceAccount          = "service-accounts.delete"
+	TypeRequireServiceAccountApproval = "service-accounts.require-approval"
 )
 
 const (

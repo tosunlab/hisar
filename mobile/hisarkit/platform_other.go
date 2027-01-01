@@ -12,6 +12,8 @@ import (
 const (
 	platform      = apitypes.PlatformIOS
 	biometricName = "Touch ID"
+	// isServiceAccountApprovalListed: the iPhone lists and answers service accounts' sign-ins (§5.12).
+	isServiceAccountApprovalListed = true
 )
 
 var (

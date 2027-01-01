@@ -40,7 +40,7 @@ func TestServiceAccountBackendRefusesChanges(t *testing.T) {
 	if _, err := access.shareVault(ctx, "vault", "a@example.com", "reader"); !errors.Is(err, session.ErrServiceAccountReadOnly) {
 		t.Errorf("share: %v", err)
 	}
-	if _, err := access.createServiceAccount(ctx, "nested", 1); !errors.Is(err, session.ErrServiceAccountReadOnly) {
+	if _, err := access.createServiceAccount(ctx, "nested", 1, false); !errors.Is(err, session.ErrServiceAccountReadOnly) {
 		t.Errorf("create a service account: %v", err)
 	}
 }

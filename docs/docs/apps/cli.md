@@ -110,6 +110,31 @@ and an agent that can run `hisar read` in an approved terminal can read them. An
 terminal only when it may use them. Details: [Design](../design.md) §9.4.1. For agents that speak MCP, `hisar mcp`
 (below) is narrower: it sees only the vaults you choose and asks per command.
 
+## Secrets in CI: service accounts
+
+A service account lets CI read secrets without a person signing in. Create it on your Mac (Settings → Developer tools →
+Service accounts), on your iPhone (Settings → Service accounts) or with the command-line tool, give it the shared vaults the
+job needs, and store its token as the CI secret `HISAR_SERVICE_ACCOUNT_TOKEN`:
+
+```sh
+hisar service-account create "GitHub deploy" -v Deploy --expires-in 90   # prints the token once
+hisar service-account list
+hisar service-account grant "GitHub deploy" Staging
+hisar service-account revoke "GitHub deploy" Staging                       # rotates Staging's key
+hisar service-account delete "GitHub deploy"
+```
+
+With the token set, `hisar run`, `hisar read` and `hisar get` read only the vaults it was given, and every command that would
+change something refuses. `hisar run` does not pass the token on to the command. The token expires (90 days by default, at most
+a year) and is shown only when it is created.
+
+**Require approval.** `create --require-approval`, or `hisar service-account require-approval <name>` later, makes every
+sign-in wait up to 3 minutes until you approve it on your iPhone (Approvals) or Mac (Settings → Developer tools → Service
+accounts). The request shows the IP address the server saw and what the runner reports about itself (the CI provider,
+repository and run). Until you approve, the server gives the token holder nothing, so a leaked token alone reads nothing.
+One approval covers one `hisar` command; read everything a job needs with one `hisar run --env-file`. Approval can't be
+turned off; create a new service account instead. Details: [Design](../design.md) §5.12.
+
 ## Discover objects before selecting them
 
 `hisar vaults` lists vault IDs, types, and your roles without revealing item values.

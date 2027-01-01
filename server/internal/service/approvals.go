@@ -10,6 +10,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/tryhisar/hisar/core/apitypes"
+	approvalrequest "github.com/tryhisar/hisar/core/approval"
 	"github.com/tryhisar/hisar/server/internal/ratelimit"
 	"github.com/tryhisar/hisar/server/internal/realtime"
 )
@@ -35,6 +36,11 @@ type storedApproval struct {
 	createdAt         time.Time
 	expiresAt         time.Time
 	isResolved        bool
+	// serviceAccountID is set for a request the server wrote for a service account's sign-in (§5.12), whose answer it
+	// checks itself: decision is the verified decision, and isClaimed is set once the sign-in took its session.
+	serviceAccountID string
+	decision         string
+	isClaimed        bool
 }
 
 func (approval *storedApproval) isOpen(now time.Time) bool {
@@ -172,7 +178,7 @@ func (s *Service) CreateApproval(actor Actor, request *apitypes.CreateApprovalRe
 	}
 	openCount := 0
 	for _, approval := range approvals {
-		if approval.isOpen(now) {
+		if approval.isOpen(now) && approval.serviceAccountID == "" {
 			openCount++
 		}
 	}
@@ -229,6 +235,7 @@ func (s *Service) ListPendingApprovals(actor Actor) []apitypes.PendingApproval {
 				RequesterDeviceID: approval.requesterDeviceID,
 				CreatedAt:         approval.createdAt,
 				ExpiresAt:         approval.expiresAt,
+				ServiceAccountID:  approval.serviceAccountID,
 			})
 		}
 	}
@@ -248,18 +255,30 @@ func (s *Service) GetApproval(actor Actor, requestID string) (apitypes.Approval,
 		return apitypes.Approval{}, ErrNotFound
 	}
 	return apitypes.Approval{
-		RequestID:     approval.requestID,
-		SealedRequest: approval.sealedRequest,
-		SealedAnswer:  approval.sealedAnswer,
-		IsResolved:    approval.isResolved,
-		ExpiresAt:     approval.expiresAt,
+		RequestID:        approval.requestID,
+		SealedRequest:    approval.sealedRequest,
+		SealedAnswer:     approval.sealedAnswer,
+		IsResolved:       approval.isResolved,
+		ExpiresAt:        approval.expiresAt,
+		ServiceAccountID: approval.serviceAccountID,
 	}, nil
 }
 
-// AnswerApproval stores another device's sealed answer, once, while the approval is open.
-func (s *Service) AnswerApproval(actor Actor, requestID string, request *apitypes.AnswerApprovalRequest) error {
+var errServiceAccountAnswer = newError(KindInvalid, "invalid service account approval answer")
+
+// AnswerApproval stores another device's sealed answer, once, while the approval is open. A service-account request's
+// answer also comes in the clear, and is stored only if it is the account's valid signature over that exact request.
+func (s *Service) AnswerApproval(ctx context.Context, actor Actor, requestID string, request *apitypes.AnswerApprovalRequest) error {
 	if len(request.SealedAnswer) == 0 || len(request.SealedAnswer) > ApprovalMaximumSealedSize {
 		return newError(KindInvalid, "invalid sealed answer")
+	}
+	var signingPublicKey []byte
+	if request.ServiceAccountAnswer != nil {
+		account, err := s.store.GetAccountByID(ctx, actor.AccountID)
+		if err != nil {
+			return err
+		}
+		signingPublicKey = account.SignPub
 	}
 	relay := s.Approvals
 	relay.mutex.Lock()
@@ -275,6 +294,16 @@ func (s *Service) AnswerApproval(actor Actor, requestID string, request *apitype
 		refusal = newError(KindConflict, "the approval was already answered")
 	case approval.isResolved || !now.Before(approval.expiresAt):
 		refusal = newError(KindGone, "the approval is no longer open")
+	case (approval.serviceAccountID != "") != (request.ServiceAccountAnswer != nil):
+		refusal = errServiceAccountAnswer
+	case approval.serviceAccountID != "":
+		decision, err := verifyServiceAccountAnswer(signingPublicKey, actor.AccountID, approval, request.ServiceAccountAnswer)
+		if err != nil {
+			refusal = errServiceAccountAnswer
+			break
+		}
+		approval.decision = decision
+		approval.sealedAnswer = request.SealedAnswer
 	default:
 		approval.sealedAnswer = request.SealedAnswer
 	}
@@ -282,8 +311,23 @@ func (s *Service) AnswerApproval(actor Actor, requestID string, request *apitype
 	if refusal != nil {
 		return refusal
 	}
+	if approval.serviceAccountID != "" {
+		auditType := auditServiceAccountApprovalDenied
+		if approval.decision == approvalrequest.DecisionApprove {
+			auditType = auditServiceAccountApprovalApproved
+		}
+		s.recordAudit(ctx, actor, auditType, map[string]string{"serviceAccount": approval.serviceAccountID, "request": approval.requestID})
+	}
 	s.publishApprovalEvent(actor.AccountID, apitypes.EventApprovalAnswered, approval.requestID)
 	return nil
+}
+
+func verifyServiceAccountAnswer(signingPublicKey []byte, accountID string, stored *storedApproval, answer *apitypes.ApprovalAnswer) (string, error) {
+	return approvalrequest.VerifyClearAnswer(signingPublicKey, accountID, stored.requestID, stored.sealedRequest, approvalrequest.Answer{
+		RequestID: answer.RequestID, Decision: answer.Decision, AnsweringDeviceID: answer.AnsweringDeviceID,
+		AnsweringDeviceName: answer.AnsweringDeviceName, AnsweredAt: answer.AnsweredAt, RequestHash: answer.RequestHash,
+		Signature: answer.Signature, IsRemembered: answer.IsRemembered,
+	})
 }
 
 // ResolveApproval closes an approval; only the device that asked may.

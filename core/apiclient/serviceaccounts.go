@@ -26,6 +26,11 @@ func (c *Client) DeleteServiceAccount(ctx context.Context, serviceAccountID stri
 	return c.sendRequest(ctx, "DELETE", serviceAccountPath(serviceAccountID), nil, nil, nil, nil)
 }
 
+// RequireServiceAccountApproval turns approval on for every later sign-in of the service account (§5.12).
+func (c *Client) RequireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	return c.sendRequest(ctx, "PATCH", serviceAccountPath(serviceAccountID), nil, &apitypes.UpdateServiceAccountRequest{RequireApproval: true}, nil, nil)
+}
+
 func (c *Client) GrantServiceAccountVault(ctx context.Context, serviceAccountID, vaultID string, request *apitypes.GrantServiceAccountVaultRequest) error {
 	return c.sendRequest(ctx, "PUT", serviceAccountPath(serviceAccountID)+"/vaults/"+url.PathEscape(vaultID), nil, request, nil, nil)
 }

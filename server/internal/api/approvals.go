@@ -64,7 +64,7 @@ func (s *Server) handleAnswerApproval(c fiber.Ctx) error {
 	if err := decodeBodyWithLimit(c, &request, service.ApprovalMaximumBody); err != nil {
 		return err
 	}
-	if err := s.service.AnswerApproval(s.getActor(c), c.Params("id"), &request); err != nil {
+	if err := s.service.AnswerApproval(c.Context(), s.getActor(c), c.Params("id"), &request); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

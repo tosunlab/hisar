@@ -5,9 +5,13 @@ import (
 	"crypto/ed25519"
 	"crypto/subtle"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tryhisar/hisar/core/apitypes"
+	approvalrequest "github.com/tryhisar/hisar/core/approval"
 	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/server/internal/store"
 )
@@ -51,7 +55,7 @@ func (s *Service) CreateServiceAccount(ctx context.Context, actor Actor, request
 	account := &store.ServiceAccount{
 		ID: request.ID, CreatedBy: actor.AccountID, EncName: request.EncName, Verifier: request.Verifier, EncKeyset: request.EncKeyset,
 		KEMPub: request.Keys.KEM, SignPub: request.Keys.Sign, KEMSig: request.Keys.KEMSig, CreatorSig: request.Keys.CreatorSignature,
-		ExpiresAt: request.ExpiresAt.UTC(),
+		ExpiresAt: request.ExpiresAt.UTC(), RequireApproval: request.RequireApproval,
 	}
 	switch err := s.store.CreateServiceAccount(ctx, account); {
 	case errors.Is(err, store.ErrExists):
@@ -59,7 +63,7 @@ func (s *Service) CreateServiceAccount(ctx context.Context, actor Actor, request
 	case err != nil:
 		return apitypes.ServiceAccount{}, err
 	}
-	s.recordAudit(ctx, actor, auditServiceAccountCreated, map[string]string{"serviceAccount": request.ID, "expiresAt": account.ExpiresAt.Format(time.RFC3339)})
+	s.recordAudit(ctx, actor, auditServiceAccountCreated, map[string]any{"serviceAccount": request.ID, "expiresAt": account.ExpiresAt.Format(time.RFC3339), "requireApproval": request.RequireApproval})
 	account.CreatedAt = now
 	return convertToProtoServiceAccount(account), nil
 }
@@ -68,7 +72,7 @@ func convertToProtoServiceAccount(account *store.ServiceAccount) apitypes.Servic
 	result := apitypes.ServiceAccount{
 		ID: account.ID, EncName: account.EncName, CreatedAt: account.CreatedAt, ExpiresAt: account.ExpiresAt, LastUsedAt: account.LastUsedAt,
 		Keys:   apitypes.ServiceAccountKeys{KEM: account.KEMPub, Sign: account.SignPub, KEMSig: account.KEMSig, CreatorSignature: account.CreatorSig},
-		Vaults: []apitypes.ServiceAccountGrant{},
+		Vaults: []apitypes.ServiceAccountGrant{}, RequireApproval: account.RequireApproval,
 	}
 	for _, grant := range account.Grants {
 		result.Vaults = append(result.Vaults, apitypes.ServiceAccountGrant{VaultID: grant.VaultID, KeyGeneration: grant.KeyGeneration, GrantedAt: grant.GrantedAt})
@@ -177,6 +181,18 @@ func (s *Service) SignInServiceAccount(ctx context.Context, actor Actor, request
 	if subtle.ConstantTimeCompare(presented, account.Verifier) != 1 {
 		return apitypes.ServiceAccountSignInResponse{}, errServiceAccountSignIn
 	}
+	if account.RequireApproval {
+		if request.ApprovalRequestID == "" {
+			return s.requestServiceAccountApproval(ctx, actor, account, request.Context)
+		}
+		waiting, err := s.claimServiceAccountApproval(account, request.ApprovalRequestID)
+		if err != nil {
+			return apitypes.ServiceAccountSignInResponse{}, err
+		}
+		if waiting != nil {
+			return *waiting, nil
+		}
+	}
 	token := generateToken()
 	expiresAt := time.Now().Add(serviceAccountSessionLifetime)
 	if account.ExpiresAt.Before(expiresAt) {
@@ -192,6 +208,147 @@ func (s *Service) SignInServiceAccount(ctx context.Context, actor Actor, request
 	return apitypes.ServiceAccountSignInResponse{Token: token, ExpiresAt: expiresAt, ServiceAccount: apitypes.ServiceAccountCredentials{
 		ID: account.ID, EncKeyset: account.EncKeyset, ExpiresAt: account.ExpiresAt, KEM: account.KEMPub, Sign: account.SignPub,
 	}}, nil
+}
+
+const (
+	// maxOpenServiceAccountApprovals bounds the sign-ins of one service account waiting at once, and
+	// maxOpenServiceAccountApprovalsPerAccount those of all of one person's service accounts, so a leaked token cannot
+	// flood its creator's devices.
+	maxOpenServiceAccountApprovals           = 4
+	maxOpenServiceAccountApprovalsPerAccount = 8
+	serviceAccountApprovalPurpose            = "sign in to read secrets"
+)
+
+var (
+	errServiceAccountApprovalDenied  = newError(KindForbidden, "The sign-in was denied.")
+	errServiceAccountApprovalExpired = newError(KindGone, "Nobody approved the sign-in in time.")
+	errServiceAccountApprovalBusy    = newError(KindTooManyRequests, "Sign-ins of this service account are already waiting for approval; try again when they are answered or expired.")
+)
+
+// cleanServiceAccountContext keeps what a runner says about itself to one bounded line without control characters.
+func cleanServiceAccountContext(text string) string {
+	text = strings.Map(func(character rune) rune {
+		if unicode.IsControl(character) || character == utf8.RuneError {
+			return ' '
+		}
+		return character
+	}, text)
+	text = strings.Join(strings.Fields(text), " ")
+	if utf8.RuneCountInString(text) > apitypes.MaxServiceAccountContextLength {
+		text = string([]rune(text)[:apitypes.MaxServiceAccountContextLength-1]) + "…"
+	}
+	return text
+}
+
+// requestServiceAccountApproval writes and seals an approval request of kind service-account to the creator, puts it
+// in the relay and answers 202 with its ID: nothing that opens a vault (§5.12).
+func (s *Service) requestServiceAccountApproval(ctx context.Context, actor Actor, account *store.ServiceAccount, runnerContext string) (apitypes.ServiceAccountSignInResponse, error) {
+	creator, err := s.store.GetAccountByID(ctx, account.CreatedBy)
+	if err != nil {
+		return apitypes.ServiceAccountSignInResponse{}, err
+	}
+	vaults, err := s.store.ListServiceAccountVaults(ctx, account.ID)
+	if err != nil {
+		return apitypes.ServiceAccountSignInResponse{}, err
+	}
+	vaultIDs := make([]string, 0, len(vaults))
+	for _, vault := range vaults {
+		vaultIDs = append(vaultIDs, vault.ID)
+	}
+	relay := s.Approvals
+	relay.mutex.Lock()
+	now := relay.now()
+	request := approvalrequest.NewRequest(account.ID, "service account", approvalrequest.Description{
+		Kind: approvalrequest.KindServiceAccount, Purpose: serviceAccountApprovalPurpose, Host: actor.IP,
+		ServiceAccountID: account.ID, VaultIDs: vaultIDs, Context: cleanServiceAccountContext(runnerContext),
+	}, now, ApprovalMaximumLifetime)
+	relay.mutex.Unlock()
+	sealedRequest, err := approvalrequest.SealRequestToKey(creator.KEMPub, creator.ID, request)
+	if err != nil {
+		return apitypes.ServiceAccountSignInResponse{}, err
+	}
+	relay.mutex.Lock()
+	relay.removeExpired(now)
+	approvals := relay.approvalsByAccount[creator.ID]
+	if approvals == nil {
+		approvals = map[string]*storedApproval{}
+		relay.approvalsByAccount[creator.ID] = approvals
+	}
+	openCount, openForServiceAccount := 0, 0
+	for _, stored := range approvals {
+		if stored.serviceAccountID != "" && stored.isOpen(now) {
+			openCount++
+			if stored.serviceAccountID == account.ID {
+				openForServiceAccount++
+			}
+		}
+	}
+	if openForServiceAccount >= maxOpenServiceAccountApprovals || openCount >= maxOpenServiceAccountApprovalsPerAccount {
+		relay.mutex.Unlock()
+		return apitypes.ServiceAccountSignInResponse{}, errServiceAccountApprovalBusy
+	}
+	approvals[request.RequestID] = &storedApproval{
+		requestID:        request.RequestID,
+		accountID:        creator.ID,
+		sealedRequest:    sealedRequest,
+		createdAt:        now,
+		expiresAt:        request.ExpiresAt,
+		serviceAccountID: account.ID,
+	}
+	relay.mutex.Unlock()
+	s.recordAudit(ctx, Actor{AccountID: creator.ID, IP: actor.IP}, auditServiceAccountApprovalRequested, map[string]string{"serviceAccount": account.ID, "request": request.RequestID})
+	s.publishApprovalEvent(creator.ID, apitypes.EventApprovalRequested, request.RequestID)
+	s.notifyPhones(creator.ID, apitypes.PushMessage{Kind: apitypes.PushKindApproval}, "", nil)
+	expiresAt := request.ExpiresAt
+	return apitypes.ServiceAccountSignInResponse{ApprovalRequestID: request.RequestID, ApprovalExpiresAt: &expiresAt}, nil
+}
+
+// claimServiceAccountApproval returns the 202 answer while the request waits, nil once it was approved (spending it),
+// and a refusal when it was denied, expired, already claimed or is not this service account's.
+func (s *Service) claimServiceAccountApproval(account *store.ServiceAccount, requestID string) (*apitypes.ServiceAccountSignInResponse, error) {
+	if !isValidApprovalRequestID(requestID) {
+		return nil, errServiceAccountApprovalExpired
+	}
+	relay := s.Approvals
+	relay.mutex.Lock()
+	defer relay.mutex.Unlock()
+	now := relay.now()
+	stored := relay.find(account.CreatedBy, requestID, now)
+	switch {
+	case stored == nil || stored.serviceAccountID != account.ID || stored.isClaimed:
+		return nil, errServiceAccountApprovalExpired
+	case stored.decision == approvalrequest.DecisionDeny:
+		stored.isClaimed = true
+		return nil, errServiceAccountApprovalDenied
+	case stored.decision == approvalrequest.DecisionApprove:
+		stored.isClaimed = true
+		return nil, nil
+	case !now.Before(stored.expiresAt):
+		return nil, errServiceAccountApprovalExpired
+	}
+	expiresAt := stored.expiresAt
+	return &apitypes.ServiceAccountSignInResponse{ApprovalRequestID: stored.requestID, ApprovalExpiresAt: &expiresAt}, nil
+}
+
+// RequireServiceAccountApproval turns approval on; turning it off is refused (§5.12).
+func (s *Service) RequireServiceAccountApproval(ctx context.Context, actor Actor, serviceAccountID string, request *apitypes.UpdateServiceAccountRequest) error {
+	if !IsValidUUID(serviceAccountID) {
+		return ErrNotFound
+	}
+	if !request.RequireApproval {
+		return newError(KindInvalid, "Approval can't be turned off. Create a new service account without it instead.")
+	}
+	wasChanged, err := s.store.RequireServiceAccountApproval(ctx, actor.AccountID, serviceAccountID)
+	if errors.Is(err, store.ErrNotFound) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if wasChanged {
+		s.recordAudit(ctx, actor, auditServiceAccountApprovalRequired, map[string]string{"serviceAccount": serviceAccountID})
+	}
+	return nil
 }
 
 // AuthenticateServiceAccount returns the live service-account session of a bearer token, or store.ErrNotFound.

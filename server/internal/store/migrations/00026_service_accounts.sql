@@ -15,7 +15,9 @@ CREATE TABLE service_accounts (
     creator_sig     bytea NOT NULL CHECK (octet_length(creator_sig) = 64),
     created_at      timestamptz NOT NULL DEFAULT now(),
     expires_at      timestamptz NOT NULL,
-    last_used_at    timestamptz
+    last_used_at    timestamptz,
+    -- Every sign-in waits for the creator's approval; it can be turned on, never off.
+    require_approval boolean NOT NULL DEFAULT false
 );
 
 CREATE INDEX service_accounts_created_by_idx ON service_accounts (created_by);

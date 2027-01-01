@@ -2082,6 +2082,8 @@ export const previewApi = {
     return resolveAfterDelay(undefined);
   },
   listAllDevice: () => resolveAfterDelay(structuredClone(allPreviewDevice)),
+  listAllServiceAccount: () => resolveAfterDelay([]),
+  listAllServiceAccountApproval: () => resolveAfterDelay([]),
   revokeDevice: (deviceID: string) => {
     allPreviewDevice = allPreviewDevice.filter((device) => device.id !== deviceID);
     return resolveAfterDelay(undefined);

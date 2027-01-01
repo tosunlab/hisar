@@ -351,10 +351,14 @@ func (access appBackend) listServiceAccounts(ctx context.Context) ([]cliprotocol
 	return result.ServiceAccounts, err
 }
 
-func (access appBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int) (cliprotocol.ServiceAccountCreatedResult, error) {
+func (access appBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int, isApprovalRequired bool) (cliprotocol.ServiceAccountCreatedResult, error) {
 	var result cliprotocol.ServiceAccountCreatedResult
-	err := access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeCreateServiceAccount, Name: name, LifetimeDays: lifetimeDays}, &result)
+	err := access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeCreateServiceAccount, Name: name, LifetimeDays: lifetimeDays, IsApprovalRequired: isApprovalRequired}, &result)
 	return result, err
+}
+
+func (access appBackend) requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	return access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeRequireServiceAccountApproval, ServiceAccountID: serviceAccountID}, nil)
 }
 
 func (access appBackend) grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error {

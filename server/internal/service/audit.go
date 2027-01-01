@@ -42,6 +42,10 @@ const (
 	auditServiceAccountRevoked
 	auditServiceAccountVaultGranted
 	auditServiceAccountVaultRevoked
+	auditServiceAccountApprovalRequired
+	auditServiceAccountApprovalRequested
+	auditServiceAccountApprovalApproved
+	auditServiceAccountApprovalDenied
 
 	auditOrganizationCreated
 	auditOrganizationRenamed
@@ -118,18 +122,22 @@ var auditTypes = [auditTypeCount]struct{ name, group, label string }{
 	auditAttachmentAdded:    {"attachment_added", auditGroupVaults, "Attachment added"},
 	auditAttachmentDeleted:  {"attachment_deleted", auditGroupVaults, "Attachment deleted"},
 
-	auditInvite:                     {"invite", auditGroupSharing, "Sign-up invite sent"},
-	auditShareInvitationSent:        {"share_invitation_sent", auditGroupSharing, "Share invitation sent"},
-	auditShareInvitationAccepted:    {"share_invitation_accepted", auditGroupSharing, "Share invitation accepted"},
-	auditShareInvitationDeclined:    {"share_invitation_declined", auditGroupSharing, "Share invitation declined"},
-	auditShareInvitationCancelled:   {"share_invitation_cancelled", auditGroupSharing, "Share invitation cancelled"},
-	auditShareLinkCreated:           {"share-link-create", auditGroupSharing, "Share link created"},
-	auditShareLinkRevoked:           {"share-link-revoke", auditGroupSharing, "Share link revoked"},
-	auditServiceAccountCreated:      {"service_account_created", auditGroupSharing, "Service account created"},
-	auditServiceAccountUsed:         {"service_account_used", auditGroupSharing, "Service account signed in"},
-	auditServiceAccountRevoked:      {"service_account_revoked", auditGroupSharing, "Service account deleted"},
-	auditServiceAccountVaultGranted: {"service_account_vault_granted", auditGroupSharing, "Vault given to a service account"},
-	auditServiceAccountVaultRevoked: {"service_account_vault_revoked", auditGroupSharing, "Vault taken from a service account"},
+	auditInvite:                          {"invite", auditGroupSharing, "Sign-up invite sent"},
+	auditShareInvitationSent:             {"share_invitation_sent", auditGroupSharing, "Share invitation sent"},
+	auditShareInvitationAccepted:         {"share_invitation_accepted", auditGroupSharing, "Share invitation accepted"},
+	auditShareInvitationDeclined:         {"share_invitation_declined", auditGroupSharing, "Share invitation declined"},
+	auditShareInvitationCancelled:        {"share_invitation_cancelled", auditGroupSharing, "Share invitation cancelled"},
+	auditShareLinkCreated:                {"share-link-create", auditGroupSharing, "Share link created"},
+	auditShareLinkRevoked:                {"share-link-revoke", auditGroupSharing, "Share link revoked"},
+	auditServiceAccountCreated:           {"service_account_created", auditGroupSharing, "Service account created"},
+	auditServiceAccountUsed:              {"service_account_used", auditGroupSharing, "Service account signed in"},
+	auditServiceAccountRevoked:           {"service_account_revoked", auditGroupSharing, "Service account deleted"},
+	auditServiceAccountVaultGranted:      {"service_account_vault_granted", auditGroupSharing, "Vault given to a service account"},
+	auditServiceAccountVaultRevoked:      {"service_account_vault_revoked", auditGroupSharing, "Vault taken from a service account"},
+	auditServiceAccountApprovalRequired:  {"service_account_approval_required", auditGroupSharing, "Service account approval turned on"},
+	auditServiceAccountApprovalRequested: {"service_account_approval_requested", auditGroupSharing, "Service account sign-in waiting for approval"},
+	auditServiceAccountApprovalApproved:  {"service_account_approval_approved", auditGroupSharing, "Service account sign-in approved"},
+	auditServiceAccountApprovalDenied:    {"service_account_approval_denied", auditGroupSharing, "Service account sign-in denied"},
 
 	auditOrganizationCreated:             {"organization_created", auditGroupOrganizations, "Organization created"},
 	auditOrganizationRenamed:             {"organization_renamed", auditGroupOrganizations, "Organization renamed"},

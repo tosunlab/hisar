@@ -20,6 +20,9 @@ const (
 	// KindLauncher is an app such as Raycast asking to search Hisar until it locks. A phone older than this kind cannot
 	// open the request and skips it.
 	KindLauncher = "launcher"
+	// KindServiceAccount is a service account's sign-in waiting for its creator (§5.12). The server writes and seals it,
+	// and checks the answer, which the answering device also sends in the clear.
+	KindServiceAccount = "service-account"
 
 	DecisionApprove = "approve"
 	DecisionDeny    = "deny"
@@ -73,6 +76,11 @@ type Description struct {
 	// Lifetime is set when approving also lets the requester use Hisar without asking for a while: "until 10 minutes
 	// after this terminal’s last command, or until Hisar locks". A phone older than it says the request is approved once.
 	Lifetime string `json:"lifetime,omitempty"`
+	// ServiceAccountID, VaultIDs and Context describe a service-account request: the service account, the vaults the
+	// sign-in would read, and what the runner says about itself (not verified).
+	ServiceAccountID string   `json:"serviceAccountId,omitempty"`
+	VaultIDs         []string `json:"vaultIds,omitempty"`
+	Context          string   `json:"context,omitempty"`
 }
 
 type Request struct {
@@ -150,7 +158,13 @@ func checkRequest(request Request) error {
 	if !request.ExpiresAt.After(request.CreatedAt) || request.ExpiresAt.Sub(request.CreatedAt) > MaximumLifetime {
 		return ErrLifetimeTooLong
 	}
-	if request.Kind != KindSSH && request.Kind != KindCommandLine && request.Kind != KindLauncher {
+	switch request.Kind {
+	case KindSSH, KindCommandLine, KindLauncher:
+	case KindServiceAccount:
+		if request.ServiceAccountID == "" || request.RequesterDeviceID != request.ServiceAccountID {
+			return ErrInvalidRequest
+		}
+	default:
 		return ErrInvalidRequest
 	}
 	return nil
@@ -177,6 +191,54 @@ func SealRequest(keyset *crypt.Keyset, accountID string, request Request) ([]byt
 		return nil, ErrSealedTooLarge
 	}
 	return sealedRequest, nil
+}
+
+// SealRequestToKey seals a request to an account's KEM public key, as SealRequest does; the server uses it for the
+// service-account requests it writes (§5.12).
+func SealRequestToKey(accountKEMPublicKey []byte, accountID string, request Request) ([]byte, error) {
+	if err := checkRequest(request); err != nil {
+		return nil, err
+	}
+	plaintext, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	sealedRequest, err := crypt.SealApprovalRequest(accountKEMPublicKey, accountID, request.RequestID, plaintext)
+	if err != nil {
+		return nil, err
+	}
+	if len(sealedRequest) > MaximumSealedSize {
+		return nil, ErrSealedTooLarge
+	}
+	return sealedRequest, nil
+}
+
+// VerifyClearAnswer checks an answer the server received in the clear for a request it sealed: the request ID, the hash
+// of the exact sealed request, the decision and the account's signature (§5.12). It returns the decision.
+func VerifyClearAnswer(signingPublicKey []byte, accountID, requestID string, sealedRequest []byte, answer Answer) (string, error) {
+	if answer.RequestID != requestID || subtle.ConstantTimeCompare(answer.RequestHash, crypt.HashApprovalRequest(sealedRequest)) != 1 {
+		return "", ErrRequestMismatch
+	}
+	if answer.Decision != DecisionApprove && answer.Decision != DecisionDeny {
+		return "", ErrUnknownDecision
+	}
+	if answer.AnsweringDeviceID == "" {
+		return "", ErrSelfAnswer
+	}
+	fields := crypt.ApprovalAnswerFields{
+		AccountID:           accountID,
+		RequestID:           answer.RequestID,
+		RequestHash:         answer.RequestHash,
+		Decision:            answer.Decision,
+		AnsweringDeviceID:   answer.AnsweringDeviceID,
+		AnsweringDeviceName: answer.AnsweringDeviceName,
+		AnsweredAt:          answer.AnsweredAt,
+		RememberChoice:      getRememberChoice(answer.IsRemembered),
+	}
+	if err := crypt.VerifyApprovalAnswer(signingPublicKey, fields, answer.Signature); err != nil {
+		return "", err
+	}
+	return answer.Decision, nil
 }
 
 // decodeMessage ignores unknown fields, so a newer device's optional fields do not break an older one; the answer's
@@ -234,17 +296,24 @@ func CreateAnswer(keyset *crypt.Keyset, accountID string, sealedRequest []byte, 
 // CreateRememberingAnswer also signs the phone's remember switch, but only for a request that offers one,
 // so a Mac that never offers it verifies the answer as before.
 func CreateRememberingAnswer(keyset *crypt.Keyset, accountID string, sealedRequest []byte, request Request, decision string, isRemembered bool, answeringDeviceID, answeringDeviceName string, now time.Time) ([]byte, error) {
+	sealedAnswer, _, err := CreateAnswerWithClearCopy(keyset, accountID, sealedRequest, request, decision, isRemembered, answeringDeviceID, answeringDeviceName, now)
+	return sealedAnswer, err
+}
+
+// CreateAnswerWithClearCopy is CreateRememberingAnswer that also returns the signed answer itself, which a device sends
+// in the clear only for a service-account request, so the server can check it (§5.12).
+func CreateAnswerWithClearCopy(keyset *crypt.Keyset, accountID string, sealedRequest []byte, request Request, decision string, isRemembered bool, answeringDeviceID, answeringDeviceName string, now time.Time) ([]byte, Answer, error) {
 	if decision != DecisionApprove && decision != DecisionDeny {
-		return nil, ErrUnknownDecision
+		return nil, Answer{}, ErrUnknownDecision
 	}
 	if answeringDeviceID == "" {
-		return nil, ErrMissingDeviceID
+		return nil, Answer{}, ErrMissingDeviceID
 	}
 	if answeringDeviceID == request.RequesterDeviceID {
-		return nil, ErrSelfAnswer
+		return nil, Answer{}, ErrSelfAnswer
 	}
 	if !now.Before(request.ExpiresAt) {
-		return nil, ErrExpired
+		return nil, Answer{}, ErrExpired
 	}
 	var rememberedAnswer *bool
 	if request.RememberLabel != "" {
@@ -261,7 +330,7 @@ func CreateRememberingAnswer(keyset *crypt.Keyset, accountID string, sealedReque
 		AnsweredAt:          FormatTime(now),
 		RememberChoice:      getRememberChoice(rememberedAnswer),
 	}
-	plaintext, err := json.Marshal(Answer{
+	answer := Answer{
 		RequestID:           fields.RequestID,
 		Decision:            fields.Decision,
 		AnsweringDeviceID:   fields.AnsweringDeviceID,
@@ -270,11 +339,16 @@ func CreateRememberingAnswer(keyset *crypt.Keyset, accountID string, sealedReque
 		RequestHash:         fields.RequestHash,
 		Signature:           keyset.SignApprovalAnswer(fields),
 		IsRemembered:        rememberedAnswer,
-	})
-	if err != nil {
-		return nil, err
 	}
-	return crypt.SealApprovalAnswer(keyset.GetKEMPublicKey(), accountID, request.RequestID, plaintext)
+	plaintext, err := json.Marshal(answer)
+	if err != nil {
+		return nil, Answer{}, err
+	}
+	sealedAnswer, err := crypt.SealApprovalAnswer(keyset.GetKEMPublicKey(), accountID, request.RequestID, plaintext)
+	if err != nil {
+		return nil, Answer{}, err
+	}
+	return sealedAnswer, answer, nil
 }
 
 type trackedRequest struct {

@@ -47,10 +47,10 @@ func TestServiceAccountReadsOnlyTheVaultsItWasGiven(t *testing.T) {
 	requireValue[*item.Item](t)(alice.SaveItem(ctx, other, &item.Item{Overview: item.Overview{Title: "Hidden"}, Details: item.Details{Password: "nope"}}))
 	personal := requireValue[*session.Vault](t)(alice.FindVault(ctx, "Personal"))
 
-	if _, err := alice.CreateServiceAccount(ctx, "CI", time.Hour); err == nil {
+	if _, err := alice.CreateServiceAccount(ctx, "CI", time.Hour, false); err == nil {
 		t.Error("a lifetime below a day was accepted")
 	}
-	created := requireValue[*session.CreatedServiceAccount](t)(alice.CreateServiceAccount(ctx, "GitHub deploy", 30*24*time.Hour))
+	created := requireValue[*session.CreatedServiceAccount](t)(alice.CreateServiceAccount(ctx, "GitHub deploy", 30*24*time.Hour, false))
 	serviceAccount := &created.ServiceAccount
 
 	if err := alice.GrantServiceAccount(ctx, serviceAccount, personal); err == nil {
@@ -108,7 +108,7 @@ func TestServiceAccountReadsOnlyTheVaultsItWasGiven(t *testing.T) {
 
 	t.Run("wrong token", func(t *testing.T) {
 		token := requireValue[session.ServiceAccountToken](t)(session.ParseServiceAccountToken(created.Token))
-		forged := requireValue[*session.CreatedServiceAccount](t)(bob.CreateServiceAccount(ctx, "forged", 24*time.Hour))
+		forged := requireValue[*session.CreatedServiceAccount](t)(bob.CreateServiceAccount(ctx, "forged", 24*time.Hour, false))
 		forgedToken := requireValue[session.ServiceAccountToken](t)(session.ParseServiceAccountToken(forged.Token))
 		forgedToken.ServiceAccountID = token.ServiceAccountID
 		if _, err := session.SignInServiceAccount(ctx, apiclient.New(baseURL), forgedToken); err == nil {

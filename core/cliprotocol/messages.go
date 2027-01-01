@@ -64,6 +64,8 @@ type Request struct {
 	// ServiceAccountID names a service account by ID; LifetimeDays is how long service-accounts.create's lasts.
 	ServiceAccountID string `json:"serviceAccountID,omitempty"`
 	LifetimeDays     int    `json:"lifetimeDays,omitempty"`
+	// IsApprovalRequired makes service-accounts.create create a service account whose sign-ins wait for approval.
+	IsApprovalRequired bool `json:"isApprovalRequired,omitempty"`
 }
 
 type Response struct {
