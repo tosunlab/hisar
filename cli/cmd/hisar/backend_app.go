@@ -156,6 +156,24 @@ func (access appBackend) deleteItem(ctx context.Context, vaultID, itemID string)
 	return access.client.call(ctx, cliprotocol.Request{Type: cliprotocol.TypeDeleteItem, VaultID: vaultID, ItemID: itemID}, nil)
 }
 
+var errTrashNeedsNewerApp = errors.New("this version of the Hisar app cannot restore deleted items; update the Hisar app, or run hisar with --standalone")
+
+func (access appBackend) listTrash(ctx context.Context, vaultID string) ([]cliprotocol.TrashedItem, error) {
+	if !access.client.hello.HasFeature(cliprotocol.FeatureTrash) {
+		return nil, errTrashNeedsNewerApp
+	}
+	var result cliprotocol.TrashListResult
+	err := access.client.call(ctx, cliprotocol.Request{Type: cliprotocol.TypeListTrash, VaultID: vaultID}, &result)
+	return result.Items, err
+}
+
+func (access appBackend) restoreItem(ctx context.Context, vaultID, itemID string) error {
+	if !access.client.hello.HasFeature(cliprotocol.FeatureTrash) {
+		return errTrashNeedsNewerApp
+	}
+	return access.client.call(ctx, cliprotocol.Request{Type: cliprotocol.TypeRestoreItem, VaultID: vaultID, ItemID: itemID}, nil)
+}
+
 func (access appBackend) getOneTimeCode(ctx context.Context, vaultID, itemID string) (string, error) {
 	var codeResult cliprotocol.CodeResult
 	err := access.client.call(ctx, cliprotocol.Request{Type: cliprotocol.TypeGetCode, VaultID: vaultID, ItemID: itemID}, &codeResult)

@@ -207,6 +207,12 @@ func (bridge *BrowserBridge) handleRequest(ctx context.Context, request *browser
 			return nil, browserprotocol.NewError(browserprotocol.ErrorInvalidRequest, err.Error())
 		}
 		return browserprotocol.PasswordResult{Password: password}, nil
+	case "passphrase.generate":
+		generated, err := bridge.service.GeneratePassphrase(PassphraseConfig{Words: request.Words, Separator: request.Separator, Capitalize: request.Capitalize, Number: request.Number})
+		if err != nil {
+			return nil, browserprotocol.NewError(browserprotocol.ErrorInvalidRequest, err.Error())
+		}
+		return browserprotocol.PassphraseResult{Passphrase: generated.Passphrase, EntropyBits: generated.EntropyBits}, nil
 	}
 	if strings.HasPrefix(request.Type, "passkeys.") {
 		return bridge.handlePasskeyRequest(ctx, request)

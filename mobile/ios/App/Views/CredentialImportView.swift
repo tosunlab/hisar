@@ -1,11 +1,14 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// CredentialImportView is the sheet for items another password manager exported to Hisar through Credential Exchange:
+/// CredentialImportView is the sheet for items another password manager exported to Hisar through Credential Exchange, or
+/// for a file the user picked (a Hisar export or another password manager's export):
 /// what arrived, the vault they go to, then the import's progress.
 struct CredentialImportView: View {
     @EnvironmentObject private var model: AppModel
     @State private var isSkippingDuplicate = true
     @State private var exportPassphrase = ""
+    @State private var isKeyFileImportShown = false
 
     private var preview: ImportPreview? { model.credentialImportPreview }
     private var progress: ImportProgress? { model.credentialImportProgress }
@@ -34,7 +37,7 @@ struct CredentialImportView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if model.isHisarExportImport, let fileName = preview?.fileName ?? progress?.fileName {
+                if model.isFileImport, let fileName = preview?.fileName ?? progress?.fileName {
                     Section { ImportFileNameRow(fileName: fileName) }
                 }
                 if let progress {
@@ -53,14 +56,14 @@ struct CredentialImportView: View {
                     Section {
                         HStack(spacing: 12) {
                             ProgressView()
-                            Text(model.isHisarExportImport ? "Reading the export…" : "Receiving items from the other app…")
+                            Text(model.isFileImport ? "Reading the file…" : "Receiving items from the other app…")
                                 .foregroundStyle(.themeSecondary)
                         }
                         .accessibilityIdentifier("credential-import-receiving")
                     }
                 }
             }
-            .navigationTitle(model.isHisarExportImport ? "Import Hisar export" : preview.map { "Import from \($0.fileName)" } ?? "Import")
+            .navigationTitle(model.isFileImport ? fileImportTitle : preview.map { "Import from \($0.fileName)" } ?? "Import")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if isDone {
@@ -80,13 +83,23 @@ struct CredentialImportView: View {
         .accessibilityIdentifier("credential-import")
     }
 
+    /// The short title of a picked file's sheet: Import Hisar export for a Hisar export, else Import file.
+    private var fileImportTitle: String {
+        guard let preview, !preview.isHisarExport else { return "Import Hisar export" }
+        return "Import file"
+    }
+
     @ViewBuilder
     private func passphraseSection(_ preview: ImportPreview) -> some View {
+        let prompt = preview.passwordPrompt
         Section {
-            CredentialField("Export passphrase", text: $exportPassphrase, secretName: "export passphrase")
+            CredentialField(prompt.label, text: $exportPassphrase, secretName: prompt.label.lowercased())
                 .textContentType(.password)
                 .accessibilityIdentifier("credential-import-passphrase")
                 .concealWhen(model.isBusy)
+            if preview.isKeyFileAccepted {
+                keyFileRows(preview)
+            }
             if let errorMessage = model.errorMessage {
                 ErrorBanner(message: errorMessage)
             }
@@ -107,16 +120,40 @@ struct CredentialImportView: View {
             }
             .applyProminentGlassStyle()
             .controlSize(.large)
-            .disabled(model.isBusy || exportPassphrase.isEmpty)
+            .disabled(model.isBusy || (exportPassphrase.isEmpty && preview.keyFileName.isEmpty))
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
             .accessibilityIdentifier("credential-import-open")
         } header: {
-            Text("Enter the export passphrase")
+            Text(prompt.heading)
                 .foregroundStyle(.themeSecondary)
         } footer: {
-            Text("This export is encrypted. Enter the passphrase it was exported with.")
+            Text(prompt.hint)
                 .foregroundStyle(.themeSecondary)
+        }
+        .fileImporter(isPresented: $isKeyFileImportShown, allowedContentTypes: [.data]) { result in
+            if case .success(let url) = result {
+                Task { await model.chooseImportKeyFile(from: url) }
+            }
+        }
+    }
+
+    /// The KeePass key file: the one chosen, with Remove key file, and the button that picks one.
+    @ViewBuilder
+    private func keyFileRows(_ preview: ImportPreview) -> some View {
+        LabeledContent("Key file", value: preview.keyFileName.isEmpty ? "None" : preview.keyFileName)
+            .accessibilityIdentifier("credential-import-key-file")
+        Button(preview.keyFileName.isEmpty ? "Choose key file…" : "Change key file…") {
+            isKeyFileImportShown = true
+        }
+        .disabled(model.isBusy)
+        .accessibilityIdentifier("credential-import-choose-key-file")
+        if !preview.keyFileName.isEmpty {
+            Button("Remove key file", role: .destructive) {
+                Task { await model.removeImportKeyFile() }
+            }
+            .disabled(model.isBusy)
+            .accessibilityIdentifier("credential-import-remove-key-file")
         }
     }
 

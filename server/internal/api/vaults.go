@@ -116,6 +116,27 @@ func (s *Server) handleGetItemHistory(c fiber.Ctx) error {
 	return s.sendCollection(c)
 }
 
+// handleListTrash lists the vault's recently deleted items, for any member, as a collection.
+func (s *Server) handleListTrash(c fiber.Ctx) error {
+	return s.sendCollection(c)
+}
+
+func (s *Server) handleRestoreItem(c fiber.Ctx) error {
+	// A reader is refused before the body is read; RestoreItem checks again.
+	if err := s.service.CheckItemWrite(c.Context(), s.getActor(c), c.Params("vault")); err != nil {
+		return err
+	}
+	var request apitypes.RestoreItemRequest
+	if err := decodeBody(c, &request); err != nil {
+		return err
+	}
+	seq, err := s.service.RestoreItem(c.Context(), s.getActor(c), c.Params("vault"), c.Params("item"), &request)
+	if err != nil {
+		return err
+	}
+	return c.JSON(apitypes.PutItemResponse{Seq: seq})
+}
+
 func (s *Server) handleRenameVault(c fiber.Ctx) error {
 	var request apitypes.RenameVaultRequest
 	if err := s.decodeOwnerBody(c, &request, maxBody); err != nil {

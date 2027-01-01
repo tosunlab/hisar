@@ -26,7 +26,7 @@ export function createInitialState() {
     allPairing: [],
     exactHostOnly: false,
     // features: what the app announces in hello; an older app announces none.
-    features: ["addresses", "vault", "unlock-password", "cards", "identities", "save-options", "create-items", "save-confirmation", "passkey-verification-v2"],
+    features: ["addresses", "vault", "unlock-password", "cards", "identities", "save-options", "create-items", "save-confirmation", "passkey-verification-v2", "passphrases"],
     allVault: [
       { vaultID: "vault-personal", name: "Personal", isPersonal: true },
       { vaultID: "vault-family", name: "Family", isPersonal: false },
@@ -212,6 +212,23 @@ function generatePassword({ length = 24, digits = true, symbols = true } = {}) {
   let password = "";
   for (let index = 0; index < boundedLength; index += 1) password += alphabet[randomInt(alphabet.length)];
   return password;
+}
+
+// The fake's passphrase words stand in for the EFF large wordlist; the entropy counts the app's 7776 words.
+const allPassphraseWord = ["abacus", "harbor", "lantern", "meadow", "pebble", "quartz", "saddle", "timber", "velvet", "willow"];
+
+function generatePassphrase({ words = 5, separator = "-", capitalize = false, number = false } = {}) {
+  const wordCount = Number(words);
+  if (!Number.isInteger(wordCount) || wordCount < 3 || wordCount > 20) throw new ProtocolError("invalid-request", "item: a passphrase has 3 to 20 words");
+  if (!["-", ".", "_", " ", ",", "digit"].includes(separator)) throw new ProtocolError("invalid-request", `item: unknown passphrase separator "${separator}"`);
+  const allChosen = Array.from({ length: wordCount }, () => {
+    const word = allPassphraseWord[randomInt(allPassphraseWord.length)];
+    return capitalize ? word[0].toUpperCase() + word.slice(1) : word;
+  });
+  if (number) allChosen[randomInt(wordCount)] += String(randomInt(10));
+  const passphrase = separator === "digit" ? allChosen.reduce((joined, word) => joined + String(randomInt(10)) + word) : allChosen.join(separator);
+  const entropyBits = wordCount * Math.log2(7776) + (separator === "digit" ? (wordCount - 1) * Math.log2(10) : 0) + (number ? Math.log2(10 * wordCount) : 0);
+  return { passphrase, entropyBits };
 }
 
 function requireString(request, name) {
@@ -539,6 +556,11 @@ export function handleRequest(state, request, now = Date.now(), log = () => unde
     case "password.generate":
       if (state.state === "signed-out") throw new ProtocolError("signed-out", "Hisar is signed out");
       return { password: generatePassword(request) };
+    case "passphrase.generate": {
+      if (!state.features?.includes("passphrases")) throw new ProtocolError("invalid-request", `Unknown type ${String(type)}`);
+      if (state.state === "signed-out") throw new ProtocolError("signed-out", "Hisar is signed out");
+      return generatePassphrase(request);
+    }
     default:
       if (typeof type === "string" && type.startsWith("passkeys.")) return handlePasskeyRequest(state, request, now, findAllMatchingLogin);
       throw new ProtocolError("invalid-request", `Unknown type ${String(type)}`);

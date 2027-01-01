@@ -1,6 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import { isMacPlatform } from "./util";
 import { ApprovalTouchIDService, SettingsWindowService, TouchIDPromptService } from "../bindings/github.com/tryhisar/hisar/desktop";
+import type { AttachmentsDropped } from "../bindings/github.com/tryhisar/hisar/desktop";
 import { Service as AgentService } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { ApprovalEvent, Status as SSHAgentStatus } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { MissingAgentKey } from "../bindings/github.com/tryhisar/hisar/core/sshagent";
@@ -8,6 +9,12 @@ import { BrowserBridge, InviteLinkService, Service, UpdateService } from "../bin
 import type { BrowserInstallation } from "../bindings/github.com/tryhisar/hisar/core/browserprotocol";
 import { Service as CommandLineService } from "../bindings/github.com/tryhisar/hisar/desktop/commandline";
 import type { MasterPasswordFeedback, PasswordStrength } from "../bindings/github.com/tryhisar/hisar/core/item";
+import type {
+  Finding as BoundPasswordHealthFinding,
+  ItemReference as PasswordHealthReference,
+  ItemReport as BoundPasswordHealthItem,
+  Report as BoundPasswordHealth,
+} from "../bindings/github.com/tryhisar/hisar/core/watchtower";
 import type {
   Installation as CommandLineInstallation,
   LauncherApp,
@@ -44,6 +51,8 @@ import type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemDetail as BoundItemDetail,
   ItemIcon,
@@ -54,6 +63,9 @@ import type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  ItemVersion as BoundItemVersion,
+  ItemVersionList as BoundItemVersionList,
+  TrashedItem as BoundTrashedItem,
   OneTimeCode,
   Organization as BoundOrganization,
   OrganizationInvitation,
@@ -63,6 +75,8 @@ import type {
   EmergencyKitStatus,
   PendingRecoverySummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   SentOrganizationInvitation,
@@ -122,6 +136,8 @@ export type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemField,
   ItemIcon,
@@ -137,6 +153,8 @@ export type {
   OrganizationMember,
   OrganizationSummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   PendingRecoverySummary,
@@ -230,6 +248,30 @@ function normalizeItem(boundItem: BoundItemDetail): ItemDetail {
   };
 }
 
+// ItemVersion is one version in an item's history, without its values; changedFields is never null.
+export interface ItemVersion extends Omit<BoundItemVersion, "changedFields"> {
+  changedFields: string[];
+}
+
+// ItemVersionList is an item's history, newest first; canRestore is false for a reader of the vault.
+export interface ItemVersionList {
+  versions: ItemVersion[];
+  canRestore: boolean;
+}
+
+function normalizeItemVersionList(boundList: BoundItemVersionList): ItemVersionList {
+  return {
+    canRestore: boundList.canRestore,
+    versions: (boundList.versions ?? []).map((version) => ({ ...version, changedFields: version.changedFields ?? [] })),
+  };
+}
+
+// TrashedItem is a recently deleted item, as it was before the delete and without secrets, with when it was deleted
+// and when it can no longer be restored (RFC 3339).
+export interface TrashedItem extends Omit<BoundTrashedItem, "item"> {
+  item: ItemDetail;
+}
+
 // FavoriteItem is one of the user's starred items with the vault it is in; item has no secrets.
 export interface FavoriteItem extends Omit<BoundFavoriteItem, "item"> {
   item: ItemDetail;
@@ -239,6 +281,32 @@ function normalizeFavoriteItem(boundFavorite: BoundFavoriteItem): FavoriteItem {
   return { ...boundFavorite, item: normalizeItem(boundFavorite.item) };
 }
 
+export type { PasswordHealthReference };
+
+export interface PasswordHealthFinding extends Omit<BoundPasswordHealthFinding, "sharedWith"> {
+  sharedWith: PasswordHealthReference[];
+}
+
+export interface PasswordHealthItem extends Omit<BoundPasswordHealthItem, "findings"> {
+  findings: PasswordHealthFinding[];
+}
+
+// PasswordHealth is the Password health report: items with findings, never a password.
+export interface PasswordHealth extends Omit<BoundPasswordHealth, "items"> {
+  items: PasswordHealthItem[];
+}
+
+function normalizePasswordHealth(report: BoundPasswordHealth): PasswordHealth {
+  return {
+    ...report,
+    items: (report.items ?? []).map((healthItem) => ({
+      ...healthItem,
+      findings: (healthItem.findings ?? []).map((finding) => ({ ...finding, sharedWith: finding.sharedWith ?? [] })),
+    })),
+  };
+}
+
+export type { AttachmentsDropped };
 export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, MasterPasswordFeedback, PairedBrowser, PasswordStrength };
 
 export interface CommandLineStatus extends Omit<BoundCommandLineStatus, "allInstallation"> {
@@ -378,18 +446,38 @@ const wailsApi = {
   saveItem: async (vaultID: string, detail: ItemDetail): Promise<ItemDetail> =>
     normalizeItem(await Service.SaveItem(vaultID, detail)),
   deleteItem: (vaultID: string, itemID: string): Promise<void> => Service.DeleteItem(vaultID, itemID),
+  listAllTrashedItem: async (vaultID: string): Promise<TrashedItem[]> =>
+    ((await Service.ListTrash(vaultID)) ?? []).map((trashedItem) => ({ ...trashedItem, item: normalizeItem(trashedItem.item) })),
+  restoreItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.RestoreItem(vaultID, itemID)),
   deleteUnreadableItem: (vaultID: string, itemID: string, revision: string): Promise<void> => Service.DeleteUnreadableItem(vaultID, itemID, revision),
   deleteUnreadableVault: (vaultID: string, revision: string): Promise<void> => Service.DeleteUnreadableVault(vaultID, revision),
   repairVaultName: (vaultID: string, revision: string, name: string): Promise<VaultSummary> => Service.RepairVaultName(vaultID, revision, name),
   moveItem: async (vaultID: string, itemID: string, targetVaultID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.MoveItem(vaultID, itemID, targetVaultID)),
   duplicateItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.DuplicateItem(vaultID, itemID)),
+  listItemVersions: async (vaultID: string, itemID: string): Promise<ItemVersionList> =>
+    normalizeItemVersionList(await Service.ListItemVersions(vaultID, itemID)),
+  getItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.GetItemVersion(vaultID, itemID, revision)),
+  restoreItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RestoreItemVersion(vaultID, itemID, revision)),
+  // The file is chosen, and saved, in native dialogs; the UI never names a path.
+  addAttachment: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.AddAttachment(vaultID, itemID)),
+  saveAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<string> =>
+    (await Service.SaveAttachment(vaultID, itemID, attachmentID)) ?? "",
+  removeAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RemoveAttachment(vaultID, itemID, attachmentID)),
+  // Only a file saveAttachment saved: the backend refuses any other path.
+  revealSavedAttachment: (path: string): Promise<void> => Service.RevealSavedAttachment(path),
   // Images cross as base64: prepareItemIcon takes a file's bytes and returns the PNG an item's icon keeps.
   prepareItemIcon: async (imageBase64: string): Promise<string> => (await Service.PrepareItemIcon(imageBase64)) ?? "",
   // getWebsiteIcon returns a login website's icon as base64 PNG, or "" when there is none.
   getWebsiteIcon: async (url: string): Promise<string> => (await Service.GetWebsiteIcon(url)) ?? "",
   isWebsiteIconsEnabled: (): Promise<boolean> => Service.IsWebsiteIconsEnabled(),
   setWebsiteIconsEnabled: (isEnabled: boolean): Promise<void> => Service.SetWebsiteIconsEnabled(isEnabled),
+  getPasswordHealth: async (): Promise<PasswordHealth> => normalizePasswordHealth(await Service.GetPasswordHealth()),
+  isBreachCheckEnabled: (): Promise<boolean> => Service.IsBreachCheckEnabled(),
+  setBreachCheckEnabled: (isEnabled: boolean): Promise<void> => Service.SetBreachCheckEnabled(isEnabled),
   listAllFavoriteItem: async (): Promise<FavoriteItem[]> => ((await Service.ListFavoriteItems()) ?? []).map(normalizeFavoriteItem),
   setItemFavorite: (vaultID: string, itemID: string, isFavorite: boolean): Promise<void> => Service.SetItemFavorite(vaultID, itemID, isFavorite),
   describeCard: (number: string, expiry: string): Promise<CardDescription> => Service.DescribeCard(number, expiry),
@@ -398,6 +486,7 @@ const wailsApi = {
   deletePasskey: async (vaultID: string, itemID: string, credentialID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.DeletePasskey(vaultID, itemID, credentialID)),
   generatePassword: (config: PasswordConfig): Promise<string> => Service.GeneratePassword(config),
+  generatePassphrase: (config: PassphraseConfig): Promise<GeneratedPassphrase> => Service.GeneratePassphrase(config),
   ratePassword: (password: string): Promise<PasswordStrength> => Service.RatePassword(password),
   generateSSHKey: async (vaultID: string, title: string, keyType: SSHKeyType): Promise<ItemDetail> =>
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),
@@ -565,6 +654,8 @@ const wailsApi = {
   chooseImportFile: async (vaultID: string, format: string): Promise<ImportPreview> =>
     normalizeImportPreview(await Service.ChooseImportFile(vaultID, format)),
   openImportFile: async (passphrase: string): Promise<ImportPreview> => normalizeImportPreview(await Service.OpenImportFile(passphrase)),
+  chooseImportKeyFile: async (): Promise<ImportPreview> => normalizeImportPreview(await Service.ChooseImportKeyFile()),
+  removeImportKeyFile: async (): Promise<ImportPreview> => normalizeImportPreview(await Service.RemoveImportKeyFile()),
   previewImport: async (vaultID: string): Promise<ImportPreview> => normalizeImportPreview(await Service.PreviewImport(vaultID)),
   mapImportGroup: async (groupID: string, vaultID: string): Promise<ImportPreview> => normalizeImportPreview(await Service.MapImportGroup(groupID, vaultID)),
   startImport: async (vaultID: string, isSkippingDuplicate: boolean): Promise<ImportProgress> =>

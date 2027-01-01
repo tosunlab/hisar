@@ -46,8 +46,9 @@ const (
 )
 
 type bitwardenExport struct {
-	Encrypted   bool `json:"encrypted"`
-	Collections []struct {
+	Encrypted         bool `json:"encrypted"`
+	PasswordProtected bool `json:"passwordProtected"`
+	Collections       []struct {
 		ID             string `json:"id"`
 		OrganizationID string `json:"organizationId"`
 		Name           string `json:"name"`
@@ -133,6 +134,9 @@ func parseBitwardenJSON(content []byte) (*Result, error) {
 			return nil, fmt.Errorf("the Bitwarden export is not valid JSON near byte %d", syntaxError.Offset)
 		}
 		return nil, errors.New("the Bitwarden export could not be read; export it from Bitwarden again as .json")
+	}
+	if export.Encrypted && export.PasswordProtected {
+		return nil, errPasswordProtectedBitwarden
 	}
 	if export.Encrypted {
 		return nil, ErrEncryptedExport

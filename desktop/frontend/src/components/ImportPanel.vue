@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { changeImportVault, chooseImportFile, closeImport, continueImport, deleteImportFile, getAllEditableVault, mapImportGroup, openImportFile, startImport, store } from "../store";
+import { changeImportVault, chooseImportFile, chooseImportKeyFile, closeImport, continueImport, deleteImportFile, getAllEditableVault, mapImportGroup, openImportFile, removeImportKeyFile, startImport, store } from "../store";
 import AppIcon from "./AppIcon.vue";
 import { getThisDeviceName } from "../util";
 import CredentialField from "./CredentialField.vue";
@@ -75,6 +75,18 @@ async function submitChooseFile(): Promise<void> {
   }
 }
 
+// passwordPrompt words the password step for the waiting file: a Hisar export's passphrase, a KeePass database's
+// password (with an optional key file) or a Bitwarden export's file password.
+const passwordPrompt = computed(() => {
+  switch (store.importPreview?.format) {
+    case "keepass":
+      return { heading: "Enter the database password", hint: "Enter the master password of this KeePass database, and choose its key file if it has one.", label: "Database password" };
+    case "bitwarden-encrypted-json":
+      return { heading: "Enter the file password", hint: "This Bitwarden export is password protected. Enter the password you chose when you exported it.", label: "File password" };
+  }
+  return { heading: "Enter the export passphrase", hint: "This export is encrypted. Enter the passphrase it was exported with.", label: "Export passphrase" };
+});
+
 // The passphrase field is emptied after every try, so it never stays in the page.
 async function submitPassphrase(): Promise<void> {
   const entered = passphrase.value;
@@ -103,7 +115,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
         <span class="panel-icon"><AppIcon name="import" :size="18" /></span>
         <div class="panel-heading">
           <h2 id="import-title">Import items</h2>
-          <p class="muted">From a Hisar export, 1Password, Bitwarden, LastPass, or a CSV file from your browser</p>
+          <p class="muted">From a Hisar export, 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane, or a CSV file from your browser</p>
         </div>
         <button v-if="store.importStep !== 'done'" class="ghost icon-button" aria-label="Close" :disabled="store.isBusy" @click="closeImport"><AppIcon name="close" /></button>
       </header>
@@ -129,8 +141,11 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
           <dl>
             <div><dt>Hisar</dt><dd>Export from any of your devices (Settings → Import &amp; Export on a Mac, Settings → Account → Export data… on an iPhone or Android phone, or hisar export). Import the .hisar or .json file here; an encrypted export asks for its passphrase.</dd></div>
             <div><dt>1Password</dt><dd>File → Export → choose the account, then the 1PUX format. 1Password desktop .1pux exports do not include passkeys. Keep 1Password until you have moved your passkeys separately.</dd></div>
-            <div><dt>Bitwarden</dt><dd>Tools → Export vault → File format “.json”, not the encrypted one.</dd></div>
+            <div><dt>Bitwarden</dt><dd>Tools → Export vault → File format “.json”, or “.json (Encrypted)” with the type “Password protected”, which asks for that password here. An “Account restricted” export can only be opened by Bitwarden.</dd></div>
             <div><dt>LastPass</dt><dd>Account options → Advanced → Export, then save the file as CSV.</dd></div>
+            <div><dt>KeePass, KeePassXC</dt><dd>Import the .kdbx database itself, with its password and key file; Hisar leaves the database as it is. A KeePassXC CSV export (Database → Export → CSV File) works too, without attachments.</dd></div>
+            <div><dt>Proton Pass</dt><dd>Settings → Export → choose the format without PGP encryption, then import the .zip file.</dd></div>
+            <div><dt>Dashlane</dt><dd>My account → Settings → Export data → Export to CSV, then import the .zip file.</dd></div>
             <div><dt>Chrome, Edge</dt><dd>Settings → Passwords → Export passwords.</dd></div>
             <div><dt>Firefox</dt><dd>Passwords (about:logins) → ⋯ → Export passwords.</dd></div>
             <div><dt>Safari</dt><dd>File → Export → Passwords.</dd></div>
@@ -153,15 +168,21 @@ onBeforeUnmount(() => window.removeEventListener("keydown", closeOnEscape));
             <span class="muted">{{ store.importPreview.formatName }}</span>
           </div>
         </div>
-        <h3>Enter the export passphrase</h3>
-        <p class="muted">This export is encrypted. Enter the passphrase it was exported with.</p>
+        <h3>{{ passwordPrompt.heading }}</h3>
+        <p class="muted">{{ passwordPrompt.hint }}</p>
         <label>
-          <span>Export passphrase</span>
-          <CredentialField secret-name="export passphrase"><input v-model="passphrase" type="password" name="exportPassphrase" autocomplete="off" placeholder="Export passphrase" data-testid="import-export-passphrase" autofocus /></CredentialField>
+          <span>{{ passwordPrompt.label }}</span>
+          <CredentialField :secret-name="passwordPrompt.label.toLowerCase()"><input v-model="passphrase" type="password" name="exportPassphrase" autocomplete="off" :placeholder="passwordPrompt.label" data-testid="import-export-passphrase" autofocus /></CredentialField>
         </label>
+        <div v-if="store.importPreview.isKeyFileAccepted" class="row key-file" data-testid="import-key-file">
+          <span v-if="store.importPreview.keyFileName" class="muted">Key file: <strong data-testid="import-key-file-name">{{ store.importPreview.keyFileName }}</strong></span>
+          <span v-else class="muted">No key file</span>
+          <button type="button" class="ghost" data-testid="choose-import-key-file" :disabled="store.isBusy" @click="chooseImportKeyFile">{{ store.importPreview.keyFileName ? "Change key file…" : "Choose key file…" }}</button>
+          <button v-if="store.importPreview.keyFileName" type="button" class="ghost" data-testid="remove-import-key-file" :disabled="store.isBusy" @click="removeImportKeyFile">Remove</button>
+        </div>
         <div class="row actions">
           <button type="button" class="ghost" :disabled="store.isBusy" @click="closeImport">Cancel</button>
-          <button class="primary" type="submit" data-testid="open-import-file" :disabled="store.isBusy || !passphrase">Open</button>
+          <button class="primary" type="submit" data-testid="open-import-file" :disabled="store.isBusy || (!passphrase && !store.importPreview.keyFileName)">Open</button>
         </div>
       </form>
       <div v-else-if="store.importStep === 'preview' && store.importPreview" data-testid="import-preview">

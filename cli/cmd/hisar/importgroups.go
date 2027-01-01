@@ -203,5 +203,10 @@ func importSourceGroups(ctx context.Context, access backend, path string, result
 	if queued == 0 {
 		return nil
 	}
+	if importer.IsPasswordProtected(result.Format) {
+		// A KeePass database is the user's own, and a password-protected export may be their backup; neither holds
+		// passwords in plain text.
+		return nil
+	}
 	return offerToDeleteImportFile(path, option.isConfirmed)
 }

@@ -18,6 +18,8 @@ type Request struct {
 	DeviceID     string `json:"deviceID,omitempty"`
 	InvitationID string `json:"invitationID,omitempty"`
 	ReviewToken  string `json:"reviewToken,omitempty"`
+	// Revision names a version in the item's history (items.history.get, items.history.restore).
+	Revision string `json:"revision,omitempty"`
 	// OrganizationID and TeamID name an organization and one of its teams by ID; hisar resolves names first.
 	OrganizationID string           `json:"organizationID,omitempty"`
 	TeamID         string           `json:"teamID,omitempty"`
@@ -30,6 +32,11 @@ type Request struct {
 	ShareLinkID    string           `json:"shareLinkID,omitempty"`
 	VaultDeletion  *VaultDeletion   `json:"vaultDeletion,omitempty"`
 	Export         *ExportChange    `json:"export,omitempty"`
+	// AttachmentID, Offset and Data are for the attachment requests: attachments.read reads from Offset, a multiple of
+	// 64 KiB; attachments.add attaches Data, named Name.
+	AttachmentID string `json:"attachmentID,omitempty"`
+	Offset       int64  `json:"offset,omitempty"`
+	Data         []byte `json:"data,omitempty"`
 
 	AgentName        string `json:"agentName,omitempty"`
 	AgentTitle       string `json:"agentTitle,omitempty"`

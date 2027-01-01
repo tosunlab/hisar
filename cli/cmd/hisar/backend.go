@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/tryhisar/hisar/core/cliprotocol"
 	"github.com/tryhisar/hisar/core/item"
 	"github.com/tryhisar/hisar/core/session"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 // backend is the account a command works on: through the Hisar app (appBackend) or signed in on its own
@@ -34,8 +36,22 @@ type backend interface {
 	// checkTags refuses when the backend lists items without their tags, so ls --tag would quietly match nothing.
 	checkTags() error
 	deleteItem(ctx context.Context, vaultID, itemID string) error
+	// listTrash returns the vault's recently deleted items, the most recently deleted first.
+	listTrash(ctx context.Context, vaultID string) ([]cliprotocol.TrashedItem, error)
+	restoreItem(ctx context.Context, vaultID, itemID string) error
+	// addAttachment uploads size bytes of content as a file of the item, named name, and saves the item with it.
+	addAttachment(ctx context.Context, vaultID, itemID, name string, size int64, content io.Reader) error
+	// readAttachment writes the attachment's verified plaintext to destination.
+	readAttachment(ctx context.Context, vaultID, itemID string, attachment item.Attachment, destination io.Writer) error
+	removeAttachment(ctx context.Context, vaultID, itemID, attachmentID string) error
 	// getOneTimeCode returns errNoOneTimeCode for an item without a one-time password.
 	getOneTimeCode(ctx context.Context, vaultID, itemID string) (string, error)
+	// listItemVersions lists the versions of an item the server keeps, newest first, without their values.
+	listItemVersions(ctx context.Context, vaultID, itemID string) (cliprotocol.ItemVersionListResult, error)
+	// getItemVersion returns one version of an item with its values.
+	getItemVersion(ctx context.Context, vaultID, itemID, revision string) (*item.Item, error)
+	// restoreItemVersion saves a version's values as the item's current version.
+	restoreItemVersion(ctx context.Context, vaultID, itemID, revision string) error
 	importItems(ctx context.Context, vaultID string, items []item.Item, scope ...string) (int, error)
 	// listFavorites returns the user's starred items in the vaults they can open.
 	listFavorites(ctx context.Context) ([]cliprotocol.Favorite, error)
@@ -69,6 +85,9 @@ type backend interface {
 	// completeOrganizationKeys delivers the vault keys team members wait for and rotates the vaults someone lost, then
 	// lists the organization vaults this user waits for.
 	completeOrganizationKeys(ctx context.Context) (cliprotocol.OrganizationKeysResult, error)
+	// audit returns the password health of every vault; isBreachCheck asks for the breach check (standalone: this run's
+	// opt-in; the app checks only when its own setting allows it).
+	audit(ctx context.Context, isBreachCheck bool) (watchtower.Report, error)
 	finish(err error) error
 }
 

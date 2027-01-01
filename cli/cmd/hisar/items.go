@@ -262,6 +262,6 @@ func runRemove(ctx context.Context, access backend, flags *flag.FlagSet, args []
 	if err := access.deleteItem(ctx, vault.ID, vaultItem.ID); err != nil {
 		return err
 	}
-	fmt.Fprintf(standardError(), "Deleted %q.\n", vaultItem.Overview.Title)
+	fmt.Fprintf(standardError(), "Deleted %q. You can restore it for 30 days with hisar restore.\n", vaultItem.Overview.Title)
 	return nil
 }

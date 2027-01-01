@@ -17,12 +17,19 @@ commands:
   mcp                [--no-reveal]                       serve coding agents over MCP (stdio): they use secrets without seeing them, after you approve in the Hisar app
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
-  rm                 <item> [-v vault]                   delete an item
+  rm                 <item> [-v vault]                   delete an item; hisar restore brings it back for 30 days
+  history            <item> [-v vault] [--show n [--reveal] | --restore n] list an item's earlier versions, show one (secrets hidden unless --reveal) or restore one
+  trash              [-v vault]                          list a vault's recently deleted items
+  restore            <item> [-v vault]                   restore an item deleted in the last 30 days
+  attach             <item> <file> [-v vault] [--name n] attach a file of at most 100 MiB to an item, encrypted
+  attachments        <item> [-v vault]                   list an item's attachments
+  attachment         get|rm <item> <file>                save an attachment to a new file, readable only by you, or remove it (get <item> <file> [-o path] [-v vault] | rm <item> <file> [-v vault])
   favorite           <item> [-v vault]                   add an item to your Favorites, on all your devices (only you see them)
   unfavorite         <item> [-v vault]                   remove an item from your Favorites
-  import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)
+  import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or browser CSV export, or a .env file (--key-file, --item, --keys, --dry-run)
   export             [-o file] [--format encrypted|plain] export every vault you can open, encrypted with a passphrase you choose or as plain JSON
-  generate           [-n length] [-no-symbols]           generate a password
+  audit              [--breaches] [--json]               check password health: breached, reused and weak passwords, expired cards and credentials; never prints a password
+  generate           [-n length] [-no-symbols] | --words n generate a password, or a passphrase of EFF wordlist words (--words 3-20, --separator - . _ , space or digit, --capitalize, --number)
   people                                                 list the people you share vaults with, with their security codes
   share              <vault> <email> [-r role]           invite someone to a vault by email (role: owner, editor, reader)
   unshare            <vault> <email>                     remove someone from a vault and rotate its key

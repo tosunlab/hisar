@@ -168,6 +168,9 @@ The password generator's Length slider has a keyboard-focus ring. Left and Right
 Search Settings for "Password generator" to find the same row.
 Set the length, digits and symbols, then use **Regenerate** or **Copy**. Copied passwords clear after 90 seconds.
 The inline generator in an item editor keeps **Cancel** and **Use password**.
+A **Password | Passphrase** switch at the top of the generator turns it into a passphrase generator: 3 to 20 words
+(5 by default) from the EFF large wordlist, a separator, **Capitalize** and **Number**, with the passphrase's entropy in
+bits under the strength meter, and **Use passphrase** in the item editor ([Design §3.1](../design.md#31-generated-passwords-and-passphrases)).
 
 Item and Favorites lists are listboxes with keyboard navigation and `aria-selected` on each option.
 The item list's accessible name is its vault's name. The selected sidebar vault or Favorites entry has `aria-current="true"`.
@@ -178,7 +181,8 @@ The account and SSH-key tabs also support Left, Right, Home and End, with one Ta
 
 Design: [Design](../design.md) §9.1 (desktop: item menu).
 
-- **An item in the list** (a vault's or Favorites): **Open**; **Copy** for its username, password, one-time code and main value (card number, license key, API secret, connection string, public key), each once the item's details have loaded; **Open website** (**Open admin console** for a server); **Add to Favorites** or **Remove from Favorites**; **Share link…**; and, in a vault the user can edit, **Edit**, **Duplicate** ("GitHub copy", without passkeys), **Move to…** (another vault the user can edit; the item keeps its ID) and **Delete…**, which asks first. Arrow keys move through the menu and Escape closes it.
+- **An item in the list** (a vault's or Favorites): **Open**; **Copy** for its username, password, one-time code and main value (card number, license key, API secret, connection string, public key), each once the item's details have loaded; **Open website** (**Open admin console** for a server); **Add to Favorites** or **Remove from Favorites**; **Share link…**; and, in a vault the user can edit, **Edit**, **Duplicate** ("GitHub copy", without passkeys), **Move to…** (another vault the user can edit; the item keeps its ID) and **Delete…**, which asks first. The **Deleted** notice offers **Undo** for a few seconds. Arrow keys move through the menu and Escape closes it.
+- **A vault in the sidebar**: **Recently deleted…** lists the items deleted from the vault in the last 30 days, each with **Restore** for owners and editors (Design §7.6); then **Rename…**, **Delete vault…** and **Leave vault…**.
 - **A field row in the detail panel** offers the row's actions by name, such as **Reveal password**, **Copy password** and **Copy secret reference for password**, or **Open website**. Fields without an inline secret-reference button still offer their reference in this menu. With text selected in the row, the system's menu appears instead, with its Copy.
 
 Click a field's label, value or row padding to copy it. You can also focus the field and press Enter or Space.
@@ -188,12 +192,27 @@ In a narrow detail column, the item header's actions move below its title and va
 Below a 480px detail width, field labels sit above the value and actions.
 One-time codes and their countdown stay on one line, and password strength labels never split.
 
+## Attachments
+
+Design: [Design](../design.md) §4.6.
+
+- An item's **Attachments** card lists its files with their size. **Attach a file…** opens a file dialog; dropping files on the card asks "Attach files?" in a native dialog first. Each file is at most 100 MB, an item has at most 64, and a vault's attachments share 1 GB on the server; the card and the error say which limit stopped a file.
+- The download button saves a file where you choose, readable only by you, once every chunk verified; **Show in Finder** then selects it. Uploads and downloads show their progress on the card.
+- Removing asks first. People who only read the vault see and save attachments but cannot add or remove them. **Duplicate** does not copy attachments, and exports leave them out.
+
 ## Item icons
 
 Design: [Design](../design.md) §4.5 (icons and website icons).
 
 - **Choose one** in the editor: click the tile next to the title for **Automatic**, one of 30 presets in a color, or **Upload image…** (PNG, JPEG, GIF or WebP; Hisar crops and shrinks it to at most 128 pixels). The icon is saved in the encrypted item, so every device shows it.
 - **Website icons**: a login without an icon of its own shows its website's, which this Mac asks the website for directly and keeps sealed in the offline cache. **Settings → Appearance → Show website icons** turns that off. Servers, databases and other types keep their own icon.
+
+## Password health
+
+Design: [Design](../design.md) §4.5 (password health).
+
+- **Password health** in the sidebar lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days. Click an item to open it. Hisar checks the items on this Mac; passwords are never sent anywhere.
+- **Breached passwords** are checked only after you turn on **Settings → Security → Check for breached passwords**. Hisar then sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com and compares the answer on this Mac.
 
 ## Sharing, people and devices
 
@@ -297,7 +316,7 @@ Design: [Design](../design.md) §4.5 (categories) and §9.4.1 (secret references
 
 Settings → Import & Export → **Import…**, or **+** → **Import…** in a vault. The parsing is `core/importer` (design: [Design](../design.md) §9.7).
 
-1. Choose the format, or let Hisar detect it, then pick the file. Hisar reads 1Password `.1pux` and CSV, unencrypted Bitwarden JSON and CSV, LastPass CSV, and browser CSV exports. The initial destination is Personal, even when you opened Import from a shared vault.
+1. Choose the format, or let Hisar detect it, then pick the file. Hisar reads 1Password `.1pux` and CSV, Bitwarden JSON (unencrypted or password protected) and CSV, LastPass CSV, KeePass and KeePassXC `.kdbx` databases and KeePassXC CSV, Proton Pass `.zip`, Dashlane CSV `.zip`, and browser CSV exports. The initial destination is Personal, even when you opened Import from a shared vault.
 2. The preview counts logins, secure notes, SSH keys, credit cards, identities, API credentials and addresses, lists what is not imported and why (documents, archived items, passphrase-protected SSH keys), and lists items already in the vault, which are skipped unless you untick the box. A login matches on its title, username and website, a card on its title and last four digits, an identity on its title, name, email and first document number, an API credential on its title and key ID (or host, or secret when it has neither), and an address on its title, street, postal code and country. Nothing is saved before **Import**.
    Omission reasons, duplicate details, and save failures wrap below each item title. Their lists scroll for large imports, without hiding explanations behind a tooltip.
    The category summary is labelled **Before skipping duplicates** and keeps the parsed file's total. The queued headline and **Import** button exclude existing items while **Skip items that are already in the vault** is checked.

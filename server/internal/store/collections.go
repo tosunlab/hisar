@@ -52,6 +52,9 @@ func collectionQuery(path string) (string, string, string, error) {
 	if len(parts) == 3 && parts[0] == "vaults" && parts[2] == "members" {
 		return `SELECT account_id AS key,'' AS field,'' AS parent,jsonb_build_object('accountId',account_id,'role',role,'grantedBy',granted_by) AS value FROM vault_access WHERE vault_id=$3::uuid`, parts[1], "", nil
 	}
+	if len(parts) == 3 && parts[0] == "vaults" && parts[2] == "trash" {
+		return trashCollectionPageSQL, parts[1], "", nil
+	}
 	if len(parts) == 5 && parts[0] == "vaults" && parts[2] == "items" && parts[4] == "history" {
 		return historyCollectionPageSQL, parts[1], parts[3], nil
 	}
@@ -155,11 +158,13 @@ func readCollectionPage(ctx context.Context, tx pgx.Tx, accountID, deviceID, pat
 		return page, ErrCollectionChanged
 	}
 	cursor.Revision = revision
-	if itemID != "" && cursor.After != "" && uuid.Validate(cursor.After) != nil {
+	// History and trash pages are keyed by a UUID and size their own records.
+	isKeyedByUUID := itemID != "" || query == trashCollectionPageSQL
+	if isKeyedByUUID && cursor.After != "" && uuid.Validate(cursor.After) != nil {
 		return page, ErrConflict
 	}
 	var pageSQL string
-	if itemID != "" {
+	if isKeyedByUUID {
 		pageSQL = query
 	} else {
 		// Typed parameter CTEs keep unused parameters well defined for all collection queries.

@@ -1,5 +1,7 @@
 package service
 
+import "github.com/tryhisar/hisar/core/apitypes"
+
 // Kind is what went wrong, so that the API can answer with the matching HTTP status.
 type Kind int
 
@@ -35,6 +37,8 @@ var (
 	// ErrKeyChanged refuses items sealed with a key generation other than the vault's current one (§5.11). The API answers
 	// it with apitypes.KeyChangedResponse, so the client tells it from an item conflict and seals the items again.
 	ErrKeyChanged = newError(KindConflict, "the vault key changed since the items were encrypted; sync and try again")
+	// ErrNotInTrash refuses a restore of an item that is not among the vault's recently deleted items.
+	ErrNotInTrash = newError(KindNotFound, apitypes.NotInTrashMessage)
 	// ErrDeletionPlanChanged refuses an account deletion whose reviewed plan no longer matches the account. The API
 	// answers it with apitypes.DeletionPlanChangedResponse, so the client tells it from the other deletion conflicts and
 	// asks for a fresh review.

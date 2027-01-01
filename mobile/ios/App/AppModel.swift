@@ -51,6 +51,8 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     private(set) var lastErrorCode: String?
     @Published var noticeMessage: String?
+    /// The attachment upload or download in progress, for the item view's progress bar.
+    @Published private(set) var attachmentProgress: AttachmentProgress?
     @Published private(set) var allVault: [VaultSummary] = []
     @Published private(set) var allItemByVaultID: [String: [ItemDetail]] = [:]
     enum OnboardingStep: Equatable { case kit, biometric }
@@ -108,9 +110,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var credentialImportProgress: ImportProgress?
     @Published private(set) var isImportingCredentials = false
     @Published var credentialImportMessage: String?
-    /// isHisarExportImport is true while the open import sheet is a Hisar export the user picked, not another app's
-    /// Credential Exchange data; it chooses the sheet's wording.
-    @Published private(set) var isHisarExportImport = false
+    /// isFileImport is true while the open import sheet is a file the user picked (a Hisar export or another password
+    /// manager's export), not another app's Credential Exchange data; it chooses the sheet's wording.
+    @Published private(set) var isFileImport = false
     private var startedRefreshCount: UInt64 = 0
     private var shownRefresh: UInt64 = 0
     #if DEBUG
@@ -233,6 +235,10 @@ final class AppModel: ObservableObject {
         do {
             let backend = try createBackend()
             self.backend = backend
+            backend.setAttachmentProgressHandler { [weak self] progress in
+                Task { @MainActor in self?.attachmentProgress = progress }
+            }
+            Self.removeAllAttachmentFile()
             isMacApprovalAllowed = backend.isMacApprovalAllowed()
             isExactHostMatch = backend.isExactHostMatch()
             isWebsiteIconsEnabled = backend.isWebsiteIconsEnabled()
@@ -328,6 +334,8 @@ final class AppModel: ObservableObject {
             clearAllApproval()
         }
         if wasUnlocked && !newStatus.isUnlocked {
+            Self.removeAllAttachmentFile()
+            attachmentProgress = nil
             editorNeedsRestoration = retainedEditor != nil
             isRestoredEditorShown = false
             editorRecoveryMessage = nil
@@ -1272,36 +1280,50 @@ final class AppModel: ObservableObject {
         handlePendingCredentialImport()
     }
 
-    // A Hisar export (.hisar or plain .json) the user picks in Settings → Account. The file picker hands over a
-    // security-scoped URL; its bytes go to the backend, which previews the export like a chosen file.
+    // A file the user picks in Settings → Account: a Hisar export (.hisar or plain .json), or another password manager's
+    // export (1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane, a browser's CSV). The file picker hands
+    // over a security-scoped URL; its bytes go to the backend, which detects the format and previews the file like a
+    // chosen one.
     static let importFileSizeLimit = 100 * 1024 * 1024
+    /// The largest KeePass key file Hisar reads; real ones are a few hundred bytes.
+    static let importKeyFileSizeLimit = 10 * 1024 * 1024
 
-    /// importHisarExport reads the Hisar export at url, previews it for the personal vault, and opens the import sheet.
-    /// An encrypted export shows the passphrase step first; openCredentialImportFile then opens it.
-    func importHisarExport(from url: URL) async {
+    /// readPickedFile reads the file at url, a security-scoped URL from the file picker, refusing one over limit before
+    /// it is read into memory; nil, with errorMessage set, when it can't.
+    private func readPickedFile(at url: URL, limit: Int, tooLargeMessage: String) -> Data? {
+        let fileName = url.lastPathComponent
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        do {
+            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > limit {
+                errorMessage = tooLargeMessage
+                return nil
+            }
+            let content = try Data(contentsOf: url)
+            guard content.count <= limit else {
+                errorMessage = tooLargeMessage
+                return nil
+            }
+            return content
+        } catch {
+            errorMessage = "Hisar couldn't read \(fileName). (\(describeError(error)))"
+            return nil
+        }
+    }
+
+    /// importFile reads the file at url, previews it for the personal vault, and opens the import sheet. A
+    /// password-protected file (an encrypted Hisar export, a KeePass database, a password-protected Bitwarden export)
+    /// shows the password step first; openCredentialImportFile then opens it.
+    func importFile(from url: URL) async {
         guard status.isUnlocked, status.updateRequired == nil, !isCredentialImportShown else { return }
         errorMessage = nil
-        isHisarExportImport = true
+        isFileImport = true
         isCredentialImportShown = true
         isReceivingCredentialImport = true
         defer { isReceivingCredentialImport = false }
         let fileName = url.lastPathComponent
-        let content: Data
-        let didAccess = url.startAccessingSecurityScopedResource()
-        do {
-            defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
-            // A file over the limit is refused before it is read into memory.
-            if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > Self.importFileSizeLimit {
-                if isCredentialImportShown { errorMessage = "the file is larger than 100 MB" }
-                return
-            }
-            content = try Data(contentsOf: url)
-        } catch {
-            if isCredentialImportShown { errorMessage = "Hisar couldn't read \(fileName). (\(describeError(error)))" }
-            return
-        }
-        guard content.count <= Self.importFileSizeLimit else {
-            if isCredentialImportShown { errorMessage = "the file is larger than 100 MB" }
+        guard let content = readPickedFile(at: url, limit: Self.importFileSizeLimit, tooLargeMessage: "the file is larger than 100 MB") else {
+            if !isCredentialImportShown { errorMessage = nil }
             return
         }
         let allKnownVault = allVault
@@ -1310,7 +1332,7 @@ final class AppModel: ObservableObject {
             guard let vault = Self.chooseCredentialImportVault(allVault) else {
                 throw BackendError(message: "You have no vault you can add items to.")
             }
-            return try backend.prepareHisarExportImport(vaultID: vault.id, fileName: fileName, content: content)
+            return try backend.prepareFileImport(vaultID: vault.id, fileName: fileName, content: content)
         }
         guard isCredentialImportShown else {
             // Closed or locked while preparing: drop what the backend just prepared, and any sentence about it.
@@ -1321,8 +1343,26 @@ final class AppModel: ObservableObject {
         credentialImportPreview = preview
     }
 
-    /// openCredentialImportFile opens the waiting encrypted Hisar export with its passphrase. A wrong one keeps the
-    /// export waiting, with the backend's sentence, so the user can try again.
+    /// chooseImportKeyFile gives the waiting KeePass database the key file at url, from the file picker.
+    func chooseImportKeyFile(from url: URL) async {
+        guard let preview = credentialImportPreview, preview.isPassphraseRequired, preview.isKeyFileAccepted else { return }
+        errorMessage = nil
+        let fileName = url.lastPathComponent
+        guard let content = readPickedFile(at: url, limit: Self.importKeyFileSizeLimit,
+                                           tooLargeMessage: "could not read \(fileName) as a key file; a key file is at most 10 MB") else { return }
+        guard let chosen = await perform({ try $0.setImportKeyFile(fileName: fileName, content: content) }), isCredentialImportShown else { return }
+        credentialImportPreview = chosen
+    }
+
+    /// removeImportKeyFile opens the waiting KeePass database with its password alone.
+    func removeImportKeyFile() async {
+        guard let preview = credentialImportPreview, preview.isPassphraseRequired, !preview.keyFileName.isEmpty else { return }
+        guard let removed = await perform({ try $0.removeImportKeyFile() }), isCredentialImportShown else { return }
+        credentialImportPreview = removed
+    }
+
+    /// openCredentialImportFile opens the waiting protected file with its passphrase or password, and a KeePass
+    /// database's key file. A wrong one keeps the file waiting, with the backend's sentence, so the user can try again.
     func openCredentialImportFile(passphrase: String) async {
         guard let preview = credentialImportPreview, preview.isPassphraseRequired, credentialImportProgress == nil else { return }
         guard let opened = await perform({ try $0.openImportFile(passphrase: passphrase) }), isCredentialImportShown else { return }
@@ -1463,11 +1503,19 @@ final class AppModel: ObservableObject {
         isReceivingCredentialImport = false
         credentialImportPreview = nil
         credentialImportProgress = nil
-        isHisarExportImport = false
+        isFileImport = false
     }
 
     func saveItem(vaultID: String, item: ItemDetail) async -> ItemDetail? {
         guard let savedItem = await perform({ try $0.saveItem(vaultID: vaultID, item: item) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: savedItem)
+        await publishAllCredentialIdentity()
+        discardEditor()
+        return savedItem
+    }
+
+    /// Puts a saved item in its vault's list as a summary without secrets, as core/app lists items.
+    private func storeItemSummary(vaultID: String, item savedItem: ItemDetail) {
         var allItem = allItemByVaultID[vaultID] ?? []
         var summary = savedItem
         summary.password = ""
@@ -1522,9 +1570,26 @@ final class AppModel: ObservableObject {
             allItem.append(summary)
         }
         allItemByVaultID[vaultID] = allItem
+    }
+
+    /// The item's history, newest first, without values.
+    func loadItemVersions(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemVersionList? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllItemVersion(vaultID: vaultID, itemID: itemID) }
+    }
+
+    /// One version of the item with its values.
+    func loadItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.getItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }
+    }
+
+    /// Saves the version's values as the item's current version on all devices with access; the version it replaces stays
+    /// in the history.
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restoredItem = await perform(onFailure: onFailure, { try $0.restoreItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: restoredItem)
         await publishAllCredentialIdentity()
-        discardEditor()
-        return savedItem
+        showNotice("Version restored.")
+        return restoredItem
     }
 
     @discardableResult
@@ -1534,6 +1599,25 @@ final class AppModel: ObservableObject {
         allPasskey.removeAll { $0.vaultID == vaultID && $0.itemID == itemID }
         await publishAllCredentialIdentity()
         return true
+    }
+
+    /// The vault's items deleted in the last 30 days, the most recently deleted first; nil when they could not be loaded.
+    func listAllTrashedItem(vaultID: String, onFailure: ((String) -> Void)? = nil) async -> [TrashedItem]? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllTrashedItem(vaultID: vaultID) }
+    }
+
+    /// Whether the user may restore the vault's recently deleted items: an owner or editor, as for adding items.
+    func canRestoreItem(vaultID: String) -> Bool {
+        guard let vault = findVault(vaultID: vaultID) else { return false }
+        return Self.isWritableVault(vault) && !vault.readIssues.contains { $0.kind == "vault-key" }
+    }
+
+    /// Brings a recently deleted item back into its vault with its ID, so favorites and secret references find it again.
+    func restoreItem(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restored = await perform(onFailure: onFailure, { try $0.restoreItem(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        await refreshAll()
+        showNotice("Restored \(restored.title).")
+        return restored
     }
 
     func moveDestinations(vaultID: String) -> [VaultSummary] {
@@ -1577,6 +1661,113 @@ final class AppModel: ObservableObject {
         allPasskey.removeAll { $0.credentialID == credentialID }
         await publishAllCredentialIdentity()
         showNotice("Passkey deleted.")
+        return updatedItem
+    }
+
+    /// The directory the app copies picked files into before attaching them, and saves attachments into for Quick Look and
+    /// the share sheet; every file in it is deleted once used, when Hisar locks, and at launch.
+    static var attachmentDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Attachments", isDirectory: true)
+    }
+
+    static func removeAllAttachmentFile() {
+        try? FileManager.default.removeItem(at: attachmentDirectory)
+    }
+
+    /// A new directory of its own inside attachmentDirectory, readable only by the app (complete file protection).
+    private static func createAttachmentDirectory() throws -> URL {
+        let directory = attachmentDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        return directory
+    }
+
+    private func updateAttachments(vaultID: String, item updatedItem: ItemDetail) {
+        if let index = allItemByVaultID[vaultID]?.firstIndex(where: { $0.id == updatedItem.id }) {
+            allItemByVaultID[vaultID]?[index].allAttachment = updatedItem.allAttachment
+            allItemByVaultID[vaultID]?[index].revision = updatedItem.revision
+        }
+    }
+
+    /// Attaches a file the user picked in the document picker: a security-scoped URL, copied into the app's own temporary
+    /// directory, attached, and deleted.
+    func addAttachment(vaultID: String, itemID: String, pickedURL: URL, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        let isAccessing = pickedURL.startAccessingSecurityScopedResource()
+        defer { if isAccessing { pickedURL.stopAccessingSecurityScopedResource() } }
+        let name = pickedURL.lastPathComponent
+        let size = (try? pickedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        if size > ItemAttachment.maximumSize {
+            onFailure?(Self.attachmentTooLargeMessage)
+            return nil
+        }
+        let directory: URL
+        let copy: URL
+        do {
+            directory = try Self.createAttachmentDirectory()
+            copy = directory.appendingPathComponent("upload")
+            try FileManager.default.copyItem(at: pickedURL, to: copy)
+        } catch {
+            onFailure?("Hisar could not read \(name).")
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return await attach(vaultID: vaultID, itemID: itemID, fileURL: copy, name: name, onFailure: onFailure)
+    }
+
+    /// Attaches a photo from the photo picker, named as Photos names it.
+    func addAttachment(vaultID: String, itemID: String, data: Data, name: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        if Int64(data.count) > ItemAttachment.maximumSize {
+            onFailure?(Self.attachmentTooLargeMessage)
+            return nil
+        }
+        let directory: URL
+        let copy: URL
+        do {
+            directory = try Self.createAttachmentDirectory()
+            copy = directory.appendingPathComponent("upload")
+            try data.write(to: copy, options: .completeFileProtection)
+        } catch {
+            onFailure?("Hisar could not read the photo.")
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return await attach(vaultID: vaultID, itemID: itemID, fileURL: copy, name: name, onFailure: onFailure)
+    }
+
+    static let attachmentTooLargeMessage = "This file is larger than 100 MB, the most an attachment can be."
+
+    private func attach(vaultID: String, itemID: String, fileURL: URL, name: String, onFailure: ((String) -> Void)?) async -> ItemDetail? {
+        defer { attachmentProgress = nil }
+        guard let updatedItem = await perform(isBusyShown: false, onFailure: onFailure, { try $0.addAttachment(vaultID: vaultID, itemID: itemID, fileURL: fileURL, name: name) }) else { return nil }
+        updateAttachments(vaultID: vaultID, item: updatedItem)
+        showNotice("File attached.")
+        return updatedItem
+    }
+
+    /// Downloads and verifies the attachment into a temporary file for Quick Look and the share sheet; the view calls
+    /// discardAttachmentFile once it is closed.
+    func prepareAttachmentFile(vaultID: String, itemID: String, attachmentID: String, onFailure: ((String) -> Void)? = nil) async -> URL? {
+        defer { attachmentProgress = nil }
+        guard let directory = try? Self.createAttachmentDirectory() else {
+            onFailure?("Hisar could not prepare the file.")
+            return nil
+        }
+        guard let fileURL = await perform(isBusyShown: false, onFailure: onFailure, { try $0.saveAttachment(vaultID: vaultID, itemID: itemID, attachmentID: attachmentID, directory: directory) }) else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return fileURL
+    }
+
+    func discardAttachmentFile(_ fileURL: URL) {
+        let directory = fileURL.deletingLastPathComponent()
+        guard directory.deletingLastPathComponent().standardizedFileURL == Self.attachmentDirectory.standardizedFileURL else { return }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let updatedItem = await perform(onFailure: onFailure, { try $0.removeAttachment(vaultID: vaultID, itemID: itemID, attachmentID: attachmentID) }) else { return nil }
+        updateAttachments(vaultID: vaultID, item: updatedItem)
+        showNotice("Attachment removed.")
         return updatedItem
     }
 
@@ -1967,6 +2158,10 @@ final class AppModel: ObservableObject {
 
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) async -> String? {
         await perform(isBusyShown: false) { try $0.generatePassword(length: length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded) }
+    }
+
+    func generatePassphrase(wordCount: Int, separator: PassphraseSeparator, isCapitalized: Bool, isNumberIncluded: Bool) async -> GeneratedPassphrase? {
+        await perform(isBusyShown: false) { try $0.generatePassphrase(wordCount: wordCount, separator: separator.rawValue, isCapitalized: isCapitalized, isNumberIncluded: isNumberIncluded) }
     }
 
     /// core/item's rating of a password for the strength meter, or the empty rating without a backend.

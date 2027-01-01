@@ -263,6 +263,10 @@ struct ItemDetailView: View {
                         .foregroundStyle(.themeSecondary)
                 }
             }
+            AttachmentSection(
+                vaultID: vaultID, item: item, isWritable: isWritable,
+                onChange: { self.item = $0 }, onFailure: { actionErrorMessage = $0 }
+            )
             if !item.notes.isEmpty && !item.isSecureNote {
                 Section {
                     CopyFieldButton(label: "notes", value: item.notes, copy: { copy(fieldName: "notes", label: "Notes") }) {
@@ -298,6 +302,17 @@ struct ItemDetailView: View {
                     Text("This login has no username, password or website. As a secure note, it opens straight to its notes and fields.")
                         .foregroundStyle(.themeSecondary)
                 }
+            }
+            Section {
+                NavigationLink {
+                    ItemHistoryView(vaultID: vaultID, itemID: item.id, title: item.title) { restored in
+                        self.item = restored
+                    }
+                    .environmentObject(model)
+                } label: {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                }
+                .accessibilityIdentifier("item-history")
             }
             if let referenceField = getReferenceField(item: item) {
                 Section {
@@ -696,7 +711,8 @@ struct SecretFieldRow: View {
     var isRevealed: Bool
     var toggleReveal: (() -> Void)?
     var copy: () -> Void
-    var copyReference: () -> Void
+    /// Copies the field's secret reference; nil for a value no reference names, such as an earlier version's.
+    var copyReference: (() -> Void)? = nil
     var warning = ""
 
     private var isHidden: Bool { isConcealed && !isRevealed }
@@ -746,8 +762,10 @@ struct SecretFieldRow: View {
             Button(action: copy) {
                 Label("Copy", systemImage: "doc.on.doc")
             }
-            Button(action: copyReference) {
-                Label("Copy secret reference", systemImage: "terminal")
+            if let copyReference {
+                Button(action: copyReference) {
+                    Label("Copy secret reference", systemImage: "terminal")
+                }
             }
             if let toggleReveal {
                 Button(action: toggleReveal) {

@@ -78,7 +78,7 @@ func convertCommandLineError(err error) error {
 		return cliprotocol.NewError(cliprotocol.ErrorSignedOut, "the Hisar app is not signed in; sign in there, or run hisar --standalone")
 	case errors.Is(err, ErrOffline):
 		return cliprotocol.NewError(cliprotocol.ErrorOffline, err.Error())
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, session.ErrNotInTrash):
 		return cliprotocol.NewError(cliprotocol.ErrorNotFound, err.Error())
 	}
 	return cliprotocol.NewError(cliprotocol.ErrorInternal, err.Error())
@@ -239,8 +239,25 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 			return nil, err
 		}
 		return nil, s.DeleteItem(request.VaultID, request.ItemID)
+	case cliprotocol.TypeListItemVersion, cliprotocol.TypeGetItemVersion, cliprotocol.TypeRestoreItemVersion:
+		return bridge.answerItemHistory(request)
+	case cliprotocol.TypeListTrash:
+		trashedItems, err := s.ListTrash(request.VaultID)
+		if err != nil {
+			return nil, err
+		}
+		result := cliprotocol.TrashListResult{Items: []cliprotocol.TrashedItem{}}
+		for _, trashedItem := range trashedItems {
+			result.Items = append(result.Items, cliprotocol.TrashedItem{Item: convertToCommandLineSummary(trashedItem.Item), DeletedAt: trashedItem.DeletedAt, ExpiresAt: trashedItem.ExpiresAt})
+		}
+		return result, nil
+	case cliprotocol.TypeRestoreItem:
+		_, err := s.RestoreItem(request.VaultID, request.ItemID)
+		return nil, err
 	case cliprotocol.TypeImportItem:
 		return s.saveCommandLineImports(request.VaultID, request.ImportedItems, request.ImportScope)
+	case cliprotocol.TypeReadAttachment, cliprotocol.TypeAddAttachment, cliprotocol.TypeRemoveAttachment:
+		return bridge.answerAttachmentRequest(request)
 	case cliprotocol.TypeListFavorite:
 		favorites, err := s.ListFavoriteItems()
 		if err != nil {
@@ -318,6 +335,9 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 		return nil, s.RevokeDevice(request.DeviceID)
 	case cliprotocol.TypeResolveSecret:
 		return s.resolveSecrets(request.References)
+	case cliprotocol.TypeAudit:
+		report, err := s.GetPasswordHealth()
+		return cliprotocol.AuditResult{Report: report}, err
 	case cliprotocol.TypeCreateShareLink:
 		return bridge.createShareLink(request)
 	case cliprotocol.TypeListShareLink:
@@ -349,6 +369,38 @@ func (bridge *CommandLineBridge) getItem(vaultID, itemID string) (ItemDetail, er
 		return ItemDetail{}, err
 	}
 	return bridge.service.GetItem(vaultID, itemID)
+}
+
+// answerItemHistory answers hisar history: an item's versions, one version's values, or restoring one. The item must
+// exist, so a deleted one's history is never listed here.
+func (bridge *CommandLineBridge) answerItemHistory(request *cliprotocol.Request) (any, error) {
+	s := bridge.service
+	if _, err := bridge.getItem(request.VaultID, request.ItemID); err != nil {
+		return nil, err
+	}
+	if request.Type != cliprotocol.TypeListItemVersion && request.Revision == "" {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "name the version")
+	}
+	switch request.Type {
+	case cliprotocol.TypeGetItemVersion:
+		detail, err := s.GetItemVersion(request.VaultID, request.ItemID, request.Revision)
+		return cliprotocol.ItemResult{Item: convertToCommandLineItem(detail)}, err
+	case cliprotocol.TypeRestoreItemVersion:
+		detail, err := s.RestoreItemVersion(request.VaultID, request.ItemID, request.Revision)
+		return cliprotocol.ItemResult{Item: convertToCommandLineItem(detail)}, err
+	}
+	list, err := s.ListItemVersions(request.VaultID, request.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	result := cliprotocol.ItemVersionListResult{Versions: make([]cliprotocol.ItemVersion, 0, len(list.Versions)), CanRestore: list.CanRestore}
+	for _, version := range list.Versions {
+		result.Versions = append(result.Versions, cliprotocol.ItemVersion{
+			Revision: version.Revision, UpdatedAt: version.UpdatedAt, UpdatedBy: version.UpdatedBy, Title: version.Title,
+			IsCurrent: version.IsCurrent, IsDeleted: version.IsDeleted, IsUnavailable: version.IsUnavailable, ChangedFields: version.ChangedFields,
+		})
+	}
+	return result, nil
 }
 
 func (bridge *CommandLineBridge) saveItem(vaultID string, change *cliprotocol.ItemChange, importScope string) (any, error) {
@@ -488,6 +540,11 @@ func convertToCommandLineItem(detail ItemDetail) cliprotocol.Item {
 	}
 	for _, passkey := range detail.Passkeys {
 		commandLineItem.Passkeys = append(commandLineItem.Passkeys, cliprotocol.Passkey{RelyingPartyID: passkey.RelyingPartyID, UserName: passkey.UserName})
+	}
+	for _, attachment := range detail.Attachments {
+		commandLineItem.Attachments = append(commandLineItem.Attachments, cliprotocol.Attachment{
+			ID: attachment.ID, Name: attachment.Name, Size: attachment.Size, CreatedAt: attachment.CreatedAt,
+		})
 	}
 	return commandLineItem
 }

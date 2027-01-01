@@ -91,6 +91,20 @@ export interface AlwaysAgentAccessWhileLocked {
     "isEnabled": boolean;
 }
 
+/**
+ * AttachmentProgress is how far an attachment upload or download of the item has come: Done of Total bytes. Direction
+ * is "upload" or "download"; AttachmentID is empty while an upload has none yet.
+ */
+export interface AttachmentProgress {
+    "vaultID": string;
+    "itemID": string;
+    "attachmentID": string;
+    "name": string;
+    "direction": string;
+    "done": number;
+    "total": number;
+}
+
 export interface BrowserPairingRequest {
     "browser": string;
     "code": string;
@@ -240,6 +254,14 @@ export interface FavoriteItem {
 }
 
 /**
+ * GeneratedPassphrase is a passphrase and the bits of randomness a passphrase of its shape holds.
+ */
+export interface GeneratedPassphrase {
+    "passphrase": string;
+    "entropyBits": number;
+}
+
+/**
  * ImportDuplicate: Detail is what matched besides the title, such as a login's username and website or an API
  * credential's key ID; see importer.DescribeDuplicate. PasskeyCount is how many of its passkeys the existing item lacks;
  * skipping duplicates adds them to it.
@@ -313,9 +335,17 @@ export interface ImportPreview {
     "groups": ImportSourceGroup[] | null;
 
     /**
-     * IsPassphraseRequired: the file is an encrypted Hisar export; OpenImportFile opens it.
+     * IsPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+     * export (Format says which); OpenImportFile opens it.
      */
     "isPassphraseRequired": boolean;
+
+    /**
+     * IsKeyFileAccepted: the waiting file can also be opened with a key file (KeePass), which ChooseImportKeyFile reads;
+     * KeyFileName names the one chosen.
+     */
+    "isKeyFileAccepted": boolean;
+    "keyFileName": string;
     "notice": string;
     "isSourceKept": boolean;
     "exportedFrom": string;
@@ -402,6 +432,16 @@ export interface ItemAndroidApp {
 }
 
 /**
+ * ItemAttachment is an attachment as the UI shows it: never its key.
+ */
+export interface ItemAttachment {
+    "id": string;
+    "name": string;
+    "size": number;
+    "createdAt": string;
+}
+
+/**
  * ItemCard is a card's values. Type is the brand saved with the card, which the user may choose; Brand is the one its
  * number points to. Lists show Type, or Brand when the card has no type.
  * Its billing address is in the embedded ItemAddress; BillingAddress is a one-line address saved before cards had one, kept
@@ -474,6 +514,12 @@ export interface ItemDetail {
      * websites. SaveItem keeps the stored ones; AddAndroidApp and RemoveAndroidApp change them.
      */
     "androidApps": ItemAndroidApp[] | null;
+
+    /**
+     * Attachments are the item's files, without their keys; SaveItem keeps them, and AddAttachment and RemoveAttachment
+     * change them.
+     */
+    "attachments"?: ItemAttachment[] | null;
 
     /**
      * CanConvertToSecureNote: a login with only notes and custom fields, which ConvertToSecureNote turns into a secure note.
@@ -621,6 +667,32 @@ export interface ItemSoftwareLicense {
 }
 
 /**
+ * ItemVersion is one version of an item in its history, without its values (GetItemVersion has them). UpdatedAt is
+ * RFC 3339; UpdatedBy is "You", another member's name or email, or empty when Hisar doesn't know them. ChangedFields
+ * names the fields that differ from the next older version this account can open, empty for the oldest one.
+ * IsUnavailable: the version is sealed with a vault key this account doesn't hold. IsDeleted: the version is a deletion.
+ */
+export interface ItemVersion {
+    "revision": string;
+    "updatedAt": string;
+    "updatedBy": string;
+    "title": string;
+    "isCurrent": boolean;
+    "isDeleted": boolean;
+    "isUnavailable": boolean;
+    "changedFields": string[] | null;
+}
+
+/**
+ * ItemVersionList is an item's history, newest first. CanRestore: this account may restore a version (an owner or
+ * editor of the vault); a reader only views them.
+ */
+export interface ItemVersionList {
+    "versions": ItemVersion[] | null;
+    "canRestore": boolean;
+}
+
+/**
  * OneTimeCode is the current code of an item's one-time password; ExpiresAt is RFC 3339.
  */
 export interface OneTimeCode {
@@ -690,6 +762,18 @@ export interface PairedBrowser {
     "browser": string;
     "pairedAt": string;
     "lastUsedAt": string;
+}
+
+/**
+ * PassphraseConfig shapes a passphrase from the EFF large wordlist: Words words (3 to 20; 0 is the default 5) joined by
+ * Separator, one of "-", ".", "_", " ", "," or "digit" (a random digit between each pair; "" is "-"), each capitalized
+ * when Capitalize is set, with a random digit added to one word when Number is set.
+ */
+export interface PassphraseConfig {
+    "words": number;
+    "separator": string;
+    "capitalize": boolean;
+    "number": boolean;
 }
 
 export interface PasswordConfig {
@@ -988,6 +1072,16 @@ export interface TeamVault {
 export interface Theme {
     "appearance": string;
     "color": string;
+}
+
+/**
+ * TrashedItem is a recently deleted item as Recently deleted lists it: the item as it was before the delete, without
+ * secrets, when it was deleted and when it can no longer be restored.
+ */
+export interface TrashedItem {
+    "item": ItemDetail;
+    "deletedAt": string;
+    "expiresAt": string;
 }
 
 /**

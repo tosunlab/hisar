@@ -13,6 +13,7 @@ import com.tryhisar.hisar.model.ExportFormat
 import com.tryhisar.hisar.model.ExportOptions
 import com.tryhisar.hisar.model.ExportResult
 import com.tryhisar.hisar.model.FavoriteItem
+import com.tryhisar.hisar.model.GeneratedPassphrase
 import com.tryhisar.hisar.model.ImportPreview
 import com.tryhisar.hisar.model.ImportProgress
 import com.tryhisar.hisar.model.ItemDetail
@@ -360,6 +361,9 @@ class HisarKitBackend(
 
     override fun generatePassword(length: Int, isDigitIncluded: Boolean, isSymbolIncluded: Boolean): String =
         call { generatePassword(length.toLong(), isDigitIncluded, isSymbolIncluded) }
+
+    override fun generatePassphrase(wordCount: Int, separator: String, isCapitalized: Boolean, isNumberIncluded: Boolean): GeneratedPassphrase =
+        decode(GeneratedPassphrase.serializer(), call { generatePassphrase(wordCount.toLong(), separator, isCapitalized, isNumberIncluded) })
 
     override fun ratePassword(password: String): PasswordStrength = decode(PasswordStrength.serializer(), call { ratePassword(password) })
 

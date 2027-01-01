@@ -9,3 +9,7 @@ export {
     SettingsWindowService,
     TouchIDPromptService
 };
+
+export type {
+    AttachmentsDropped
+} from "./models.js";

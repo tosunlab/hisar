@@ -201,16 +201,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@raycast/api": "2.8.2",
-    "@raycast/utils": "2.3.2"
+    "@raycast/api": "2.18.1",
+    "@raycast/utils": "2.3.3"
   },
   "devDependencies": {
     "@raycast/eslint-config": "2.2.0",
-    "@types/node": "22.19.17",
-    "@types/react": "19.0.10",
-    "eslint": "10.13.0",
-    "prettier": "3.9.10",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "vitest": "5.0.5"
+    "vitest": "5.1.2"
   }
 }

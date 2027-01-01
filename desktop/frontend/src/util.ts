@@ -703,6 +703,18 @@ export function formatExpiresIn(timestamp: string, now = new Date()): string {
   return dayCount === 1 ? "Expires in 1 day" : `Expires in ${dayCount} days`;
 }
 
+// formatRestorableFor says how much longer a recently deleted item can be restored, until expiresAt.
+export function formatRestorableFor(expiresAt: string, now = new Date()): string {
+  const dayCount = Math.ceil((new Date(expiresAt).getTime() - now.getTime()) / 86400000);
+  if (Number.isNaN(dayCount)) {
+    return "";
+  }
+  if (dayCount <= 0) {
+    return "Can no longer be restored";
+  }
+  return dayCount === 1 ? "1 day left to restore" : `${dayCount} days left to restore`;
+}
+
 export function formatDateTime(timestamp: string): string {
   return new Date(timestamp).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }

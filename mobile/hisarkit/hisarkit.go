@@ -325,6 +325,21 @@ func (hisar *Hisar) GetItem(vaultID, itemID string) (string, error) {
 	return encodeJSON(hisar.service.GetItem(vaultID, itemID))
 }
 
+// ListAllItemVersion returns the item's history as an app.ItemVersionList in JSON, newest first, without values.
+func (hisar *Hisar) ListAllItemVersion(vaultID, itemID string) (string, error) {
+	return encodeJSON(hisar.service.ListItemVersions(vaultID, itemID))
+}
+
+// GetItemVersion returns one version of the item as an app.ItemDetail in JSON.
+func (hisar *Hisar) GetItemVersion(vaultID, itemID, revision string) (string, error) {
+	return encodeJSON(hisar.service.GetItemVersion(vaultID, itemID, revision))
+}
+
+// RestoreItemVersion saves a version as the item's current version and returns the item as an app.ItemDetail in JSON.
+func (hisar *Hisar) RestoreItemVersion(vaultID, itemID, revision string) (string, error) {
+	return encodeJSON(hisar.service.RestoreItemVersion(vaultID, itemID, revision))
+}
+
 // SaveItem takes and returns a app.ItemDetail as JSON; an empty id creates the item.
 func (hisar *Hisar) SaveItem(vaultID, itemJSON string) (string, error) {
 	var detail app.ItemDetail
@@ -377,6 +392,12 @@ func (hisar *Hisar) CopyField(vaultID, itemID, fieldName string) error {
 
 func (hisar *Hisar) GeneratePassword(length int, isDigitIncluded, isSymbolIncluded bool) (string, error) {
 	return hisar.service.GeneratePassword(app.PasswordConfig{Length: length, Digits: isDigitIncluded, Symbols: isSymbolIncluded})
+}
+
+// GeneratePassphrase returns app.GeneratedPassphrase ({"passphrase", "entropyBits"}) as JSON: wordCount words (3 to 20)
+// from the EFF large wordlist joined by separator ("-", ".", "_", " ", "," or "digit").
+func (hisar *Hisar) GeneratePassphrase(wordCount int, separator string, isCapitalized, isNumberIncluded bool) (string, error) {
+	return encodeJSON(hisar.service.GeneratePassphrase(app.PassphraseConfig{Words: wordCount, Separator: separator, Capitalize: isCapitalized, Number: isNumberIncluded}))
 }
 
 // RatePassword returns item.PasswordStrength ({"level", "label", "bits"}) as JSON; level is "" for an empty password.

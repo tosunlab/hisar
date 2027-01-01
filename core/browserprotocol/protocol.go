@@ -64,6 +64,11 @@ type Request struct {
 	Length  int    `json:"length,omitempty"`
 	Digits  *bool  `json:"digits,omitempty"`
 	Symbols *bool  `json:"symbols,omitempty"`
+	// Words, Separator, Capitalize and Number shape passphrase.generate (FeaturePassphrases), as app.PassphraseConfig.
+	Words      int    `json:"words,omitempty"`
+	Separator  string `json:"separator,omitempty"`
+	Capitalize bool   `json:"capitalize,omitempty"`
+	Number     bool   `json:"number,omitempty"`
 	// Query, Category and IsFavoriteOnly narrow items.list; FieldID names the field items.reveal returns.
 	Query          string `json:"query,omitempty"`
 	Category       string `json:"category,omitempty"`
@@ -139,9 +144,12 @@ const FeatureUnlockPassword = "unlock-password"
 // FeatureSaveConfirmation requires a one-use session-bound context for logins.save.
 const FeatureSaveConfirmation = "save-confirmation"
 
+// FeaturePassphrases: passphrase.generate makes a passphrase of words from the EFF large wordlist.
+const FeaturePassphrases = "passphrases"
+
 // ListFeatures returns the features this app announces in hello.
 func ListFeatures() []string {
-	return []string{FeatureAddresses, FeatureVault, FeatureUnlockPassword, FeatureCards, FeatureIdentities, FeatureSaveOptions, FeatureCreateItems, FeatureSaveConfirmation, FeaturePasskeyVerification}
+	return []string{FeatureAddresses, FeatureVault, FeatureUnlockPassword, FeatureCards, FeatureIdentities, FeatureSaveOptions, FeatureCreateItems, FeatureSaveConfirmation, FeaturePasskeyVerification, FeaturePassphrases}
 }
 
 const (
@@ -368,6 +376,12 @@ type SaveResult struct {
 
 type PasswordResult struct {
 	Password string `json:"password"`
+}
+
+// PassphraseResult answers passphrase.generate: the passphrase and the bits of randomness one of its shape holds.
+type PassphraseResult struct {
+	Passphrase  string  `json:"passphrase"`
+	EntropyBits float64 `json:"entropyBits"`
 }
 
 // ReadMessage reads one native messaging frame: a 32-bit length in native byte order, then the JSON.

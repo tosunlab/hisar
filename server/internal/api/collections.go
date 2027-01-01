@@ -26,6 +26,9 @@ func legacyCollectionTarget(path string) any {
 	case "/admin/invites":
 		return &apitypes.AdminInviteList{Invites: []apitypes.AdminInvite{}}
 	}
+	if strings.HasSuffix(path, "/trash") {
+		return &[]apitypes.TrashedItem{}
+	}
 	if strings.HasSuffix(path, "/history") {
 		return &[]apitypes.Item{}
 	}

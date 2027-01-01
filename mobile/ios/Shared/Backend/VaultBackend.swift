@@ -75,7 +75,16 @@ protocol VaultBackend: AnyObject {
     /// prepareHisarExportImport reads a Hisar export the file picker opened (.hisar or plain .json) and previews it. An
     /// encrypted export comes back with isPassphraseRequired, and openImportFile opens it with the export passphrase.
     func prepareHisarExportImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview
-    /// openImportFile opens the waiting encrypted Hisar export with its passphrase; a wrong one keeps it waiting.
+    /// prepareFileImport reads a file the file picker opened: a Hisar export or another password manager's export, which
+    /// the backend detects. A password-protected file comes back with isPassphraseRequired, a KeePass database also with
+    /// isKeyFileAccepted; openImportFile then opens it.
+    func prepareFileImport(vaultID: String, fileName: String, content: Data) throws -> ImportPreview
+    /// setImportKeyFile gives the waiting KeePass database the key file the file picker opened.
+    func setImportKeyFile(fileName: String, content: Data) throws -> ImportPreview
+    /// removeImportKeyFile forgets the waiting KeePass database's key file.
+    func removeImportKeyFile() throws -> ImportPreview
+    /// openImportFile opens the waiting encrypted Hisar export with its passphrase, or another password manager's
+    /// protected file with its password (and a KeePass database's key file); a wrong one keeps it waiting.
     func openImportFile(passphrase: String) throws -> ImportPreview
     /// previewImport shows the prepared import again for another vault, with that vault's duplicates.
     func previewImport(vaultID: String) throws -> ImportPreview
@@ -91,9 +100,19 @@ protocol VaultBackend: AnyObject {
     func saveItem(vaultID: String, item: ItemDetail) throws -> ItemDetail
     func deleteItem(vaultID: String, itemID: String) throws
     func moveItem(vaultID: String, itemID: String, targetVaultID: String) throws -> ItemDetail
+    /// The vault's items deleted in the last 30 days, the most recently deleted first.
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem]
+    /// Brings a recently deleted item back into its vault with its ID; an owner or editor only.
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail
     func listAllFavoriteItem() throws -> [FavoriteItem]
     func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool) throws
     func convertToSecureNote(vaultID: String, itemID: String) throws -> ItemDetail
+    /// The item's history, newest first, without values; every member of the vault can list it.
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList
+    /// One version of the item with its values, as getItem returns the current one.
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail
+    /// Saves a version's values as the item's new current version; the item keeps its passkeys and attachments.
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail
     func deleteUnreadableItem(vaultID: String, itemID: String, revision: String) throws
     func deleteUnreadableVault(vaultID: String, revision: String) throws
     func repairVaultName(vaultID: String, revision: String, name: String) throws -> VaultSummary
@@ -102,6 +121,7 @@ protocol VaultBackend: AnyObject {
     func getOneTimeCodeForService(vaultID: String, itemID: String, serviceIdentifier: String) throws -> OneTimeCode
     func copyField(vaultID: String, itemID: String, fieldName: String) throws
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) throws -> String
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase
     func ratePassword(_ password: String) throws -> PasswordStrength
     func checkMasterPassword(_ password: String) throws -> MasterPasswordFeedback
     func listAllLoginForService(serviceIdentifier: String) throws -> [LoginMatch]
@@ -113,6 +133,13 @@ protocol VaultBackend: AnyObject {
     func assertPasskey(relyingPartyID: String, credentialID: Data, clientDataHash: Data, userVerification: String) throws -> PasskeyAssertionResult
     func cancelPasskeyCeremonies()
     func deletePasskey(vaultID: String, itemID: String, credentialID: String) throws -> ItemDetail
+    /// Attaches the file at fileURL, a temporary copy the app made of what the user picked, named name.
+    func addAttachment(vaultID: String, itemID: String, fileURL: URL, name: String) throws -> ItemDetail
+    /// Downloads and verifies the attachment into directory, a temporary directory of the app's own, and returns the file.
+    func saveAttachment(vaultID: String, itemID: String, attachmentID: String, directory: URL) throws -> URL
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String) throws -> ItemDetail
+    /// Reports attachment uploads and downloads as they go, on the transfer's thread; nil stops reporting.
+    func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?)
     func listAllPendingApproval() throws -> [PhoneApproval]
     func approveApproval(requestID: String, isRemembered: Bool) throws
     func approveApprovalWithPassword(requestID: String, password: String, isRemembered: Bool) throws

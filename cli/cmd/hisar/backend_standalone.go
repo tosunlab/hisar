@@ -384,6 +384,46 @@ func (access *standaloneBackend) savePromptedItem(ctx context.Context, vaultID s
 	return err
 }
 
+func (access *standaloneBackend) listTrash(ctx context.Context, vaultID string) ([]cliprotocol.TrashedItem, error) {
+	vault, err := access.findVault(ctx, vaultID)
+	if err != nil {
+		return nil, err
+	}
+	trashedItems, err := access.unlockedSession.ListTrash(ctx, vault)
+	if err != nil {
+		return nil, err
+	}
+	listed := make([]cliprotocol.TrashedItem, 0, len(trashedItems))
+	for index := range trashedItems {
+		trashedItem := &trashedItems[index]
+		overview := trashedItem.Item.Overview
+		listed = append(listed, cliprotocol.TrashedItem{
+			Item:      cliprotocol.Item{ID: trashedItem.Item.ID, Category: trashedItem.Item.Category(), Title: overview.Title, Username: overview.Username, URLs: overview.URLs, Tags: overview.Tags},
+			DeletedAt: trashedItem.DeletedAt.UTC().Format(time.RFC3339), ExpiresAt: trashedItem.ExpiresAt().UTC().Format(time.RFC3339),
+		})
+	}
+	return listed, nil
+}
+
+func (access *standaloneBackend) restoreItem(ctx context.Context, vaultID, itemID string) error {
+	vault, err := access.findVault(ctx, vaultID)
+	if err != nil {
+		return err
+	}
+	trashedItems, err := access.unlockedSession.ListTrash(ctx, vault)
+	if err != nil {
+		return err
+	}
+	for index := range trashedItems {
+		if trashedItems[index].Item.ID == itemID {
+			delete(access.itemsByVaultID, vaultID)
+			_, _, err := access.unlockedSession.RestoreItem(ctx, vault, &trashedItems[index])
+			return err
+		}
+	}
+	return session.ErrNotInTrash
+}
+
 func (access *standaloneBackend) deleteItem(ctx context.Context, vaultID, itemID string) error {
 	vaultItem, err := access.getItem(ctx, vaultID, itemID)
 	if err != nil {

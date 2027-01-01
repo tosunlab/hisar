@@ -3,6 +3,7 @@ package cliprotocol
 import (
 	"github.com/tryhisar/hisar/core/export"
 	"github.com/tryhisar/hisar/core/session"
+	"github.com/tryhisar/hisar/core/watchtower"
 	"slices"
 )
 
@@ -75,6 +76,23 @@ type Item struct {
 	Passkeys           []Passkey `json:"passkeys,omitempty"`
 	PublicKey          string    `json:"publicKey,omitempty"`
 	Fingerprint        string    `json:"fingerprint,omitempty"`
+	// Attachments name the item's files, never their keys (FeatureAttachments).
+	Attachments []Attachment `json:"attachments,omitempty"`
+}
+
+// Attachment is a file kept with an item, as items.get describes it.
+type Attachment struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	CreatedAt string `json:"createdAt"`
+}
+
+// AttachmentDataResult answers attachments.read: the file's plaintext from the requested offset, empty at its end, and
+// the file's size.
+type AttachmentDataResult struct {
+	Data []byte `json:"data"`
+	Size int64  `json:"size"`
 }
 
 // ItemListResult answers items.list and items.read. Provenance, on items.read only, says where the items came from and
@@ -87,6 +105,25 @@ type ItemListResult struct {
 
 type ItemResult struct {
 	Item Item `json:"item"`
+}
+
+// ItemVersionListResult is an item's history, newest first; CanRestore says whether this account may restore a version.
+type ItemVersionListResult struct {
+	Versions   []ItemVersion `json:"versions"`
+	CanRestore bool          `json:"canRestore"`
+}
+
+// ItemVersion is one version in an item's history, without its values. UpdatedAt is RFC 3339; UpdatedBy is "You",
+// another member's name or email, or empty.
+type ItemVersion struct {
+	Revision      string   `json:"revision"`
+	UpdatedAt     string   `json:"updatedAt"`
+	UpdatedBy     string   `json:"updatedBy,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	IsCurrent     bool     `json:"isCurrent,omitempty"`
+	IsDeleted     bool     `json:"isDeleted,omitempty"`
+	IsUnavailable bool     `json:"isUnavailable,omitempty"`
+	ChangedFields []string `json:"changedFields"`
 }
 
 // ItemChange holds what the CLI edits; the app keeps every other part of an existing item, the fields when Fields is nil
@@ -171,6 +208,23 @@ type ImportFailure struct {
 type Favorite struct {
 	VaultID string `json:"vaultID"`
 	ItemID  string `json:"itemID"`
+}
+
+// TrashedItem is a recently deleted item: its summary as it was before the delete, when it was deleted and when it can
+// no longer be restored (RFC 3339).
+type TrashedItem struct {
+	Item      Item   `json:"item"`
+	DeletedAt string `json:"deletedAt"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type TrashListResult struct {
+	Items []TrashedItem `json:"items"`
+}
+
+// AuditResult is the answer to items.audit.
+type AuditResult struct {
+	Report watchtower.Report `json:"report"`
 }
 
 type FavoriteListResult struct {

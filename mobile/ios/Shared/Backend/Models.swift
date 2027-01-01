@@ -165,10 +165,10 @@ struct VaultSummary: Codable, Identifiable, Hashable {
 
     static func itemDeletionMessage(_ vault: VaultSummary?) -> String {
         if vault?.type == typePersonal {
-            return "It is removed from all your devices. It can't be undone."
+            return "It is removed from all your devices. You can restore it from Recently deleted for 30 days."
         }
         let name = vault.flatMap { $0.name.isEmpty ? nil : $0.name } ?? "this vault"
-        return "It is removed from \(name) for everyone with access to the vault. It can't be undone."
+        return "It is removed from \(name) for everyone with access to the vault. You can restore it from Recently deleted for 30 days."
     }
 
     enum CodingKeys: String, CodingKey {
@@ -251,6 +251,8 @@ struct ItemDetail: Codable, Identifiable, Hashable {
     var allPasskey: [ItemPasskey]
     /// The Android apps a login fills into, linked on an Android phone; the backend keeps them when the item is saved.
     var allAndroidApp: [ItemAndroidApp]
+    /// The item's files, without their keys; the backend keeps them when the item is saved.
+    var allAttachment: [ItemAttachment] = []
     /// A login with nothing but notes and custom fields, which the backend can turn into a secure note.
     var canConvertToSecureNote: Bool
     /// A credit card's values, stored as named custom fields; allField then holds only the others. Summaries keep only the
@@ -287,6 +289,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         case allField = "fields"
         case allPasskey = "passkeys"
         case allAndroidApp = "androidApps"
+        case allAttachment = "attachments"
     }
 
     init(id: String = "", revision: String = "", category: String = ItemDetail.categoryLogin, title: String = "", username: String = "", allURL: [String] = [], allTag: [String] = [], password: String = "", notes: String = "", allField: [ItemField] = [], publicKey: String = "", fingerprint: String = "", keyType: String = "", oneTimePassword: String = "", hasOneTimePassword: Bool = false, allPasskey: [ItemPasskey] = [], allAndroidApp: [ItemAndroidApp] = [], canConvertToSecureNote: Bool = false, card: ItemCard? = nil, identity: ItemIdentity? = nil, isFavorite: Bool = false, apiCredential: ItemAPICredential? = nil, address: ItemAddress? = nil, softwareLicense: ItemSoftwareLicense? = nil, server: ItemServer? = nil, database: ItemDatabase? = nil, icon: ChosenIcon? = nil) {
@@ -339,6 +342,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         hasOneTimePassword = try container.decodeIfPresent(Bool.self, forKey: .hasOneTimePassword) ?? false
         allPasskey = try container.decodeIfPresent([ItemPasskey].self, forKey: .allPasskey) ?? []
         allAndroidApp = try container.decodeIfPresent([ItemAndroidApp].self, forKey: .allAndroidApp) ?? []
+        allAttachment = try container.decodeIfPresent([ItemAttachment].self, forKey: .allAttachment) ?? []
         canConvertToSecureNote = try container.decodeIfPresent(Bool.self, forKey: .canConvertToSecureNote) ?? false
         card = try container.decodeIfPresent(ItemCard.self, forKey: .card)
         identity = try container.decodeIfPresent(ItemIdentity.self, forKey: .identity)
@@ -1124,6 +1128,36 @@ struct LoginCredential: Codable, Equatable {
     }
 }
 
+/// A passphrase of words from the EFF large wordlist and the bits of randomness a passphrase of its shape holds.
+struct GeneratedPassphrase: Codable, Equatable {
+    var passphrase = ""
+    var entropyBits = 0.0
+}
+
+/// The separators a passphrase may use (core/item's PassphraseSeparators), the default first: "digit" puts a random digit
+/// between each pair of words.
+enum PassphraseSeparator: String, CaseIterable, Identifiable {
+    case hyphen = "-"
+    case period = "."
+    case underscore = "_"
+    case space = " "
+    case comma = ","
+    case digit
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .hyphen: "Hyphen (-)"
+        case .period: "Period (.)"
+        case .underscore: "Underscore (_)"
+        case .space: "Space"
+        case .comma: "Comma (,)"
+        case .digit: "Random digit"
+        }
+    }
+}
+
 /// core/item's rating of a password for the strength meter: level is "" for an empty password, else "weak", "fair", "good"
 /// or "strong", and label is the word the meter shows.
 struct PasswordStrength: Codable, Equatable {
@@ -1206,6 +1240,43 @@ struct ItemPasskey: Codable, Hashable, Identifiable {
 
     var id: String { credentialID }
     var createdDate: Date? { ISO8601DateFormatter().date(from: createdAt) }
+}
+
+/// A file kept with an item, encrypted like the rest of it. The backend never hands its key to Swift.
+struct ItemAttachment: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var size: Int64
+    var createdAt: String
+
+    /// The largest file an item takes, and how many files.
+    static let maximumSize: Int64 = 100 * 1024 * 1024
+    static let maximumCount = 64
+
+    var formattedSize: String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
+
+    var createdDate: Date? { ISO8601DateFormatter().date(from: createdAt) }
+
+    func removalMessage(vault: VaultSummary?) -> String {
+        if vault?.type == VaultSummary.typePersonal {
+            return "It is removed from all your devices. It can't be undone."
+        }
+        return "It is removed from \(vault?.name ?? "this vault") for everyone with access to the vault. It can't be undone."
+    }
+}
+
+/// How far an attachment upload or download has come (core/app AttachmentProgress).
+struct AttachmentProgress: Codable, Hashable {
+    var vaultID: String
+    var itemID: String
+    var attachmentID: String
+    var name: String
+    var direction: String
+    var done: Int64
+    var total: Int64
+
+    var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 1 }
+    var isUpload: Bool { direction == "upload" }
 }
 
 struct ItemAndroidApp: Codable, Hashable, Identifiable {
@@ -1517,6 +1588,26 @@ struct ShareAwaitingUnlock: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case recipientName, recipientEmail, acceptedAt
         case invitationID = "invitationId"
+    }
+}
+
+/// A recently deleted item (core/app TrashedItem): the item as it was before the delete, without secrets, and when it was
+/// deleted and can no longer be restored (RFC 3339).
+struct TrashedItem: Codable, Hashable, Identifiable {
+    var item: ItemDetail
+    var deletedAt: String
+    var expiresAt: String
+
+    var id: String { item.id }
+    var deletedDate: Date? { ISO8601DateFormatter().date(from: deletedAt) }
+    var expiryDate: Date? { ISO8601DateFormatter().date(from: expiresAt) }
+
+    /// How much longer the item can be restored: "12 days left to restore", "1 day left to restore".
+    func restorableFor(now: Date = Date()) -> String {
+        guard let expiryDate else { return "" }
+        let dayCount = Int((expiryDate.timeIntervalSince(now) / 86_400).rounded(.up))
+        if dayCount <= 0 { return "Can no longer be restored" }
+        return dayCount == 1 ? "1 day left to restore" : "\(dayCount) days left to restore"
     }
 }
 
@@ -1868,8 +1959,12 @@ struct ImportPreview: Codable, Equatable {
     var allSkipped: [ImportSkippedEntry] = []
     var allDuplicate: [ImportDuplicate] = []
     var groups: [ImportSourceGroup] = []
-    /// isPassphraseRequired: the file is an encrypted Hisar export; openImportFile opens it with the export passphrase.
+    /// isPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+    /// export (format says which); openImportFile opens it with its passphrase or password.
     var isPassphraseRequired = false
+    /// isKeyFileAccepted: the waiting file can also be opened with a key file (KeePass); keyFileName names the one chosen.
+    var isKeyFileAccepted = false
+    var keyFileName = ""
     /// notice describes a Hisar export that is a cached or partial copy; shown as a warning in the preview.
     var notice = ""
     /// isSourceKept: the file stays on disk (an encrypted export, a backup, or a copy that may not hold everything).
@@ -1882,7 +1977,7 @@ struct ImportPreview: Codable, Equatable {
         case fileName, filePath, format, formatName, vaultName, itemCount, loginCount, secureNoteCount, sshKeyCount
         case creditCardCount, identityCount, apiCredentialCount, addressCount, softwareLicenseCount, serverCount
         case databaseCount, passkeyCount, allSkipped, allDuplicate
-        case groups, isPassphraseRequired, notice, isSourceKept, exportedFrom, exportedAt
+        case groups, isPassphraseRequired, isKeyFileAccepted, keyFileName, notice, isSourceKept, exportedFrom, exportedAt
         case vaultID = "vaultId"
     }
 
@@ -1925,6 +2020,8 @@ struct ImportPreview: Codable, Equatable {
         allDuplicate = try container.decodeIfPresent([ImportDuplicate].self, forKey: .allDuplicate) ?? []
         groups = try container.decodeIfPresent([ImportSourceGroup].self, forKey: .groups) ?? []
         isPassphraseRequired = try container.decodeIfPresent(Bool.self, forKey: .isPassphraseRequired) ?? false
+        isKeyFileAccepted = try container.decodeIfPresent(Bool.self, forKey: .isKeyFileAccepted) ?? false
+        keyFileName = try container.decodeIfPresent(String.self, forKey: .keyFileName) ?? ""
         notice = try container.decodeIfPresent(String.self, forKey: .notice) ?? ""
         isSourceKept = try container.decodeIfPresent(Bool.self, forKey: .isSourceKept) ?? false
         exportedFrom = try container.decodeIfPresent(String.self, forKey: .exportedFrom) ?? ""
@@ -1933,6 +2030,22 @@ struct ImportPreview: Codable, Equatable {
 
     /// Whether this preview is a Hisar export rather than another app's Credential Exchange data.
     var isHisarExport: Bool { format == Self.formatHisarExport || format == Self.formatHisarEncryptedExport }
+
+    static let formatKeePass = "keepass"
+    static let formatBitwardenEncryptedJSON = "bitwarden-encrypted-json"
+
+    /// The password step's wording for the waiting file, as the Mac's import panel words it: a Hisar export's passphrase,
+    /// a KeePass database's password (with an optional key file) or a Bitwarden export's file password.
+    var passwordPrompt: ImportPasswordPrompt {
+        switch format {
+        case Self.formatKeePass:
+            ImportPasswordPrompt(heading: "Enter the database password", hint: "Enter the master password of this KeePass database, and choose its key file if it has one.", label: "Database password")
+        case Self.formatBitwardenEncryptedJSON:
+            ImportPasswordPrompt(heading: "Enter the file password", hint: "This Bitwarden export is password protected. Enter the password you chose when you exported it.", label: "File password")
+        default:
+            ImportPasswordPrompt(heading: "Enter the export passphrase", hint: "This export is encrypted. Enter the passphrase it was exported with.", label: "Export passphrase")
+        }
+    }
 
     /// The "Exported from <email> on <date>" line, with the date in the platform's medium style; nil when no date is known.
     var exportedDescription: String? {
@@ -1955,6 +2068,13 @@ struct ImportPreview: Codable, Equatable {
 
     /// How many passkeys skipping the duplicates still adds to the logins the vault already has.
     var duplicatePasskeyCount: Int { allDuplicate.map(\.passkeyCount).reduce(0, +) }
+}
+
+/// ImportPasswordPrompt words the import sheet's password step.
+struct ImportPasswordPrompt: Equatable {
+    var heading: String
+    var hint: String
+    var label: String
 }
 
 struct ImportCountRow: Hashable, Identifiable {

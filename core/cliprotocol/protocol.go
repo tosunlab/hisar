@@ -7,10 +7,12 @@ import (
 )
 
 const (
-	ProtocolVersion   = 1
-	MaxMessageSize    = 16 << 20
-	MaxImportBatch    = 10
-	MaxReferenceCount = 500
+	ProtocolVersion = 1
+	MaxMessageSize  = 16 << 20
+	// MaxAttachmentAddSize is the largest file attachments.add carries, base64-encoded within MaxMessageSize.
+	MaxAttachmentAddSize = 8 << 20
+	MaxImportBatch       = 10
+	MaxReferenceCount    = 500
 	// MaxAgentReferenceCount limits run_with_secrets, whose approval dialog lists every secret.
 	MaxAgentReferenceCount = 100
 	SocketEnvironment      = "HISAR_CLI_SOCKET"
@@ -52,14 +54,27 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureItemHistory: items.history lists an item's versions, items.history.get returns one by Request.Revision and
+	// items.history.restore saves it as the current version.
+	FeatureItemHistory = "item-history"
+	// FeatureTrash: items.trash lists a vault's recently deleted items and items.restore brings one back.
+	FeatureTrash = "trash"
+	// FeatureAttachments: items.get returns Item.Attachments, and attachments.read, attachments.add and
+	// attachments.remove read, add and remove an item's files.
+	FeatureAttachments = "attachments"
+	// FeatureAudit: items.audit returns the password health report (AuditResult).
+	FeatureAudit = "audit"
 )
 
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
 // launcher checks the exact request it is about to send.
 func ListFeatures() []string {
-	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
+	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn, FeatureTrash}
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
+	features = append(features, FeatureAttachments)
+	features = append(features, FeatureAudit)
+	features = append(features, FeatureItemHistory)
 	return append(features, ListLauncherRequestTypes()...)
 }
 
@@ -83,18 +98,21 @@ const (
 )
 
 const (
-	TypeHello         = "hello"
-	TypeAccount       = "account"
-	TypeListVault     = "vaults.list"
-	TypeCreateVault   = "vaults.create"
-	TypeReadVault     = "vaults.read"
-	TypeReadItem      = "items.read"
-	TypeListItem      = "items.list"
-	TypeGetItem       = "items.get"
-	TypeGetCode       = "items.code"
-	TypeSaveItem      = "items.save"
-	TypeDeleteItem    = "items.delete"
-	TypeImportItem    = "items.import"
+	TypeHello       = "hello"
+	TypeAccount     = "account"
+	TypeListVault   = "vaults.list"
+	TypeCreateVault = "vaults.create"
+	TypeReadVault   = "vaults.read"
+	TypeReadItem    = "items.read"
+	TypeListItem    = "items.list"
+	TypeGetItem     = "items.get"
+	TypeGetCode     = "items.code"
+	TypeSaveItem    = "items.save"
+	TypeDeleteItem  = "items.delete"
+	TypeImportItem  = "items.import"
+	// TypeListTrash and TypeRestoreItem need FeatureTrash.
+	TypeListTrash     = "items.trash"
+	TypeRestoreItem   = "items.restore"
 	TypeListPeople    = "people.list"
 	TypeShareVault    = "vaults.share"
 	TypeUnshareVault  = "vaults.unshare"
@@ -102,6 +120,18 @@ const (
 	TypeListDevice    = "devices.list"
 	TypeRevokeDevice  = "devices.revoke"
 	TypeResolveSecret = "secrets.resolve"
+	// TypeAudit is hisar audit: the password health of every vault, computed by the app; it never carries a password.
+	TypeAudit = "items.audit"
+
+	// The attachment requests need FeatureAttachments.
+	TypeReadAttachment   = "attachments.read"
+	TypeAddAttachment    = "attachments.add"
+	TypeRemoveAttachment = "attachments.remove"
+
+	// The item history requests need FeatureItemHistory.
+	TypeListItemVersion    = "items.history"
+	TypeGetItemVersion     = "items.history.get"
+	TypeRestoreItemVersion = "items.history.restore"
 
 	TypeCreateShareLink = "shareLinks.create"
 	TypeListShareLink   = "shareLinks.list"

@@ -212,7 +212,9 @@ Sign-out removes the active account's local data, not separately protected unfin
 | Discard changes to “X”? · Keep editing · Discard (Esc on a changed Mac draft) | Losing an unsaved draft without asking |
 | Item actions (the ⋯ button in the Mac's item header) | Unlabelled ⋯ |
 | Secret (a field hidden until revealed) | Concealed, Hidden |
-| Delete item · "It is removed from all your devices. It can't be undone." for Personal · "It is removed from \<vault name> for everyone with access to the vault. It can't be undone." for shared and organization vaults | A device-only deletion, or "all your devices" for an unresolved vault |
+| Delete item · "It is removed from all your devices. You can restore it from Recently deleted for 30 days." for Personal · "It is removed from \<vault name> for everyone with access to the vault. You can restore it from Recently deleted for 30 days." for shared and organization vaults (Mac and iPhone; Android still says "It can't be undone." until it shows Recently deleted) | A device-only deletion, or "all your devices" for an unresolved vault |
+| History… (the Mac's item action), History (the iPhone item's row) · "History of “X”" · Current · "Changed Password, Notes" · Oldest version kept · "Saved with a vault key you don't have" · Restore this version… · "Restore this version? It becomes the current version of “X” on all devices with access. The current version stays in the history." · Version restored (Mac) · Version restored. (iPhone) · "Restoring a version keeps the item's current passkeys and attachments." · "Only owners and editors of this vault can restore a version." | Revisions, Undo, Roll back, Revert |
+| Recently deleted (Recently deleted… in the Mac's vault menu) · "Items deleted in the last 30 days." · Restore · "Restored \<title>." (iPhone notice) · "Deleted \<date> · 12 days left to restore" · "1 day left to restore" · "No recently deleted items" · "Readers can't restore items. Ask an owner or editor of the vault." | Trash, Bin, Recover, Undelete |
 | secret reference | secret URI, reference link |
 | "Copied \<reference>." (secret-reference copy notices on all three apps) | "Secret reference copied.", repeated command-line instructions |
 | "\<Field> copied. It clears in 90 seconds." (Mac and iPhone copy notices) | "\<Field> copied, clears in 90 seconds" |
@@ -222,6 +224,7 @@ Sign-out removes the active account's local data, not separately protected unfin
 | "No favorites yet" · "Star an item with ★ or ⌘D to keep it here, across all your vaults and devices. Only you see your favorites." (Mac) · "Star an item to keep it here, on all your devices. Only you see your favorites." (Android) · "No favorites yet. Add one with: hisar favorite \<item> [-v vault]" (CLI) | Shared favorites, favorites for the vault |
 | Search all items · Search Hisar · Find items in every vault. (iPhone empty-state description only) | Logins, keys and notes |
 | Offline. Showing items saved on this iPhone; changes need a connection. (iPhone) · Offline. Showing items saved on this device; changes need a connection. (Android) | Destination-specific offline wording |
+| Attachments (the item's section) · Attach a file… · Choose file… · Choose photo… (iPhone) · File attached (Mac) · File attached. (iPhone) · Attachment removed · Remove attachment · "Remove \<name>?" with the Delete item consequence sentences · "Files of up to 100 MB, encrypted like the rest of the item." · Show in Finder (Mac; Show in folder on Linux) | Documents, files (as the section name), Upload, Delete file |
 
 The one-time code setup and failure copy is shared across the apps.
 
