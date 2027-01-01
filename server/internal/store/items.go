@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tryhisar/hisar/core/apitypes"
 	"github.com/tryhisar/hisar/core/crypt"
 )
 
@@ -138,7 +139,19 @@ func putItem(ctx context.Context, transaction pgx.Tx, vaultID, baseRevision stri
 		return nil, ErrConflict
 	}
 
-	return nil, writeItemRevision(ctx, transaction, vaultID, item)
+	// A delete of a live item puts it in the trash, which keeps its attachments until it is restored or purged.
+	isTrashing := item.Deleted && len(existingItems) == 1 && !existingItems[0].Deleted
+	if err := writeItemRevision(ctx, transaction, vaultID, item, isTrashing); err != nil {
+		return nil, err
+	}
+	if !isTrashing {
+		return nil, nil
+	}
+	isInTrash, err := insertTrashEntry(ctx, transaction, vaultID, item, existingItems[0].Revision)
+	if err != nil || isInTrash {
+		return nil, err
+	}
+	return nil, deleteItemAttachments(ctx, transaction, vaultID, item.ID)
 }
 
 func (s *Store) GetItemHistory(ctx context.Context, vaultID, itemID string) ([]Item, error) {
@@ -151,18 +164,22 @@ func (s *Store) GetItemHistory(ctx context.Context, vaultID, itemID string) ([]I
 	return pgx.CollectRows(rows, scanItem)
 }
 
-// PruneHistory deletes old noncurrent revisions. Busy vaults wait for the next prune so a writer's budget baseline stays stable.
+// PruneHistory deletes old noncurrent revisions, except the version a recently deleted item is restored from, which
+// stays for TrashRetentionDays after the deletion whatever maxAge is. Busy vaults wait for the next prune so a writer's
+// budget baseline stays stable.
 func (s *Store) PruneHistory(ctx context.Context, maxAge time.Duration) (int64, error) {
 	commandTag, err := s.pool.Exec(ctx, `
 		WITH locked_vaults AS MATERIALIZED (
 			SELECT v.id FROM vaults v WHERE EXISTS(
 				SELECT 1 FROM item_history h WHERE h.vault_id=v.id AND h.updated_at<now()-$1::interval
 				AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)
+				AND NOT `+isKeptForTrash+`
 			) ORDER BY v.id FOR UPDATE SKIP LOCKED
 		)
 		DELETE FROM item_history h USING locked_vaults v WHERE h.vault_id=v.id AND h.updated_at<now()-$1::interval
-		AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)`,
-		maxAge)
+		AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)
+		AND NOT `+isKeptForTrash,
+		maxAge, apitypes.TrashRetentionDays)
 	return commandTag.RowsAffected(), err
 }
 
@@ -242,12 +259,16 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 			return err
 		}
 
+		// The attachments go first, so the tombstone does not delete them.
+		if err := moveItemAttachments(ctx, transaction, move.SourceVaultID, move.TargetVaultID, []string{itemID}); err != nil {
+			return err
+		}
 		for _, write := range []struct {
 			vaultID string
 			item    *Item
 		}{{move.SourceVaultID, &move.Tombstone}, {move.TargetVaultID, &move.Moved}} {
 			write.item.ID, write.item.UpdatedBy = itemID, move.AccountID
-			if err := writeItemRevision(ctx, transaction, write.vaultID, write.item); err != nil {
+			if err := writeItemRevision(ctx, transaction, write.vaultID, write.item, false); err != nil {
 				return err
 			}
 		}
@@ -258,10 +279,16 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 
 // writeItemRevision stores item as the vault's next change, replacing any earlier row with its ID, and records it in the
 // item's history. The caller holds the vault's row lock, so nothing else changes its history meanwhile: the usage after
-// the write is the usage before it plus the one history row it adds, and the vault's history is summed only once.
-func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item) error {
+// the write is the usage before it plus the one history row it adds, and the vault's history is summed only once. A
+// tombstone deletes the item's attachments unless keepsAttachments, for an item going into the trash.
+func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item, keepsAttachments bool) error {
 	before, err := HistoryUsage(ctx, transaction, vaultID)
 	if err != nil {
+		return err
+	}
+	// Any new revision ends the item's stay in the trash: a restore, a move back into the vault, or another delete,
+	// which putItem then records again.
+	if _, err := transaction.Exec(ctx, `DELETE FROM item_trash WHERE vault_id=$1 AND id=$2`, vaultID, item.ID); err != nil {
 		return err
 	}
 	allowDeletion := false
@@ -273,6 +300,11 @@ func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, 
 	}
 	if err := transaction.QueryRow(ctx, `UPDATE vaults SET seq = seq + 1 WHERE id = $1 RETURNING seq`, vaultID).Scan(&item.Seq); err != nil {
 		return err
+	}
+	if item.Deleted && !keepsAttachments {
+		if err := deleteItemAttachments(ctx, transaction, vaultID, item.ID); err != nil {
+			return err
+		}
 	}
 	err = transaction.QueryRow(ctx, `
 		INSERT INTO items (vault_id, id, revision, seq, deleted, overview, details, updated_by)

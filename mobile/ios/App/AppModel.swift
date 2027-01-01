@@ -51,6 +51,8 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: String?
     private(set) var lastErrorCode: String?
     @Published var noticeMessage: String?
+    /// The attachment upload or download in progress, for the item view's progress bar.
+    @Published private(set) var attachmentProgress: AttachmentProgress?
     @Published private(set) var allVault: [VaultSummary] = []
     @Published private(set) var allItemByVaultID: [String: [ItemDetail]] = [:]
     enum OnboardingStep: Equatable { case kit, biometric }
@@ -233,6 +235,10 @@ final class AppModel: ObservableObject {
         do {
             let backend = try createBackend()
             self.backend = backend
+            backend.setAttachmentProgressHandler { [weak self] progress in
+                Task { @MainActor in self?.attachmentProgress = progress }
+            }
+            Self.removeAllAttachmentFile()
             isMacApprovalAllowed = backend.isMacApprovalAllowed()
             isExactHostMatch = backend.isExactHostMatch()
             isWebsiteIconsEnabled = backend.isWebsiteIconsEnabled()
@@ -328,6 +334,8 @@ final class AppModel: ObservableObject {
             clearAllApproval()
         }
         if wasUnlocked && !newStatus.isUnlocked {
+            Self.removeAllAttachmentFile()
+            attachmentProgress = nil
             editorNeedsRestoration = retainedEditor != nil
             isRestoredEditorShown = false
             editorRecoveryMessage = nil
@@ -1468,6 +1476,14 @@ final class AppModel: ObservableObject {
 
     func saveItem(vaultID: String, item: ItemDetail) async -> ItemDetail? {
         guard let savedItem = await perform({ try $0.saveItem(vaultID: vaultID, item: item) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: savedItem)
+        await publishAllCredentialIdentity()
+        discardEditor()
+        return savedItem
+    }
+
+    /// Puts a saved item in its vault's list as a summary without secrets, as core/app lists items.
+    private func storeItemSummary(vaultID: String, item savedItem: ItemDetail) {
         var allItem = allItemByVaultID[vaultID] ?? []
         var summary = savedItem
         summary.password = ""
@@ -1522,9 +1538,26 @@ final class AppModel: ObservableObject {
             allItem.append(summary)
         }
         allItemByVaultID[vaultID] = allItem
+    }
+
+    /// The item's history, newest first, without values.
+    func loadItemVersions(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemVersionList? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllItemVersion(vaultID: vaultID, itemID: itemID) }
+    }
+
+    /// One version of the item with its values.
+    func loadItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.getItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }
+    }
+
+    /// Saves the version's values as the item's current version on all devices with access; the version it replaces stays
+    /// in the history.
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restoredItem = await perform(onFailure: onFailure, { try $0.restoreItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: restoredItem)
         await publishAllCredentialIdentity()
-        discardEditor()
-        return savedItem
+        showNotice("Version restored.")
+        return restoredItem
     }
 
     @discardableResult
@@ -1534,6 +1567,25 @@ final class AppModel: ObservableObject {
         allPasskey.removeAll { $0.vaultID == vaultID && $0.itemID == itemID }
         await publishAllCredentialIdentity()
         return true
+    }
+
+    /// The vault's items deleted in the last 30 days, the most recently deleted first; nil when they could not be loaded.
+    func listAllTrashedItem(vaultID: String, onFailure: ((String) -> Void)? = nil) async -> [TrashedItem]? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllTrashedItem(vaultID: vaultID) }
+    }
+
+    /// Whether the user may restore the vault's recently deleted items: an owner or editor, as for adding items.
+    func canRestoreItem(vaultID: String) -> Bool {
+        guard let vault = findVault(vaultID: vaultID) else { return false }
+        return Self.isWritableVault(vault) && !vault.readIssues.contains { $0.kind == "vault-key" }
+    }
+
+    /// Brings a recently deleted item back into its vault with its ID, so favorites and secret references find it again.
+    func restoreItem(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restored = await perform(onFailure: onFailure, { try $0.restoreItem(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        await refreshAll()
+        showNotice("Restored \(restored.title).")
+        return restored
     }
 
     func moveDestinations(vaultID: String) -> [VaultSummary] {
@@ -1577,6 +1629,113 @@ final class AppModel: ObservableObject {
         allPasskey.removeAll { $0.credentialID == credentialID }
         await publishAllCredentialIdentity()
         showNotice("Passkey deleted.")
+        return updatedItem
+    }
+
+    /// The directory the app copies picked files into before attaching them, and saves attachments into for Quick Look and
+    /// the share sheet; every file in it is deleted once used, when Hisar locks, and at launch.
+    static var attachmentDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("Attachments", isDirectory: true)
+    }
+
+    static func removeAllAttachmentFile() {
+        try? FileManager.default.removeItem(at: attachmentDirectory)
+    }
+
+    /// A new directory of its own inside attachmentDirectory, readable only by the app (complete file protection).
+    private static func createAttachmentDirectory() throws -> URL {
+        let directory = attachmentDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete])
+        return directory
+    }
+
+    private func updateAttachments(vaultID: String, item updatedItem: ItemDetail) {
+        if let index = allItemByVaultID[vaultID]?.firstIndex(where: { $0.id == updatedItem.id }) {
+            allItemByVaultID[vaultID]?[index].allAttachment = updatedItem.allAttachment
+            allItemByVaultID[vaultID]?[index].revision = updatedItem.revision
+        }
+    }
+
+    /// Attaches a file the user picked in the document picker: a security-scoped URL, copied into the app's own temporary
+    /// directory, attached, and deleted.
+    func addAttachment(vaultID: String, itemID: String, pickedURL: URL, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        let isAccessing = pickedURL.startAccessingSecurityScopedResource()
+        defer { if isAccessing { pickedURL.stopAccessingSecurityScopedResource() } }
+        let name = pickedURL.lastPathComponent
+        let size = (try? pickedURL.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        if size > ItemAttachment.maximumSize {
+            onFailure?(Self.attachmentTooLargeMessage)
+            return nil
+        }
+        let directory: URL
+        let copy: URL
+        do {
+            directory = try Self.createAttachmentDirectory()
+            copy = directory.appendingPathComponent("upload")
+            try FileManager.default.copyItem(at: pickedURL, to: copy)
+        } catch {
+            onFailure?("Hisar could not read \(name).")
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return await attach(vaultID: vaultID, itemID: itemID, fileURL: copy, name: name, onFailure: onFailure)
+    }
+
+    /// Attaches a photo from the photo picker, named as Photos names it.
+    func addAttachment(vaultID: String, itemID: String, data: Data, name: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        if Int64(data.count) > ItemAttachment.maximumSize {
+            onFailure?(Self.attachmentTooLargeMessage)
+            return nil
+        }
+        let directory: URL
+        let copy: URL
+        do {
+            directory = try Self.createAttachmentDirectory()
+            copy = directory.appendingPathComponent("upload")
+            try data.write(to: copy, options: .completeFileProtection)
+        } catch {
+            onFailure?("Hisar could not read the photo.")
+            return nil
+        }
+        defer { try? FileManager.default.removeItem(at: directory) }
+        return await attach(vaultID: vaultID, itemID: itemID, fileURL: copy, name: name, onFailure: onFailure)
+    }
+
+    static let attachmentTooLargeMessage = "This file is larger than 100 MB, the most an attachment can be."
+
+    private func attach(vaultID: String, itemID: String, fileURL: URL, name: String, onFailure: ((String) -> Void)?) async -> ItemDetail? {
+        defer { attachmentProgress = nil }
+        guard let updatedItem = await perform(isBusyShown: false, onFailure: onFailure, { try $0.addAttachment(vaultID: vaultID, itemID: itemID, fileURL: fileURL, name: name) }) else { return nil }
+        updateAttachments(vaultID: vaultID, item: updatedItem)
+        showNotice("File attached.")
+        return updatedItem
+    }
+
+    /// Downloads and verifies the attachment into a temporary file for Quick Look and the share sheet; the view calls
+    /// discardAttachmentFile once it is closed.
+    func prepareAttachmentFile(vaultID: String, itemID: String, attachmentID: String, onFailure: ((String) -> Void)? = nil) async -> URL? {
+        defer { attachmentProgress = nil }
+        guard let directory = try? Self.createAttachmentDirectory() else {
+            onFailure?("Hisar could not prepare the file.")
+            return nil
+        }
+        guard let fileURL = await perform(isBusyShown: false, onFailure: onFailure, { try $0.saveAttachment(vaultID: vaultID, itemID: itemID, attachmentID: attachmentID, directory: directory) }) else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return fileURL
+    }
+
+    func discardAttachmentFile(_ fileURL: URL) {
+        let directory = fileURL.deletingLastPathComponent()
+        guard directory.deletingLastPathComponent().standardizedFileURL == Self.attachmentDirectory.standardizedFileURL else { return }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let updatedItem = await perform(onFailure: onFailure, { try $0.removeAttachment(vaultID: vaultID, itemID: itemID, attachmentID: attachmentID) }) else { return nil }
+        updateAttachments(vaultID: vaultID, item: updatedItem)
+        showNotice("Attachment removed.")
         return updatedItem
     }
 
@@ -1967,6 +2126,10 @@ final class AppModel: ObservableObject {
 
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) async -> String? {
         await perform(isBusyShown: false) { try $0.generatePassword(length: length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded) }
+    }
+
+    func generatePassphrase(wordCount: Int, separator: PassphraseSeparator, isCapitalized: Bool, isNumberIncluded: Bool) async -> GeneratedPassphrase? {
+        await perform(isBusyShown: false) { try $0.generatePassphrase(wordCount: wordCount, separator: separator.rawValue, isCapitalized: isCapitalized, isNumberIncluded: isNumberIncluded) }
     }
 
     /// core/item's rating of a password for the strength meter, or the empty rating without a backend.

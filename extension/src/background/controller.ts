@@ -15,6 +15,7 @@ import {
   featureCards,
   featureCreateItems,
   featureIdentities,
+  featurePassphrases,
   featureSaveConfirmation,
   featureUnlockPassword,
   featureVault,
@@ -26,6 +27,7 @@ import {
   type CardValues,
   type Credentials,
   type GenerateOptions,
+  type GeneratedPassphrase,
   type HelloResult,
   type IdentitySummary,
   type IdentityValues,
@@ -33,6 +35,7 @@ import {
   type ItemSummary,
   type LoginSummary,
   type NewItem,
+  type PassphraseOptions,
   type VaultSummary,
   type OneTimeCode,
   type UpdateRequirement,
@@ -135,6 +138,7 @@ export class BackgroundController {
         isCreateAvailable: this.allAppFeature.includes(featureCreateItems),
         isPasswordUnlockAvailable: this.isPasswordUnlockAvailable(),
         isSaveConfirmationAvailable: this.allAppFeature.includes(featureSaveConfirmation),
+        isPassphraseAvailable: this.allAppFeature.includes(featurePassphrases),
       };
     } catch (error) {
       const hisarError = toHisarError(error);
@@ -463,6 +467,12 @@ export class BackgroundController {
   async generatePassword(options: GenerateOptions): Promise<string> {
     const result = await this.request(() => this.client.request("password.generate", options));
     return result.password;
+  }
+
+  async generatePassphrase(options: PassphraseOptions): Promise<GeneratedPassphrase> {
+    if (!this.hasHello) await this.request(() => this.client.connect());
+    if (!this.allAppFeature.includes(featurePassphrases)) throw new HisarError("invalid-request", "Update the Hisar app to generate passphrases");
+    return this.request(() => this.client.request("passphrase.generate", options));
   }
 
   async fillPassword(tabId: number, password: string): Promise<void> {

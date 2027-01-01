@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/tryhisar/hisar/core/apitypes"
+	"github.com/tryhisar/hisar/core/breach"
 	"github.com/tryhisar/hisar/core/cache"
 	"github.com/tryhisar/hisar/core/clisocket"
 	"github.com/tryhisar/hisar/core/item"
@@ -20,6 +21,7 @@ import (
 	"github.com/tryhisar/hisar/core/localstate"
 	"github.com/tryhisar/hisar/core/session"
 	"github.com/tryhisar/hisar/core/signin"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 // Service may be a request-scoped view; callbacks and goroutines that outlive a request must retain only its shared state.
@@ -33,10 +35,12 @@ type Service struct {
 type serviceState struct {
 	mutex sync.Mutex
 	// biometricMutex owns the platform's single-use authentication context, never logical session locking.
-	biometricMutex  sync.Mutex
-	config          Config
-	state           *localstate.State
-	unlockedSession *session.Session
+	biometricMutex sync.Mutex
+	config         Config
+	state          *localstate.State
+	// savedAttachmentPaths are the files SaveAttachment wrote, which RevealSavedAttachment may show.
+	savedAttachmentPaths []string
+	unlockedSession      *session.Session
 	// sessionEpoch advances on session end and explicit lock intent, even while already locked.
 	sessionEpoch                 uint64
 	recoveryMutex                sync.Mutex
@@ -77,6 +81,7 @@ type serviceState struct {
 	updateRequirement            updateRequirementState
 	websiteIcons                 websiteIcons
 	defaultWebsiteIconFetcher    WebsiteIconFetcher
+	defaultBreachChecker         watchtower.BreachChecker
 	serverTransport              http.RoundTripper
 	// commandLineApprovals are the CLI socket's approvals, set by NewCommandLineBridge; nil where Hisar has no socket.
 	commandLineApprovals *clisocket.SessionApprovals
@@ -188,7 +193,7 @@ func NewService(config Config) (*Service, error) {
 	return service, nil
 }
 
-// SetTrustedCertificates makes requests to the Hisar server and website icon fetches trust only roots, for platforms
+// SetTrustedCertificates makes requests to the Hisar server, website icon fetches and breach checks trust only roots, for platforms
 // whose trust store Go cannot read (Android). It must run right after NewService; not a method, so the UI cannot call it.
 func SetTrustedCertificates(s *Service, roots *x509.CertPool) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -199,6 +204,9 @@ func SetTrustedCertificates(s *Service, roots *x509.CertPool) {
 	s.websiteIcons.mutex.Lock()
 	s.defaultWebsiteIconFetcher = itemicon.NewFetcher(roots)
 	s.websiteIcons.mutex.Unlock()
+	s.mutex.Lock()
+	s.defaultBreachChecker = breach.NewClient(roots)
+	s.mutex.Unlock()
 }
 
 // notifySessionChange runs with the mutex held, after a sign-in, a sign-up or a sign-out.

@@ -26,6 +26,9 @@ const (
 	auditVaultAccessSet
 	auditVaultAccessRemoved
 	auditItemMoved
+	auditItemRestored
+	auditAttachmentAdded
+	auditAttachmentDeleted
 
 	auditInvite
 	auditShareInvitationSent
@@ -111,6 +114,9 @@ var auditTypes = [auditTypeCount]struct{ name, group, label string }{
 	auditVaultAccessSet:     {"vault_access_set", auditGroupVaults, "Vault access given or changed"},
 	auditVaultAccessRemoved: {"vault_access_removed", auditGroupVaults, "Vault access removed"},
 	auditItemMoved:          {"item_moved", auditGroupVaults, "Item moved"},
+	auditItemRestored:       {"item_restored", auditGroupVaults, "Item restored"},
+	auditAttachmentAdded:    {"attachment_added", auditGroupVaults, "Attachment added"},
+	auditAttachmentDeleted:  {"attachment_deleted", auditGroupVaults, "Attachment deleted"},
 
 	auditInvite:                     {"invite", auditGroupSharing, "Sign-up invite sent"},
 	auditShareInvitationSent:        {"share_invitation_sent", auditGroupSharing, "Share invitation sent"},

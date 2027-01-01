@@ -37,6 +37,8 @@ func (assembler *CollectionAssembler) Apply(r CollectionRecord) error {
 		return appendCollectionValue(out, r.Value)
 	case *[]Item:
 		return appendCollectionValue(out, r.Value)
+	case *[]TrashedItem:
+		return appendCollectionValue(out, r.Value)
 	case *[]ShareLink:
 		return appendCollectionValue(out, r.Value)
 	case *AdminInviteList:

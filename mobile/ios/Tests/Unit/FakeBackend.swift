@@ -29,7 +29,20 @@ class FakeBackend: VaultBackend {
     var peopleErrorMessage: String?
     var cancelShareInvitationErrorMessage: String?
     var deletePasskeyErrorMessage: String?
+    /// Refuses attachment uploads with this message, as the server does for a full vault.
+    var addAttachmentErrorMessage: String?
+    /// Each item's versions, oldest first, as the server keeps them: tests seed them, and saving or restoring an item
+    /// adds its new version. A version without an item is one sealed with a vault key this account doesn't have.
+    var allItemHistoryByItemID: [String: [FakeItemVersion]] = [:]
+    var listItemVersionErrorMessage: String?
+    /// The content of each attachment, as the server would keep it.
+    var allAttachmentContentByID: [String: Data] = [:]
+    var attachmentProgressHandler: ((AttachmentProgress) -> Void)?
     var moveErrorMessage: String?
+    /// What deleteItem kept for Recently deleted, by vault, the most recently deleted first; restoreItem puts it back.
+    var allTrashedItemByVaultID: [String: [TrashedItem]] = [:]
+    /// Refuses listing Recently deleted with this message, as an old server does.
+    var listTrashErrorMessage: String?
     var listItemErrorMessage: String?
     var isBiometricAvailable = true
     var isBiometricSucceeding = true
@@ -673,8 +686,40 @@ class FakeBackend: VaultBackend {
     func deleteItem(vaultID: String, itemID: String) throws {
         record("deleteItem")
         try requireUnlocked()
+        if var deleted = allItemByVaultID[vaultID]?.first(where: { $0.id == itemID }) {
+            // As core/app's Recently deleted: the item without its secrets.
+            deleted.password = ""
+            deleted.notes = ""
+            deleted.allField = []
+            deleted.oneTimePassword = ""
+            let now = Date()
+            let trashed = TrashedItem(item: deleted, deletedAt: ISO8601DateFormatter().string(from: now),
+                                      expiresAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(30 * 86_400)))
+            allTrashedItemByVaultID[vaultID, default: []].insert(trashed, at: 0)
+        }
         allItemByVaultID[vaultID]?.removeAll { $0.id == itemID }
         allPasskey.removeAll { $0.vaultID == vaultID && $0.itemID == itemID }
+    }
+
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem] {
+        record("listAllTrashedItem")
+        try requireUnlocked()
+        if let listTrashErrorMessage { throw BackendError(message: listTrashErrorMessage) }
+        return allTrashedItemByVaultID[vaultID] ?? []
+    }
+
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail {
+        record("restoreItem")
+        try requireUnlocked()
+        guard let vault = allVault.first(where: { $0.id == vaultID }), vault.role != "reader" else {
+            throw BackendError(message: "Only owners and editors can change items in this vault.")
+        }
+        guard let trashed = allTrashedItemByVaultID[vaultID]?.first(where: { $0.id == itemID }) else {
+            throw BackendError(message: "this item is no longer in Recently deleted")
+        }
+        allTrashedItemByVaultID[vaultID]?.removeAll { $0.id == itemID }
+        allItemByVaultID[vaultID, default: []].append(trashed.item)
+        return trashed.item
     }
 
     func moveItem(vaultID: String, itemID: String, targetVaultID: String) throws -> ItemDetail {
@@ -749,6 +794,13 @@ class FakeBackend: VaultBackend {
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) throws -> String {
         record("generatePassword")
         return String(repeating: isSymbolIncluded ? "!" : (isDigitIncluded ? "1" : "a"), count: length)
+    }
+
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase {
+        record("generatePassphrase")
+        var allWord = Array(repeating: isCapitalized ? "Word" : "word", count: wordCount)
+        if isNumberIncluded { allWord[0] += "7" }
+        return GeneratedPassphrase(passphrase: allWord.joined(separator: separator == "digit" ? "4" : separator), entropyBits: Double(wordCount) * 12.925)
     }
 
     func ratePassword(_ password: String) throws -> PasswordStrength {
@@ -886,6 +938,123 @@ extension FakeBackend {
         allPasskey.removeAll { $0.credentialID == credentialID }
         replaceItem(vaultID: vaultID, item: item)
         return item
+    }
+
+    func addAttachment(vaultID: String, itemID: String, fileURL: URL, name: String) throws -> ItemDetail {
+        record("addAttachment")
+        if let addAttachmentErrorMessage { throw BackendError(message: addAttachmentErrorMessage) }
+        var item = try getItem(vaultID: vaultID, itemID: itemID)
+        let content = try Data(contentsOf: fileURL)
+        let attachment = ItemAttachment(id: UUID().uuidString, name: name, size: Int64(content.count), createdAt: "2026-12-01T09:00:00Z")
+        attachmentProgressHandler?(AttachmentProgress(vaultID: vaultID, itemID: itemID, attachmentID: "", name: name, direction: "upload", done: attachment.size, total: attachment.size))
+        allAttachmentContentByID[attachment.id] = content
+        item.allAttachment.append(attachment)
+        replaceItem(vaultID: vaultID, item: item)
+        return item
+    }
+
+    func saveAttachment(vaultID: String, itemID: String, attachmentID: String, directory: URL) throws -> URL {
+        record("saveAttachment")
+        let item = try getItem(vaultID: vaultID, itemID: itemID)
+        guard let attachment = item.allAttachment.first(where: { $0.id == attachmentID }), let content = allAttachmentContentByID[attachmentID] else {
+            throw BackendError(message: "Attachment not found")
+        }
+        let fileURL = directory.appendingPathComponent(attachment.name)
+        try content.write(to: fileURL)
+        return fileURL
+    }
+
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String) throws -> ItemDetail {
+        record("removeAttachment")
+        var item = try getItem(vaultID: vaultID, itemID: itemID)
+        item.allAttachment.removeAll { $0.id == attachmentID }
+        allAttachmentContentByID[attachmentID] = nil
+        replaceItem(vaultID: vaultID, item: item)
+        return item
+    }
+
+    func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?) {
+        attachmentProgressHandler = handler
+    }
+}
+
+/// One version of an item as FakeBackend's server keeps it.
+struct FakeItemVersion {
+    var item: ItemDetail?
+    var revision: String
+    var updatedAt = "2026-12-01T09:00:00Z"
+    var updatedBy = "You"
+    var isDeleted = false
+
+    init(item: ItemDetail, updatedAt: String = "2026-12-01T09:00:00Z", updatedBy: String = "You") {
+        self.item = item
+        self.revision = item.revision
+        self.updatedAt = updatedAt
+        self.updatedBy = updatedBy
+    }
+
+    init(unavailableRevision: String, updatedAt: String = "2026-11-01T09:00:00Z") {
+        self.revision = unavailableRevision
+        self.updatedAt = updatedAt
+        self.updatedBy = ""
+    }
+}
+
+// Item history: versions come from allItemHistoryByItemID; restoring saves the version as a new current one, as core/app
+// does, keeping the item's passkeys and attachments.
+extension FakeBackend {
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList {
+        record("listAllItemVersion")
+        if let listItemVersionErrorMessage { throw BackendError(message: listItemVersionErrorMessage) }
+        let current = try getItem(vaultID: vaultID, itemID: itemID)
+        let allStored = allItemHistoryByItemID[itemID] ?? []
+        var allVersion: [ItemVersion] = []
+        for (index, stored) in allStored.enumerated() {
+            let older = allStored[..<index].last { $0.item != nil }?.item
+            var changed: [String] = []
+            if let item = stored.item, let older {
+                if item.title != older.title { changed.append("Title") }
+                if item.username != older.username { changed.append("Username") }
+                if item.password != older.password { changed.append("Password") }
+                if item.notes != older.notes { changed.append("Notes") }
+            }
+            allVersion.append(ItemVersion(
+                revision: stored.revision, updatedAt: stored.updatedAt, updatedBy: stored.updatedBy, title: stored.item?.title ?? "",
+                isCurrent: stored.revision == current.revision, isDeleted: stored.isDeleted, isUnavailable: stored.item == nil && !stored.isDeleted,
+                allChangedField: changed
+            ))
+        }
+        return ItemVersionList(allVersion: allVersion.reversed(), canRestore: canRestoreItemVersion(vaultID: vaultID))
+    }
+
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        record("getItemVersion")
+        try requireUnlocked()
+        guard let stored = allItemHistoryByItemID[itemID]?.first(where: { $0.revision == revision }) else {
+            throw BackendError(message: "Version not found; the server may no longer keep it")
+        }
+        guard let item = stored.item else { throw BackendError(message: "This version was saved with a vault key you don't have, so Hisar can't open it") }
+        return item
+    }
+
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        record("restoreItemVersion")
+        guard canRestoreItemVersion(vaultID: vaultID) else { throw BackendError(message: "Only owners and editors of this vault can restore a version") }
+        let current = try getItem(vaultID: vaultID, itemID: itemID)
+        guard current.revision != revision else { throw BackendError(message: "This version is already the current one") }
+        var restored = try getItemVersion(vaultID: vaultID, itemID: itemID, revision: revision)
+        restored.revision = UUID().uuidString
+        restored.allPasskey = current.allPasskey
+        restored.allAttachment = current.allAttachment
+        restored.isFavorite = current.isFavorite
+        replaceItem(vaultID: vaultID, item: restored)
+        allItemHistoryByItemID[itemID, default: []].append(FakeItemVersion(item: restored, updatedAt: "2026-12-02T09:00:00Z"))
+        return restored
+    }
+
+    private func canRestoreItemVersion(vaultID: String) -> Bool {
+        guard let vault = allVault.first(where: { $0.id == vaultID }) else { return false }
+        return vault.type == VaultSummary.typePersonal || vault.role != Member.vaultRoleReader
     }
 }
 

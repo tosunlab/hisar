@@ -749,6 +749,13 @@ open class FakeBackend : VaultBackend {
         return (if (isSymbolIncluded) "!" else if (isDigitIncluded) "1" else "a").repeat(length)
     }
 
+    override fun generatePassphrase(wordCount: Int, separator: String, isCapitalized: Boolean, isNumberIncluded: Boolean): GeneratedPassphrase {
+        record("generatePassphrase")
+        val allWord = MutableList(wordCount) { if (isCapitalized) "Word" else "word" }
+        if (isNumberIncluded) allWord[0] += "7"
+        return GeneratedPassphrase(allWord.joinToString(if (separator == "digit") "4" else separator), wordCount * 12.925)
+    }
+
     override fun ratePassword(password: String): PasswordStrength {
         record("ratePassword")
         return rateMasterPassword(password).strength

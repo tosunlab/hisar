@@ -806,6 +806,23 @@ data class LoginMatch(
 @Serializable
 data class LoginCredential(val username: String = "", val password: String = "", val hasOneTimePassword: Boolean = false)
 
+/** A passphrase of words from the EFF large wordlist and the bits of randomness a passphrase of its shape holds. */
+@Serializable
+data class GeneratedPassphrase(val passphrase: String = "", val entropyBits: Double = 0.0)
+
+/**
+ * The separators a passphrase may use (core/item's PassphraseSeparators), the default first: [DIGIT] puts a random digit
+ * between each pair of words.
+ */
+enum class PassphraseSeparator(val value: String, val label: String) {
+    HYPHEN("-", "Hyphen (-)"),
+    PERIOD(".", "Period (.)"),
+    UNDERSCORE("_", "Underscore (_)"),
+    SPACE(" ", "Space"),
+    COMMA(",", "Comma (,)"),
+    DIGIT("digit", "Random digit"),
+}
+
 /**
  * core/item's rating of a password for the strength meter: level is "" for an empty password, else "weak", "fair", "good"
  * or "strong", and label is the word the meter shows.

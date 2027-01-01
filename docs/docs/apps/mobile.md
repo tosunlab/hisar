@@ -235,3 +235,6 @@ The item editor's generator sheet scrolls its options within the available heigh
 Close and Use stay above the scrolling content. The Settings generator remains a separate scrolling screen.
 Both use one labelled length slider, with its current value at the end, for whole-number lengths from 8 through 64.
 TalkBack and keyboard users can adjust the same slider.
+A **Password | Passphrase** segmented control above the generated value switches to a passphrase: a Words slider from
+3 through 20 (5 by default), a Separator menu, **Capitalize** and **Number**, and the passphrase's entropy in bits under
+the strength meter ([Design §3.1](../design.md#31-generated-passwords-and-passphrases)).

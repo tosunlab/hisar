@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { api, getErrorMessage, type RevealedSecretKey } from "../api";
 import { copyText, disableBiometricUnlock, enableBiometricUnlock, saveEmergencyKit, setAutoLock, store } from "../store";
 import { useSettingsRowVisibility } from "../settingsSections";
-import { biometricConsent, biometricSetupPending, biometricUnavailableSetting, biometricUnlockObject, isMacPlatform, unlockWithBiometric } from "../util";
+import { biometricConsent, biometricSetupPending, biometricUnavailableSetting, biometricUnlockObject, getThisDeviceName, isMacPlatform, unlockWithBiometric } from "../util";
 import ChangeMasterPasswordDialog from "./ChangeMasterPasswordDialog.vue";
 import ReplaceSecretKeyDialog from "./ReplaceSecretKeyDialog.vue";
 import CredentialField from "./CredentialField.vue";
+import { loadBreachCheckSetting, passwordHealth, setBreachCheckEnabled } from "../passwordHealth";
 
 const props = withDefaults(defineProps<{ isActive?: boolean }>(), { isActive: true });
 
@@ -24,6 +25,7 @@ const allAutoLockOption = [
   { seconds: 86400, label: "24 hours" },
 ];
 const isRowVisible = useSettingsRowVisibility();
+onMounted(loadBreachCheckSetting);
 const isEnablingTouchID = ref(false);
 const touchIDPassword = ref("");
 const isSavingEmergencyKit = defineModel<boolean>("isSavingEmergencyKit", { default: false });
@@ -172,6 +174,30 @@ onBeforeUnmount(clearSecretKey);
           </div>
         </div>
       </div>
+    </div>
+
+    <div v-show="isRowVisible('breach-check')" class="settings-block">
+      <p class="section-label">Password health</p>
+      <div class="settings-group">
+        <label class="setting">
+          <div class="setting-text">
+            <strong>Check for breached passwords</strong>
+            <p class="muted">
+              Password health asks haveibeenpwned.com which passwords appear in known data breaches. Hisar sends only the first 5 characters of
+              each password's SHA-1 hash, never a password, and compares the answer on {{ getThisDeviceName() }}.
+            </p>
+          </div>
+          <input
+            class="switch"
+            type="checkbox"
+            name="breachCheck"
+            :checked="passwordHealth.isBreachCheckEnabled"
+            data-testid="breach-check-switch"
+            @change="setBreachCheckEnabled(($event.target as HTMLInputElement).checked)"
+          />
+        </label>
+      </div>
+      <p v-if="passwordHealth.settingErrorMessage" class="error settings-note" role="alert" data-testid="breach-check-error">{{ passwordHealth.settingErrorMessage }}</p>
     </div>
 
     <div v-show="isRowVisible('change-master-password') || isRowVisible('replace-secret-key')" class="settings-block">

@@ -17,6 +17,8 @@ import {
   showBrowserPairing,
   showUpdateRequired,
   showItem,
+  showAttachmentProgress,
+  showDroppedAttachments,
   store,
   syncInBackground,
   takePendingInviteQuietly,
@@ -49,6 +51,8 @@ onMounted(() => {
     Events.On("show-item", (event) => showItem(event.data)),
     Events.On("show-settings", (event) => openSettings(event.data ?? "")),
     Events.On("open-from-settings", (event) => isMainWindowAction(event.data) && openFromSettings(event.data)),
+    Events.On("attachment-progress", (event) => showAttachmentProgress(event.data ?? null)),
+    Events.On("attachments-dropped", (event) => showDroppedAttachments(event.data ?? null)),
   ];
   window.addEventListener("keydown", reportActivity);
   window.addEventListener("pointerdown", reportActivity);

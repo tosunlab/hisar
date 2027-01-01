@@ -193,13 +193,13 @@ func TestRelayAnswersGoneForAnUnregisteredTokenAndLimitsEachKind(t *testing.T) {
 		t.Fatalf("an unregistered token answered %d", code)
 	}
 	handle := register(t, relay, apitypes.PushPlatformAPNs, "live")
-	if code := pushThrough(t, relay, handle, apitypes.PushKindApproval); code != http.StatusNoContent {
+	if code := pushThrough(t, relay, handle, apitypes.PushKindSecurity); code != http.StatusNoContent {
 		t.Fatalf("first push answered %d", code)
 	}
-	if code := pushThrough(t, relay, register(t, relay, apitypes.PushPlatformAPNs, "live"), apitypes.PushKindApproval); code != http.StatusAccepted {
-		t.Fatalf("a second approval push within the interval, through a new handle, answered %d", code)
+	if code := pushThrough(t, relay, register(t, relay, apitypes.PushPlatformAPNs, "live"), apitypes.PushKindSecurity); code != http.StatusAccepted {
+		t.Fatalf("a second security push within the interval, through a new handle, answered %d", code)
 	}
-	if code := pushThrough(t, relay, handle, apitypes.PushKindSecurity); code != http.StatusNoContent {
+	if code := pushThrough(t, relay, handle, apitypes.PushKindApproval); code != http.StatusNoContent {
 		t.Fatalf("a push of another kind answered %d", code)
 	}
 	if len(fake.allRequest) != 3 {
@@ -210,6 +210,30 @@ func TestRelayAnswersGoneForAnUnregisteredTokenAndLimitsEachKind(t *testing.T) {
 	}
 	if code := pushThrough(t, relay, "not-a-handle", apitypes.PushKindApproval); code != http.StatusBadRequest {
 		t.Fatalf("a made-up handle answered %d", code)
+	}
+}
+
+// A git push asks for several approvals within seconds; each one's push must reach the phone, up to a burst, and only
+// then does the relay drop them.
+func TestRelayDeliversABurstOfApprovalPushes(t *testing.T) {
+	fake := newFakeAPNs(t)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	relay := NewRelay(newTestSealer(t), map[apitypes.PushPlatform]Sender{apitypes.PushPlatformAPNs: NewAPNsSender(APNsConfig{Key: key, BaseURL: fake.server.URL})})
+	handle := register(t, relay, apitypes.PushPlatformAPNs, "burst")
+
+	for index := range approvalPushBurst {
+		if code := pushThrough(t, relay, handle, apitypes.PushKindApproval); code != http.StatusNoContent {
+			t.Fatalf("approval push %d of the burst answered %d", index+1, code)
+		}
+	}
+	if code := pushThrough(t, relay, handle, apitypes.PushKindApproval); code != http.StatusAccepted {
+		t.Fatalf("an approval push past the burst answered %d", code)
+	}
+	if code := pushThrough(t, relay, handle, apitypes.PushKindSecurity); code != http.StatusNoContent {
+		t.Fatalf("a security push after the approval burst answered %d", code)
+	}
+	if len(fake.allRequest) != approvalPushBurst+1 {
+		t.Fatalf("APNs got %d requests", len(fake.allRequest))
 	}
 }
 

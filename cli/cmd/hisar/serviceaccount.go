@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/tryhisar/hisar/core/secretreference"
 	"github.com/tryhisar/hisar/core/session"
 	"github.com/tryhisar/hisar/core/totp"
+	"github.com/tryhisar/hisar/core/watchtower"
 )
 
 const serviceAccountUsage = "create <name> [--expires-in days] [-v vault]... | list | grant <account> <vault> | revoke <account> <vault> | delete <account> [-y]"
@@ -289,6 +291,34 @@ func (*serviceAccountBackend) grantServiceAccount(context.Context, string, strin
 }
 func (*serviceAccountBackend) revokeServiceAccount(context.Context, string, string) (cliprotocol.ServiceAccountRevokedResult, error) {
 	return cliprotocol.ServiceAccountRevokedResult{}, errReadOnly
+}
+
+func (*serviceAccountBackend) listTrash(context.Context, string) ([]cliprotocol.TrashedItem, error) {
+	return nil, errReadOnly
+}
+func (*serviceAccountBackend) restoreItem(context.Context, string, string) error { return errReadOnly }
+func (*serviceAccountBackend) addAttachment(context.Context, string, string, string, int64, io.Reader) error {
+	return errReadOnly
+}
+
+// readAttachment is refused: a service account reads only items, not their files (a follow-up).
+func (*serviceAccountBackend) readAttachment(context.Context, string, string, item.Attachment, io.Writer) error {
+	return errors.New("a service account cannot read attachments yet")
+}
+func (*serviceAccountBackend) removeAttachment(context.Context, string, string, string) error {
+	return errReadOnly
+}
+func (*serviceAccountBackend) listItemVersions(context.Context, string, string) (cliprotocol.ItemVersionListResult, error) {
+	return cliprotocol.ItemVersionListResult{}, errReadOnly
+}
+func (*serviceAccountBackend) getItemVersion(context.Context, string, string, string) (*item.Item, error) {
+	return nil, errReadOnly
+}
+func (*serviceAccountBackend) restoreItemVersion(context.Context, string, string, string) error {
+	return errReadOnly
+}
+func (*serviceAccountBackend) audit(context.Context, bool) (watchtower.Report, error) {
+	return watchtower.Report{}, errReadOnly
 }
 
 // serviceAccountSecretSource resolves references for hisar read and run as the service account.

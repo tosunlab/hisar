@@ -17,6 +17,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.TimeZone
+import kotlin.math.ln
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -33,6 +34,10 @@ class HisarKitBackendTests {
         val backend = createTestBackend()
         assertEquals(VaultStatus.STATE_SIGNED_OUT, backend.getStatus().state)
         assertEquals(30, backend.generatePassword(length = 30, isDigitIncluded = true, isSymbolIncluded = false).length)
+        val passphrase = backend.generatePassphrase(wordCount = 6, separator = " ", isCapitalized = false, isNumberIncluded = false)
+        assertEquals(6, passphrase.passphrase.split(" ").size)
+        assertEquals(6 * ln(7776.0) / ln(2.0), passphrase.entropyBits, 0.000001)
+        assertThrows(BackendError::class.java) { backend.generatePassphrase(wordCount = 2, separator = "-", isCapitalized = false, isNumberIncluded = false) }
         val error = assertThrows(BackendError::class.java) { backend.listAllVault() }
         assertFalse(describeError(error).isEmpty())
         assertTrue(describeError(error), describeError(error).first().isUpperCase())

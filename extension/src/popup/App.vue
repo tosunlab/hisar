@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
         </template>
         <AddressList v-if="popupState.isAddressFillAvailable" :tab-id="tabId" />
       </template>
-      <PasswordGenerator v-else :tab-id="tabId" @notice="showNotice" />
+      <PasswordGenerator v-else :tab-id="tabId" :can-generate-passphrase="popupState.isPassphraseAvailable" @notice="showNotice" />
     </section>
     <StatusView
       v-else

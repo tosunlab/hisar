@@ -184,6 +184,7 @@ func convertToItemDetail(vaultItem *item.Item, now time.Time) ItemDetail {
 
 		Passkeys:    convertToItemPasskeys(vaultItem.Details.Passkeys),
 		AndroidApps: convertToItemAndroidApps(vaultItem.AndroidApps()),
+		Attachments: convertToItemAttachments(vaultItem.Details.Attachments),
 
 		CanConvertToSecureNote: vaultItem.IsCategory(item.CategoryLogin) && item.HasOnlyNotes(vaultItem),
 	}
@@ -448,7 +449,7 @@ func (s *Service) saveSessionItem(ctx context.Context, vault *session.Vault, vau
 	return err
 }
 
-// buildSavedItem keeps the category, passkeys and Android apps of an existing item; an ssh-key item only takes the title, tags, icon and notes
+// buildSavedItem keeps the category, passkeys, attachments and Android apps of an existing item; an ssh-key item only takes the title, tags, icon and notes
 // from the editor. A secure note or a card keeps no login data, and a card's values become its named fields. Login data an
 // existing one already has, which its editor does not show, is taken from the stored item, not from detail.
 func (s *Service) buildSavedItem(vaultID string, detail ItemDetail) (item.Item, error) {
@@ -482,6 +483,7 @@ func (s *Service) buildSavedItem(vaultID string, detail ItemDetail) (item.Item, 
 		vaultItem := convertFromItemDetail(detail)
 		vaultItem.Overview.Category = cachedItem.Overview.Category
 		vaultItem.Details.Passkeys = cachedItem.Details.Passkeys
+		vaultItem.Details.Attachments = cachedItem.Details.Attachments
 		item.UpdatePasskeyOverview(&vaultItem)
 		for _, app := range cachedItem.AndroidApps() {
 			vaultItem.AddAndroidApp(app)
@@ -674,8 +676,8 @@ func (s *Service) MoveItem(vaultID, itemID, targetVaultID string) (ItemDetail, e
 	return s.describeItem(&movedItem), nil
 }
 
-// DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys: one
-// passkey can't live in two items. An SSH key is not duplicated; a key is generated or imported.
+// DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys and
+// attachments: one passkey can't live in two items, and an attachment's chunks are bound to its item. An SSH key is not duplicated; a key is generated or imported.
 func (s *Service) DuplicateItem(vaultID, itemID string) (ItemDetail, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -701,6 +703,8 @@ func (s *Service) DuplicateItem(vaultID, itemID string) (ItemDetail, error) {
 	copiedItem.Overview.Tags = slices.Clone(cachedItem.Overview.Tags)
 	copiedItem.Details.Fields = slices.Clone(cachedItem.Details.Fields)
 	copiedItem.Details.Passkeys = nil
+	// The copy is another item: the attachments' chunks are bound to this one, so it gets none.
+	copiedItem.Details.Attachments = nil
 	item.UpdatePasskeyOverview(&copiedItem)
 	if err := s.saveSessionItem(ctx, vault, &copiedItem); err != nil {
 		return ItemDetail{}, convertError(err)
@@ -714,6 +718,28 @@ func (s *Service) GeneratePassword(config PasswordConfig) (string, error) {
 		config.Length = item.DefaultGeneratorConfig().Length
 	}
 	return item.GeneratePassword(item.GeneratorConfig{Length: config.Length, Digits: config.Digits, Symbols: config.Symbols})
+}
+
+// GeneratePassphrase returns a passphrase of random words from the EFF large wordlist and its entropy in bits.
+func (s *Service) GeneratePassphrase(config PassphraseConfig) (GeneratedPassphrase, error) {
+	generatorConfig := convertPassphraseConfig(config)
+	passphrase, err := item.GeneratePassword(generatorConfig)
+	if err != nil {
+		return GeneratedPassphrase{}, err
+	}
+	return GeneratedPassphrase{Passphrase: passphrase, EntropyBits: item.PassphraseEntropyBits(generatorConfig)}, nil
+}
+
+func convertPassphraseConfig(config PassphraseConfig) item.GeneratorConfig {
+	generatorConfig := item.DefaultPassphraseConfig()
+	if config.Words != 0 {
+		generatorConfig.Words = config.Words
+	}
+	if config.Separator != "" {
+		generatorConfig.Separator = config.Separator
+	}
+	generatorConfig.Capitalize, generatorConfig.Number = config.Capitalize, config.Number
+	return generatorConfig
 }
 
 // RatePassword is the strength meter's rating of a password, the same rule CheckMasterPassword uses.

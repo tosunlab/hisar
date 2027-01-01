@@ -97,7 +97,10 @@ type header struct {
 func ConvertVault(vaultID, name, vaultType string, items []item.Item) Vault {
 	vault := Vault{ID: vaultID, Name: name, Type: vaultType, Items: make([]Item, 0, len(items))}
 	for _, vaultItem := range items {
-		vault.Items = append(vault.Items, Item{ID: vaultItem.ID, Overview: vaultItem.Overview, Details: vaultItem.Details})
+		// Attachments are not exported (§9.11): their keys would name files that stay on the server.
+		details := vaultItem.Details
+		details.Attachments = nil
+		vault.Items = append(vault.Items, Item{ID: vaultItem.ID, Overview: vaultItem.Overview, Details: details})
 	}
 	return vault
 }
@@ -245,6 +248,7 @@ func decrypt(content, passphrase []byte) ([]byte, error) {
 // ConvertToItem returns an item without ID or revision, ready to be saved as a new item.
 func (exported Item) ConvertToItem() item.Item {
 	vaultItem := item.Item{Overview: exported.Overview, Details: exported.Details}
+	vaultItem.Details.Attachments = nil
 	item.UpdatePasskeyOverview(&vaultItem)
 	return vaultItem
 }

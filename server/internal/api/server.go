@@ -266,6 +266,13 @@ func (s *Server) CreateApp() *fiber.App {
 	apiGroup.Put("/vaults/:vault/items/:item/import", s.requireSession, s.handlePutImportItem)
 	apiGroup.Get("/vaults/:vault/items/:item/history", s.requireSession, s.handleGetItemHistory)
 	apiGroup.Post("/vaults/:vault/items/:item/move", s.requireSession, s.handleMoveItem)
+	apiGroup.Get("/vaults/:vault/trash", s.requireSession, s.handleListTrash)
+	apiGroup.Post("/vaults/:vault/items/:item/restore", s.requireSession, s.handleRestoreItem)
+	apiGroup.Put("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleCreateAttachment)
+	apiGroup.Get("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleGetAttachment)
+	apiGroup.Delete("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleDeleteAttachment)
+	apiGroup.Put("/vaults/:vault/attachments/:attachment/chunks/:n", s.requireSession, s.handlePutAttachmentChunk)
+	apiGroup.Get("/vaults/:vault/attachments/:attachment/chunks/:n", s.requireSession, s.handleGetAttachmentChunk)
 
 	apiGroup.Get("/organizations", s.requireSession, s.handleListOrganizations)
 	apiGroup.Post("/organizations", s.requireSession, s.handleCreateOrganization)
@@ -376,6 +383,7 @@ var resourceBudgetMessages = map[string]string{
 	"team memberships":       "This organization's teams have as many members as they can have. Remove people from teams they no longer need, then try again.",
 	"team grants":            "This organization's teams have access to as many vaults as they can. Remove vaults from teams that no longer need them, then try again.",
 	"vault grants":           "This vault is shared with as many people as it can be. Remove people who no longer need it, then try again.",
+	"attachments":            "This vault's attachments are full. Remove attachments you no longer need, then try again.",
 	"service accounts":       "You have created as many service accounts as one account can. Delete service accounts you no longer need, then try again.",
 	"service account grants": "This service account can read as many vaults as it can. Revoke vaults it no longer needs, then try again.",
 	"history":                "This vault's item history is full. Its items stay readable and exportable. Delete items you no longer need, or wait for the server to remove old item versions, then try again.",

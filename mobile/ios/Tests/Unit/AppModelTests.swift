@@ -589,15 +589,15 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(identityStore.allIdentity.contains { $0.host == "www.netflix.com" })
     }
 
-    func testItemDeletionNamesTheVaultAndHasNoUndo() {
+    func testItemDeletionNamesTheVaultAndTheThirtyDaysToRestore() {
         XCTAssertEqual(VaultSummary.itemDeletionMessage(VaultSummary(id: "p", name: "Personal", type: "personal", role: "owner", itemCount: 0)),
-                       "It is removed from all your devices. It can't be undone.")
+                       "It is removed from all your devices. You can restore it from Recently deleted for 30 days.")
         for type in ["shared", "organization"] {
             XCTAssertEqual(VaultSummary.itemDeletionMessage(VaultSummary(id: "s", name: "Production", type: type, role: "editor", itemCount: 0)),
-                           "It is removed from Production for everyone with access to the vault. It can't be undone.")
+                           "It is removed from Production for everyone with access to the vault. You can restore it from Recently deleted for 30 days.")
         }
         XCTAssertEqual(VaultSummary.itemDeletionMessage(nil),
-                       "It is removed from this vault for everyone with access to the vault. It can't be undone.")
+                       "It is removed from this vault for everyone with access to the vault. You can restore it from Recently deleted for 30 days.")
     }
 
     func testSaveSecureNoteKeepsItsCategoryAndIsNotALogin() async {
@@ -956,6 +956,14 @@ final class AppModelTests: XCTestCase {
         let model = await createUnlockedModel()
         let password = await model.generatePassword(length: 12, isDigitIncluded: true, isSymbolIncluded: false)
         XCTAssertEqual(password, "111111111111")
+    }
+
+    func testGeneratePassphraseUsesOptions() async {
+        let model = await createUnlockedModel()
+        let generated = await model.generatePassphrase(wordCount: 3, separator: .period, isCapitalized: true, isNumberIncluded: true)
+        XCTAssertEqual(generated?.passphrase, "Word7.Word.Word")
+        XCTAssertEqual(generated?.entropyBits ?? 0, 38.775, accuracy: 0.001)
+        XCTAssertEqual(PassphraseSeparator.allCases.map(\.rawValue), ["-", ".", "_", " ", ",", "digit"], "core/item's separators, the default first")
     }
 
     func testCreateVaultAddsASharedVaultOwnedByTheUser() async {
