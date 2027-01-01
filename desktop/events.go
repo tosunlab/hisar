@@ -29,7 +29,20 @@ const (
 	eventOpenFromSettings = "open-from-settings"
 	// eventWebsiteIconsChanged carries the website icon setting to every window, which shows or drops the icons.
 	eventWebsiteIconsChanged = "website-icons-changed"
+	// eventAttachmentProgress carries an attachment upload's or download's progress to the item view.
+	eventAttachmentProgress = "attachment-progress"
+	// eventAttachmentsDropped tells the item view the result of attaching the files dropped on it.
+	eventAttachmentsDropped = "attachments-dropped"
 )
+
+// AttachmentsDropped is the result of attaching files dropped on an item's attachments: the item as it is now, or the
+// error that stopped it; Item is nil when the user declined or nothing changed.
+type AttachmentsDropped struct {
+	VaultID string          `json:"vaultID"`
+	ItemID  string          `json:"itemID"`
+	Item    *app.ItemDetail `json:"item"`
+	Error   string          `json:"error"`
+}
 
 // init registers the typed events, so the generated bindings know their data.
 func init() {
@@ -47,4 +60,6 @@ func init() {
 	application.RegisterEvent[application.Void](eventOpenSettingsWindow)
 	application.RegisterEvent[string](eventOpenFromSettings)
 	application.RegisterEvent[bool](eventWebsiteIconsChanged)
+	application.RegisterEvent[app.AttachmentProgress](eventAttachmentProgress)
+	application.RegisterEvent[AttachmentsDropped](eventAttachmentsDropped)
 }

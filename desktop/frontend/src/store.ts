@@ -5,6 +5,8 @@ import {
   type AgentHost,
   type AgentSession,
   type AgentSignIn,
+  type AttachmentProgress,
+  type AttachmentsDropped,
   type CredentialChangeResult,
   type PendingRecoverySummary,
   api,
@@ -160,6 +162,10 @@ export const store = reactive({
   pendingInvite: null as InviteLink | null,
   errorMessage: "",
   noticeMessage: "",
+  // attachmentProgress is the attachment upload or download in progress, for the item's progress bar.
+  attachmentProgress: null as AttachmentProgress | null,
+  // savedAttachment is the last attachment saved, which the item offers to show in Finder.
+  savedAttachment: null as { attachmentID: string; path: string } | null,
   // noticeKind is "error" for a failed copy, whose sentence shows where the copy was asked for.
   noticeKind: "done" as "done" | "error",
   isBusy: false,
@@ -1820,6 +1826,7 @@ export async function addAttachment(): Promise<void> {
   const itemID = store.selectedItem.id;
   const before = (store.selectedItem.attachments ?? []).length;
   const updated = await runAction(() => api.addAttachment(store.selectedVaultID, itemID));
+  store.attachmentProgress = null;
   if (updated) {
     applyAttachmentChange(itemID, updated);
     if ((updated.attachments ?? []).length > before) {
@@ -1835,9 +1842,48 @@ export async function saveAttachment(attachmentID: string): Promise<void> {
   }
   const itemID = store.selectedItem.id;
   const path = await runAction(() => api.saveAttachment(store.selectedVaultID, itemID, attachmentID));
+  store.attachmentProgress = null;
   if (path) {
+    store.savedAttachment = { attachmentID, path };
     showNotice("Attachment saved");
   }
+}
+
+export async function revealSavedAttachment(): Promise<void> {
+  const saved = store.savedAttachment;
+  if (saved) {
+    await runAction(() => api.revealSavedAttachment(saved.path));
+  }
+}
+
+// showAttachmentProgress shows an upload's or download's progress until it ends.
+export function showAttachmentProgress(progress: AttachmentProgress | null): void {
+  store.attachmentProgress = progress && progress.done < progress.total ? progress : null;
+}
+
+// showDroppedAttachments shows the item after files dropped on it were attached, or why they were not.
+export function showDroppedAttachments(result: AttachmentsDropped | null): void {
+  store.attachmentProgress = null;
+  if (!result) {
+    return;
+  }
+  if (result.error) {
+    showNotice(getErrorMessage(new Error(result.error)), "error");
+    return;
+  }
+  const updated = result.item ? normalizeDroppedItem(result.item) : null;
+  if (!updated || result.vaultID !== store.selectedVaultID) {
+    return;
+  }
+  const before = store.allItem.find((vaultItem) => vaultItem.id === result.itemID)?.attachments?.length ?? 0;
+  applyAttachmentChange(result.itemID, updated);
+  if ((updated.attachments ?? []).length > before) {
+    showNotice("Files attached");
+  }
+}
+
+function normalizeDroppedItem(item: NonNullable<AttachmentsDropped["item"]>): ItemDetail {
+  return { ...item, urls: item.urls ?? [], tags: item.tags ?? [], fields: item.fields ?? [], passkeys: item.passkeys ?? [], androidApps: item.androidApps ?? [] };
 }
 
 export async function removeAttachment(attachmentID: string): Promise<boolean> {

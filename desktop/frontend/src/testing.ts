@@ -794,6 +794,7 @@ export function createApiMock() {
     addAttachment: vi.fn(),
     saveAttachment: vi.fn(),
     removeAttachment: vi.fn(),
+    revealSavedAttachment: vi.fn(),
     generatePassword: vi.fn(),
     generatePassphrase: vi.fn(),
     ratePassword: vi.fn(async (password: string) => {

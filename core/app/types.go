@@ -594,6 +594,9 @@ type Config struct {
 	OnLock func()
 	// OnRemoteChange runs after the backend synced a change another device made; the UI refreshes.
 	OnRemoteChange func()
+	// OnAttachmentProgress reports an attachment upload or download as it goes, at most about every 1 MiB and once at
+	// its end; nil reports nothing.
+	OnAttachmentProgress func(progress AttachmentProgress)
 	// OnShareLinksChange runs when one of the account's share links was created, viewed, used up or revoked.
 	OnShareLinksChange func()
 	// OnApprovalEvent hears approval-requested, approval-answered and approval-resolved; the iOS app lists phone approvals on them.
@@ -645,6 +648,23 @@ type FileSaver interface {
 type AttachmentFileChooser interface {
 	ChooseAttachmentToAdd() (string, error)
 	ChooseAttachmentSavePath(fileName string) (string, error)
+	// ConfirmDroppedFiles asks, in a native dialog the UI cannot answer for the user, whether to attach the files
+	// named to the item titled itemTitle.
+	ConfirmDroppedFiles(itemTitle string, fileNames []string) (bool, error)
+	// RevealFile shows a saved file in Finder or the file manager.
+	RevealFile(path string) error
+}
+
+// AttachmentProgress is how far an attachment upload or download of the item has come: Done of Total bytes. Direction
+// is "upload" or "download"; AttachmentID is empty while an upload has none yet.
+type AttachmentProgress struct {
+	VaultID      string `json:"vaultID"`
+	ItemID       string `json:"itemID"`
+	AttachmentID string `json:"attachmentID"`
+	Name         string `json:"name"`
+	Direction    string `json:"direction"`
+	Done         int64  `json:"done"`
+	Total        int64  `json:"total"`
 }
 
 // ItemAttachment is an attachment as the UI shows it: never its key.

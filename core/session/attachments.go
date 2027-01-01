@@ -19,7 +19,7 @@ import (
 
 var (
 	// ErrAttachmentTooLarge is a file larger than apitypes.MaxAttachmentSize.
-	ErrAttachmentTooLarge = errors.New("a file can be at most 100 MiB")
+	ErrAttachmentTooLarge = errors.New("a file can be at most 100 MB")
 	// ErrTooManyAttachments is an item that already has apitypes.MaxAttachmentsPerItem files.
 	ErrTooManyAttachments = fmt.Errorf("an item can have at most %d attachments; remove one first", apitypes.MaxAttachmentsPerItem)
 	// ErrAttachmentChanged is a file whose size changed while it was read.

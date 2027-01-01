@@ -715,6 +715,8 @@ function maskSecret(secret: string): string {
       :can-edit="canEdit"
       :vault-name="vaultName"
       :vault-type="vaultType"
+      :vault-id="store.selectedVaultID"
+      :item-id="store.selectedItem.id"
     />
 
     <section v-if="store.selectedItem.notes && !isSecureNote" class="card notes-card copy-block" data-field-menu-row v-bind="bindFieldRow('notes', 'Notes')">

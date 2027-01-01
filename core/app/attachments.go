@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -90,12 +91,13 @@ func (s *Service) AddAttachment(vaultID, itemID string) (ItemDetail, error) {
 	if path == "" {
 		return s.GetItem(vaultID, itemID)
 	}
-	return AddAttachmentFile(s, vaultID, itemID, path)
+	return AddAttachmentFile(s, vaultID, itemID, path, "")
 }
 
-// AddAttachmentFile attaches the file at path, named by its file name. A function rather than a method so the desktop UI,
+// AddAttachmentFile attaches the file at path, named name, or by its file name when name is "" (the phones copy a
+// chosen file into a temporary one and pass its original name). A function rather than a method so the desktop UI,
 // which attaches files through AddAttachment's dialog, can't name a path.
-func AddAttachmentFile(s *Service, vaultID, itemID, path string) (ItemDetail, error) {
+func AddAttachmentFile(s *Service, vaultID, itemID, path, name string) (ItemDetail, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return ItemDetail{}, err
@@ -108,7 +110,47 @@ func AddAttachmentFile(s *Service, vaultID, itemID, path string) (ItemDetail, er
 	if !info.Mode().IsRegular() {
 		return ItemDetail{}, errNotAFile
 	}
-	return s.addAttachment(vaultID, itemID, filepath.Base(path), info.Size(), file)
+	if name == "" {
+		name = filepath.Base(path)
+	}
+	return s.addAttachment(vaultID, itemID, name, info.Size(), file)
+}
+
+// AttachDroppedFiles attaches files dropped on the item's attachments, one after another, once the user confirmed them
+// in a native dialog: the paths reach the backend through the web view, so a page could name any file, and only the
+// user's answer in a dialog the page cannot click decides. A function rather than a method so the UI can't call it.
+func AttachDroppedFiles(s *Service, vaultID, itemID string, paths []string) (ItemDetail, error) {
+	if s.config.AttachmentFiles == nil {
+		return ItemDetail{}, errAttachmentFilesUnavailable
+	}
+	if len(paths) == 0 {
+		return s.GetItem(vaultID, itemID)
+	}
+	transfer, err := s.beginAttachmentTransfer(vaultID, itemID, true)
+	if err != nil {
+		return ItemDetail{}, err
+	}
+	if len(transfer.item.Details.Attachments)+len(paths) > apitypes.MaxAttachmentsPerItem {
+		return ItemDetail{}, session.ErrTooManyAttachments
+	}
+	names := make([]string, 0, len(paths))
+	for _, path := range paths {
+		names = append(names, filepath.Base(path))
+	}
+	isConfirmed, err := s.config.AttachmentFiles.ConfirmDroppedFiles(transfer.item.Overview.Title, names)
+	if err != nil || !isConfirmed {
+		if err == nil {
+			return s.GetItem(vaultID, itemID)
+		}
+		return ItemDetail{}, err
+	}
+	var detail ItemDetail
+	for _, path := range paths {
+		if detail, err = AddAttachmentFile(s, vaultID, itemID, path, ""); err != nil {
+			return ItemDetail{}, fmt.Errorf("%s: %w", filepath.Base(path), err)
+		}
+	}
+	return detail, nil
 }
 
 // addAttachment uploads the file without the mutex, then saves the item with it, as the user's edit would be saved. When
@@ -130,7 +172,8 @@ func (s *Service) addAttachment(vaultID, itemID, name string, size int64, conten
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), attachmentTransferTimeout)
 	defer cancel()
-	attachment, err := transfer.session.UploadAttachment(ctx, &transfer.vault, itemID, name, size, content)
+	progress := s.newAttachmentProgress(AttachmentProgress{VaultID: vaultID, ItemID: itemID, Name: name, Direction: "upload", Total: size})
+	attachment, err := transfer.session.UploadAttachment(ctx, &transfer.vault, itemID, name, size, &progressReader{reader: content, progress: progress})
 	if err != nil {
 		return ItemDetail{}, convertError(err)
 	}
@@ -229,6 +272,50 @@ func (s *Service) SaveAttachment(vaultID, itemID, attachmentID string) (string, 
 	if err != nil || path == "" {
 		return "", err
 	}
+	if err := SaveAttachmentToFile(s, vaultID, itemID, attachmentID, path); err != nil {
+		return "", err
+	}
+	s.mutex.Lock()
+	s.savedAttachmentPaths = append(s.savedAttachmentPaths, path)
+	s.mutex.Unlock()
+	return path, nil
+}
+
+// RevealSavedAttachment shows, in Finder or the file manager, a file SaveAttachment saved in this run of the app; any
+// other path is refused, so the UI can't have the app open folders it names.
+func (s *Service) RevealSavedAttachment(path string) error {
+	if s.config.AttachmentFiles == nil {
+		return errAttachmentFilesUnavailable
+	}
+	s.mutex.Lock()
+	isSaved := slices.Contains(s.savedAttachmentPaths, path)
+	s.mutex.Unlock()
+	if !isSaved {
+		return errors.New("save the attachment first")
+	}
+	return s.config.AttachmentFiles.RevealFile(path)
+}
+
+// SaveAttachmentToDirectory saves the attachment into directory under its own name, made a plain file name, and returns
+// the path: the phones save into a temporary directory of their own and hand the file to the share sheet or Quick Look,
+// then delete it. A function rather than a method, like SaveAttachmentToFile.
+func SaveAttachmentToDirectory(s *Service, vaultID, itemID, attachmentID, directory string) (string, error) {
+	transfer, err := s.beginAttachmentTransfer(vaultID, itemID, false)
+	if err != nil {
+		return "", err
+	}
+	attachment, err := findAttachment(&transfer.item, attachmentID)
+	if err != nil {
+		return "", err
+	}
+	fileName, err := item.NormalizeAttachmentName(attachment.Name)
+	if err != nil {
+		fileName = "attachment"
+	}
+	path := filepath.Join(directory, fileName)
+	if _, err := os.Lstat(path); err == nil {
+		return "", fmt.Errorf("%s already exists", path)
+	}
 	return path, SaveAttachmentToFile(s, vaultID, itemID, attachmentID, path)
 }
 
@@ -244,10 +331,13 @@ func SaveAttachmentToFile(s *Service, vaultID, itemID, attachmentID, path string
 	if err != nil {
 		return err
 	}
+	progress := s.newAttachmentProgress(AttachmentProgress{
+		VaultID: vaultID, ItemID: itemID, AttachmentID: attachment.ID, Name: attachment.Name, Direction: "download", Total: attachment.Size,
+	})
 	return writeAttachmentFile(path, func(file io.Writer) error {
 		ctx, cancel := context.WithTimeout(context.Background(), attachmentTransferTimeout)
 		defer cancel()
-		return convertError(transfer.session.DownloadAttachment(ctx, &transfer.vault, itemID, attachment, file))
+		return convertError(transfer.session.DownloadAttachment(ctx, &transfer.vault, itemID, attachment, &progressWriter{writer: file, progress: progress}))
 	})
 }
 
@@ -307,4 +397,67 @@ func (s *Service) readAttachmentRange(vaultID, itemID, attachmentID string, offs
 // addAttachmentData attaches a file hisar sent through the app.
 func (s *Service) addAttachmentData(vaultID, itemID, name string, data []byte) (ItemDetail, error) {
 	return s.addAttachment(vaultID, itemID, name, int64(len(data)), bytes.NewReader(data))
+}
+
+// SetAttachmentProgress replaces Config.OnAttachmentProgress, for the phones, which set their listener after New. A
+// function rather than a method so the desktop UI can't call it.
+func SetAttachmentProgress(s *Service, report func(AttachmentProgress)) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	s.config.OnAttachmentProgress = report
+}
+
+// attachmentProgressStep is how many bytes pass between two progress reports.
+const attachmentProgressStep = 1 << 20
+
+// attachmentProgressReporter reports one transfer's progress to Config.OnAttachmentProgress.
+type attachmentProgressReporter struct {
+	report     func(AttachmentProgress)
+	progress   AttachmentProgress
+	reportedAt int64
+}
+
+func (s *Service) newAttachmentProgress(progress AttachmentProgress) *attachmentProgressReporter {
+	s.mutex.Lock()
+	report := s.config.OnAttachmentProgress
+	s.mutex.Unlock()
+	reporter := &attachmentProgressReporter{report: report, progress: progress, reportedAt: -1}
+	reporter.add(0)
+	return reporter
+}
+
+func (reporter *attachmentProgressReporter) add(byteCount int) {
+	if reporter.report == nil {
+		return
+	}
+	reporter.progress.Done += int64(byteCount)
+	if reporter.reportedAt < 0 || reporter.progress.Done-reporter.reportedAt >= attachmentProgressStep || reporter.progress.Done == reporter.progress.Total {
+		if reporter.reportedAt == reporter.progress.Done {
+			return
+		}
+		reporter.reportedAt = reporter.progress.Done
+		reporter.report(reporter.progress)
+	}
+}
+
+type progressReader struct {
+	reader   io.Reader
+	progress *attachmentProgressReporter
+}
+
+func (reader *progressReader) Read(buffer []byte) (int, error) {
+	count, err := reader.reader.Read(buffer)
+	reader.progress.add(count)
+	return count, err
+}
+
+type progressWriter struct {
+	writer   io.Writer
+	progress *attachmentProgressReporter
+}
+
+func (writer *progressWriter) Write(buffer []byte) (int, error) {
+	count, err := writer.writer.Write(buffer)
+	writer.progress.add(count)
+	return count, err
 }

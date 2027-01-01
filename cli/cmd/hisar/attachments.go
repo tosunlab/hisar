@@ -47,7 +47,7 @@ func runAttach(ctx context.Context, access backend, flags *flag.FlagSet, args []
 		return errors.New("attach a file, not a folder or a device")
 	}
 	if info.Size() > apitypes.MaxAttachmentSize {
-		return errors.New("a file can be at most 100 MiB")
+		return errors.New("a file can be at most 100 MB")
 	}
 	attachmentName := *name
 	if attachmentName == "" {

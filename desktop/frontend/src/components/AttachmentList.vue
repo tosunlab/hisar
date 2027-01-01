@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { ItemAttachment } from "../api";
-import { addAttachment, removeAttachment, saveAttachment, store } from "../store";
+import { addAttachment, removeAttachment, revealSavedAttachment, saveAttachment, store } from "../store";
+import { isMacPlatform } from "../util";
 import AppIcon from "./AppIcon.vue";
 import AccountDialog from "./AccountDialog.vue";
 
-const props = defineProps<{ attachments: ItemAttachment[]; canEdit: boolean; vaultName: string; vaultType: string }>();
+const props = defineProps<{ attachments: ItemAttachment[]; canEdit: boolean; vaultName: string; vaultType: string; vaultId: string; itemId: string }>();
+const maximumCount = 64;
+const isFull = computed(() => props.attachments.length >= maximumCount);
+const revealLabel = isMacPlatform() ? "Show in Finder" : "Show in folder";
+// progress is this item's upload or download in progress, if any.
+const progress = computed(() => (store.attachmentProgress?.itemID === props.itemId ? store.attachmentProgress : null));
+const progressPercent = computed(() => (progress.value && progress.value.total > 0 ? Math.round((progress.value.done / progress.value.total) * 100) : 0));
 const selectedAttachment = ref<ItemAttachment | null>(null);
 const errorMessage = ref("");
 const cancelButton = ref<HTMLButtonElement | null>(null);
@@ -24,8 +31,8 @@ function formatCreatedAt(timestamp: string): string {
 
 function description(): string {
   return props.vaultType === "personal"
-    ? "It is removed from all your devices."
-    : `It is removed from ${props.vaultName || "this vault"} for everyone with access.`;
+    ? "It is removed from all your devices. It can't be undone."
+    : `It is removed from ${props.vaultName || "this vault"} for everyone with access to the vault. It can't be undone.`;
 }
 
 async function requestRemove(attachment: ItemAttachment, event: Event): Promise<void> {
@@ -55,7 +62,13 @@ async function confirmRemove(): Promise<void> {
 </script>
 
 <template>
-  <section class="card attachment-card" tabindex="-1" aria-label="Attachments" data-testid="attachment-section">
+  <section
+    class="card attachment-card"
+    tabindex="-1"
+    aria-label="Attachments"
+    data-testid="attachment-section"
+    v-bind="canEdit && !isFull ? { 'data-file-drop-target': '', 'data-vault-id': vaultId, 'data-item-id': itemId } : {}"
+  >
     <p class="section-label">Attachments</p>
     <div v-for="attachment in attachments" :key="attachment.id" class="attachment" data-testid="attachment-row">
       <span class="attachment-icon" aria-hidden="true"><AppIcon name="file" :size="16" /></span>
@@ -78,6 +91,17 @@ async function confirmRemove(): Promise<void> {
         <AppIcon name="import" />
       </button>
       <button
+        v-if="store.savedAttachment?.attachmentID === attachment.id"
+        type="button"
+        class="ghost icon-button"
+        :aria-label="`${revealLabel}: ${attachment.name}`"
+        :title="revealLabel"
+        data-testid="reveal-attachment"
+        @click="revealSavedAttachment"
+      >
+        <AppIcon name="folder" />
+      </button>
+      <button
         v-if="canEdit"
         type="button"
         class="ghost icon-button"
@@ -90,10 +114,17 @@ async function confirmRemove(): Promise<void> {
         <AppIcon name="trash" />
       </button>
     </div>
-    <p v-if="attachments.length === 0" class="muted attachment-hint">Files of up to 100 MB, encrypted like the rest of the item.</p>
-    <button v-if="canEdit" type="button" class="ghost add-attachment" data-testid="add-attachment" :disabled="store.isBusy" @click="addAttachment">
-      <AppIcon name="plus" /> Attach a file…
-    </button>
+    <div v-if="progress" class="attachment-progress" data-testid="attachment-progress">
+      <span class="muted">{{ progress.direction === "upload" ? "Encrypting and uploading" : "Downloading" }} {{ progress.name }}…</span>
+      <progress :value="progressPercent" max="100" :aria-label="`${progress.name}: ${progressPercent}%`" />
+    </div>
+    <template v-if="canEdit">
+      <p v-if="isFull" class="muted attachment-hint" data-testid="attachment-hint">This item has as many attachments as it can have. Remove one to attach another.</p>
+      <p v-else class="muted attachment-hint" data-testid="attachment-hint">Files of up to 100 MB, encrypted like the rest of the item. You can also drop files here.</p>
+      <button type="button" class="ghost add-attachment" data-testid="add-attachment" :disabled="store.isBusy || isFull" @click="addAttachment">
+        <AppIcon name="plus" /> Attach a file…
+      </button>
+    </template>
   </section>
   <AccountDialog v-if="selectedAttachment" :title="`Remove ${selectedAttachment.name}?`"
     :subtitle="description()" icon="file" is-danger :is-closable="!store.isBusy" @close="cancelRemove">
@@ -158,5 +189,23 @@ async function confirmRemove(): Promise<void> {
 
 .add-attachment {
   margin-top: 8px;
+}
+
+.attachment-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: var(--font-size-12);
+}
+
+.attachment-progress progress {
+  width: 100%;
+}
+
+/* The Wails runtime marks the drop target while files are dragged over it. */
+.attachment-card.file-drop-target-active {
+  outline: 2px dashed var(--color-focus);
+  outline-offset: -4px;
 }
 </style>

@@ -91,6 +91,20 @@ export interface AlwaysAgentAccessWhileLocked {
     "isEnabled": boolean;
 }
 
+/**
+ * AttachmentProgress is how far an attachment upload or download of the item has come: Done of Total bytes. Direction
+ * is "upload" or "download"; AttachmentID is empty while an upload has none yet.
+ */
+export interface AttachmentProgress {
+    "vaultID": string;
+    "itemID": string;
+    "attachmentID": string;
+    "name": string;
+    "direction": string;
+    "done": number;
+    "total": number;
+}
+
 export interface BrowserPairingRequest {
     "browser": string;
     "code": string;

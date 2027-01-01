@@ -49,6 +49,8 @@ func mainWindowOptions() application.WebviewWindowOptions {
 		},
 		BackgroundColour: application.NewRGB(13, 14, 16),
 		URL:              "/",
+		// Files dropped on an item's attachments (data-file-drop-target) are attached after a native confirmation.
+		EnableFileDrop: true,
 	}
 }
 

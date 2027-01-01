@@ -370,6 +370,42 @@ func main() {
 			AttachToWindow(getDialogWindow()).
 			PromptForSingleSelection()
 	}
+	attachmentFiles.confirmDropped = func(itemTitle string, fileNames []string) (bool, error) {
+		answer := make(chan bool, 1)
+		message := fmt.Sprintf("Attach %s to %q? Each file is encrypted and kept with the item.", describeFileNames(fileNames), itemTitle)
+		dialog := wailsApp.Dialog.Question().SetTitle("Attach files?").SetMessage(message)
+		attachButton := dialog.AddButton("Attach")
+		attachButton.OnClick(func() { answer <- true })
+		cancelButton := dialog.AddButton("Cancel")
+		cancelButton.OnClick(func() { answer <- false })
+		dialog.SetDefaultButton(attachButton).SetCancelButton(cancelButton)
+		dialog.Show()
+		return <-answer, nil
+	}
+	app.SetAttachmentProgress(vaultService, func(progress app.AttachmentProgress) {
+		wailsApp.Event.Emit(eventAttachmentProgress, progress)
+	})
+	// A drop names its files through the web view, so AttachDroppedFiles asks in a native dialog before it reads any.
+	window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		details := event.Context().DropTargetDetails()
+		if details == nil {
+			return
+		}
+		vaultID, itemID := details.Attributes["data-vault-id"], details.Attributes["data-item-id"]
+		paths := event.Context().DroppedFiles()
+		if vaultID == "" || itemID == "" || len(paths) == 0 {
+			return
+		}
+		go func() {
+			result := AttachmentsDropped{VaultID: vaultID, ItemID: itemID}
+			if detail, err := app.AttachDroppedFiles(vaultService, vaultID, itemID, paths); err != nil {
+				result.Error = err.Error()
+			} else {
+				result.Item = &detail
+			}
+			wailsApp.Event.Emit(eventAttachmentsDropped, result)
+		}()
+	})
 	attachmentFiles.chooseSavePath = func(fileName string) (string, error) {
 		return wailsApp.Dialog.SaveFile().
 			SetFilename(fileName).

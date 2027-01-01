@@ -10,12 +10,17 @@ import type { Events } from "@wailsio/runtime";
 import type * as app$0 from "../../../../tryhisar/hisar/core/app/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as main$0 from "../../../../tryhisar/hisar/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as agent$0 from "../../../../tryhisar/hisar/desktop/agent/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "agent-sessions-changed": string;
+            "attachment-progress": app$0.AttachmentProgress;
+            "attachments-dropped": main$0.AttachmentsDropped;
             "invite-link": app$0.InviteLink;
             "locked": string;
             "missing-agent-keys-changed": string;
