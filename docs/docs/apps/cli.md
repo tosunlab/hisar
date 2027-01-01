@@ -96,6 +96,45 @@ and an agent that can run `hisar read` in an approved terminal can read them. An
 terminal only when it may use them. Details: [Design](../design.md) §9.4.1. For agents that speak MCP, `hisar mcp`
 (below) is narrower: it sees only the vaults you choose and asks per command.
 
+## Fill configuration files: `hisar inject`
+
+When a program reads its secrets from a configuration file instead of its environment, keep a template with references and let
+`hisar inject` write the real file:
+
+```yaml
+# config.tmpl — safe to commit; it holds no secrets
+database:
+  host: db.internal
+  password: {{ hisar://Work/Postgres%20staging/password }}
+github_token: "{{hisar://Personal/GitHub/API%20token}}"
+replicas: {{ .Values.replicas }}   # not a reference, so it stays as it is
+```
+
+```sh
+hisar inject -i config.tmpl -o config.yml           # creates config.yml, readable only by you
+hisar inject -o .env < .env.tmpl                    # the template on stdin
+hisar inject -i config.tmpl -o config.yml --force   # replaces config.yml
+hisar inject -i config.tmpl --stdout | kubectl apply -f -
+```
+
+A reference is `{{ hisar://<vault>/<item>/<field> }}`, with or without spaces inside the braces, on one line. Any other `{{ … }}`
+stays as it is, so templates for Helm, Go or Jinja keep their own expressions. Each different reference is resolved once; the
+values are written as they are, never read again as a template.
+
+`hisar inject` checks everything before it asks for a secret: a reference that does not parse, or one not closed with `}}` on its
+line, fails with its line number, and so does an `-o` file that exists already. Then it asks for every reference in one request.
+The app asks once, as for `hisar read`, listing the secrets ("read 2 secrets"): whoever can read the result sees them. A reference
+Hisar cannot find fails with its template lines, and nothing is written.
+
+The result goes to a new file created with permissions 0600, written to a temporary file in the same directory and then renamed,
+so the `-o` file never holds a partial result. `hisar inject` never replaces a file unless you pass `--force`, and never follows a
+symlink at `-o`. It prints the result only with `--stdout`; without `-o` or `--stdout` it refuses. Remember that the file holds the
+secrets in plain text: keep it out of version control and delete it when you no longer need it. Where a program can read its
+secrets from its environment, `hisar run` is better, because it writes nothing.
+
+Inside a coding agent, `hisar inject` follows the agent's reveal rules, as `hisar read` does: one reference per template, asked
+for unless a reveal grant covers it. The omp plugin blocks `hisar inject` without `-o`.
+
 ## Discover objects before selecting them
 
 `hisar vaults` lists vault IDs, types, and your roles without revealing item values.
@@ -227,7 +266,7 @@ and its status line shows whether Hisar is locked. The command still receives th
 
 Every `hisar` command omp runs, in its shell or as `hisar mcp`, gets the coding-agent rules
 ([Design](../design.md) §9.4.4). It sees only the vaults available to agents. `hisar run` asks for the secrets it uses,
-unless a use grant covers them. `hisar read` and `hisar get` ask unless a reveal grant covers them. Changes to items are refused.
+unless a use grant covers them. `hisar read`, `hisar get` and `hisar inject` ask unless a reveal grant covers them. Changes to items are refused.
 The approval names omp and its host app ("omp in Tern wants to use 1 secret"). Connection approvals end when omp exits or Hisar
 locks. Session-scoped secret grants end when omp exits, but survive lock. Program-scoped saved grants also survive sessions and
 Hisar restarts. ssh and git inside omp get only the SSH keys in vaults available to agents. The host app, such as Tern, becomes an
