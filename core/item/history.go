@@ -7,7 +7,7 @@ import (
 )
 
 // ListChangedFields names what changed from older to newer, as the apps label it: Type, Title, Username, Password,
-// Website, Android app, One-time code, Notes, Tags, Icon, Public key, Private key, Passkeys, and each custom field
+// Website, Android app, One-time code, Notes, Tags, Icon, Public key, Private key, Passkeys, Attachments, and each custom field
 // (which holds a card's, identity's and the other types' named values) by its name. Nothing changed is an empty list.
 func ListChangedFields(older, newer *Item) []string {
 	changed := []string{}
@@ -33,6 +33,9 @@ func ListChangedFields(older, newer *Item) []string {
 	add("Private key", older.Details.PrivateKey != newer.Details.PrivateKey)
 	add("Passkeys", !slices.EqualFunc(older.Details.Passkeys, newer.Details.Passkeys, func(first, second Passkey) bool {
 		return bytes.Equal(first.CredentialID, second.CredentialID) && first.RelyingPartyID == second.RelyingPartyID && first.UserName == second.UserName
+	}))
+	add("Attachments", !slices.EqualFunc(older.Details.Attachments, newer.Details.Attachments, func(first, second Attachment) bool {
+		return first.ID == second.ID && first.Name == second.Name
 	}))
 	return changed
 }

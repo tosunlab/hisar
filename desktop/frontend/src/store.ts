@@ -5,6 +5,8 @@ import {
   type AgentHost,
   type AgentSession,
   type AgentSignIn,
+  type AttachmentProgress,
+  type AttachmentsDropped,
   type CredentialChangeResult,
   type PendingRecoverySummary,
   api,
@@ -60,6 +62,7 @@ import {
 import { isSettingsSectionID, saveSelectedSectionID } from "./settingsSections";
 import { allAddressKey, biometricUnlockOffNotice, biometricUnlockOnNotice, describeAgentSession, formatDatabaseLocation, formatFullName, formatRoleWithArticle, formatServerAddress, isApplicationCommand } from "./util";
 import { forgetWebsiteIcons } from "./websiteicons";
+import { closePasswordHealth, forgetPasswordHealth } from "./passwordHealth";
 
 export type EditorMode = "view" | "edit" | "create" | "create-secure-note" | "create-credit-card" | "create-identity" | "create-api-credential" | "create-address" | "create-software-license" | "create-server" | "create-database" | "create-ssh-key";
 export type ImportStep = "choose" | "passphrase" | "preview" | "saving" | "done";
@@ -160,6 +163,10 @@ export const store = reactive({
   pendingInvite: null as InviteLink | null,
   errorMessage: "",
   noticeMessage: "",
+  // attachmentProgress is the attachment upload or download in progress, for the item's progress bar.
+  attachmentProgress: null as AttachmentProgress | null,
+  // savedAttachment is the last attachment saved, which the item offers to show in Finder.
+  savedAttachment: null as { attachmentID: string; path: string } | null,
   // noticeKind is "error" for a failed copy, whose sentence shows where the copy was asked for.
   noticeKind: "done" as "done" | "error",
   isBusy: false,
@@ -293,6 +300,7 @@ function clearAllVaultData(): void {
   if (store.browserStatus) store.browserStatus.pendingPairing = null;
   resetImport();
   forgetWebsiteIcons();
+  forgetPasswordHealth();
   store.onboardingStep = "";
   store.isSettingsOpen = false;
   store.isSharingOpen = false;
@@ -1522,6 +1530,7 @@ async function openShownItem(location: ItemLocation): Promise<void> {
   store.isSettingsOpen = false;
   store.isSharingOpen = false;
   store.isShareLinksOpen = false;
+  closePasswordHealth();
   await loadVaultItems(location.vaultID, version);
   if (version !== navigationVersion || store.selectedVaultID !== location.vaultID) {
     return;
@@ -1823,6 +1832,99 @@ export async function deletePasskey(credentialID: string): Promise<boolean> {
       store.selectedItem = updated;
     }
     showNotice("Passkey deleted");
+  }
+  return !!updated;
+}
+
+// applyAttachmentChange shows the item an attachment change saved, in the list and as the selection.
+function applyAttachmentChange(itemID: string, updated: ItemDetail): void {
+  if (store.selectedVaultID === store.listVaultID) {
+    store.allItem = store.allItem.map((vaultItem) =>
+      vaultItem.id === itemID ? { ...vaultItem, revision: updated.revision, attachments: updated.attachments } : vaultItem,
+    );
+  }
+  if (store.selectedItem?.id === itemID) {
+    store.selectedItem = updated;
+  }
+}
+
+// addAttachment asks for a file in a native dialog, encrypts it and attaches it to the selected item.
+export async function addAttachment(): Promise<void> {
+  if (!store.selectedItem) {
+    return;
+  }
+  const itemID = store.selectedItem.id;
+  const before = (store.selectedItem.attachments ?? []).length;
+  const updated = await runAction(() => api.addAttachment(store.selectedVaultID, itemID));
+  store.attachmentProgress = null;
+  if (updated) {
+    applyAttachmentChange(itemID, updated);
+    if ((updated.attachments ?? []).length > before) {
+      showNotice("File attached");
+    }
+  }
+}
+
+// saveAttachment asks where to save an attachment in a native dialog, then downloads and verifies it there.
+export async function saveAttachment(attachmentID: string): Promise<void> {
+  if (!store.selectedItem) {
+    return;
+  }
+  const itemID = store.selectedItem.id;
+  const path = await runAction(() => api.saveAttachment(store.selectedVaultID, itemID, attachmentID));
+  store.attachmentProgress = null;
+  if (path) {
+    store.savedAttachment = { attachmentID, path };
+    showNotice("Attachment saved");
+  }
+}
+
+export async function revealSavedAttachment(): Promise<void> {
+  const saved = store.savedAttachment;
+  if (saved) {
+    await runAction(() => api.revealSavedAttachment(saved.path));
+  }
+}
+
+// showAttachmentProgress shows an upload's or download's progress until it ends.
+export function showAttachmentProgress(progress: AttachmentProgress | null): void {
+  store.attachmentProgress = progress && progress.done < progress.total ? progress : null;
+}
+
+// showDroppedAttachments shows the item after files dropped on it were attached, or why they were not.
+export function showDroppedAttachments(result: AttachmentsDropped | null): void {
+  store.attachmentProgress = null;
+  if (!result) {
+    return;
+  }
+  if (result.error) {
+    showNotice(getErrorMessage(new Error(result.error)), "error");
+    return;
+  }
+  const updated = result.item ? normalizeDroppedItem(result.item) : null;
+  if (!updated || result.vaultID !== store.selectedVaultID) {
+    return;
+  }
+  const before = store.allItem.find((vaultItem) => vaultItem.id === result.itemID)?.attachments?.length ?? 0;
+  applyAttachmentChange(result.itemID, updated);
+  if ((updated.attachments ?? []).length > before) {
+    showNotice("Files attached");
+  }
+}
+
+function normalizeDroppedItem(item: NonNullable<AttachmentsDropped["item"]>): ItemDetail {
+  return { ...item, urls: item.urls ?? [], tags: item.tags ?? [], fields: item.fields ?? [], passkeys: item.passkeys ?? [], androidApps: item.androidApps ?? [] };
+}
+
+export async function removeAttachment(attachmentID: string): Promise<boolean> {
+  if (!store.selectedItem) {
+    return false;
+  }
+  const itemID = store.selectedItem.id;
+  const updated = await runAction(() => api.removeAttachment(store.selectedVaultID, itemID, attachmentID));
+  if (updated) {
+    applyAttachmentChange(itemID, updated);
+    showNotice("Attachment removed");
   }
   return !!updated;
 }

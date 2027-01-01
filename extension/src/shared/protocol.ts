@@ -108,6 +108,9 @@ export const featureSaveConfirmation = "save-confirmation";
 // featureCreateItems: the app answers items.create.
 export const featureCreateItems = "create-items";
 
+// featurePassphrases: the app answers passphrase.generate.
+export const featurePassphrases = "passphrases";
+
 // VaultSummary is a vault a new item may be saved into; the personal vault comes first.
 export interface VaultSummary {
   vaultID: string;
@@ -220,6 +223,22 @@ export interface GenerateOptions {
   symbols?: boolean;
 }
 
+// PassphraseSeparator is one of the separators the app accepts; "digit" puts a random digit between each pair of words.
+export type PassphraseSeparator = "-" | "." | "_" | " " | "," | "digit";
+
+// PassphraseOptions shapes passphrase.generate: words from the EFF large wordlist (3 to 20; the app's default is 5).
+export interface PassphraseOptions {
+  words?: number;
+  separator?: PassphraseSeparator;
+  capitalize?: boolean;
+  number?: boolean;
+}
+
+export interface GeneratedPassphrase {
+  passphrase: string;
+  entropyBits: number;
+}
+
 export interface RequestMap {
   hello: { parameters: { instanceID: string; browser: string; extensionVersion: string }; result: HelloResult };
   "pair.start": { parameters: { instanceID: string; browser: string }; result: Record<string, never> };
@@ -253,6 +272,7 @@ export interface RequestMap {
   "items.icon": { parameters: { url: string }; result: { png?: string } };
   "items.favorite": { parameters: { vaultID: string; itemID: string; isFavorite: boolean }; result: Record<string, never> };
   "password.generate": { parameters: GenerateOptions; result: { password: string } };
+  "passphrase.generate": { parameters: PassphraseOptions; result: GeneratedPassphrase };
   "addresses.list": { parameters: Record<string, never>; result: { addresses: AddressSummary[] } };
   "addresses.fill": { parameters: { vaultID: string; itemID: string }; result: AddressValues };
 }

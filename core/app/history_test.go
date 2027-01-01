@@ -165,3 +165,27 @@ func TestReaderViewsButCannotRestoreItemVersions(t *testing.T) {
 		t.Errorf("a reader restored a version: %v", err)
 	}
 }
+
+func TestRestoreItemVersionKeepsTheCurrentAttachments(t *testing.T) {
+	files := &fakeAttachmentFiles{}
+	test := createUnlockedTestService(t, func(config *Config) { config.AttachmentFiles = files })
+	service := test.service
+	saved, err := service.SaveItem(test.personalID, ItemDetail{Title: "Server", Password: "first-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstRevision := saved.Revision
+	files.addPath = writeTestFile(t, "deploy key.pem", []byte("key"))
+	attached, err := service.AddAttachment(test.personalID, saved.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored, err := service.RestoreItemVersion(test.personalID, saved.ID, firstRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Password != "first-password" || len(restored.Attachments) != 1 || restored.Attachments[0].ID != attached.Attachments[0].ID {
+		t.Errorf("restored = %+v", restored)
+	}
+}

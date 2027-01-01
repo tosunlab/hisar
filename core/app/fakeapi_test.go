@@ -66,6 +66,8 @@ type fakeAPIServer struct {
 	isSessionEnded bool
 	// historyByItemID keeps every revision an item write stored, as the server's item history does.
 	historyByItemID map[string][]apitypes.Item
+	// attachmentsByID keeps uploaded attachments, as the server does (fakeapi_attachments_test.go).
+	attachmentsByID map[string]*fakeAttachment
 }
 
 // refusesSuspended answers 403 with the suspension sentence while the account is suspended.
@@ -338,6 +340,7 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 	server.addApprovalRoutes(mux)
 	server.addVaultManagementRoutes(mux)
 	server.addOrganizationRoutes(mux)
+	server.addAttachmentRoutes(mux)
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		server.mutex.Lock()
 		isUnreachable, isSessionEnded := server.isUnreachable, server.isSessionEnded

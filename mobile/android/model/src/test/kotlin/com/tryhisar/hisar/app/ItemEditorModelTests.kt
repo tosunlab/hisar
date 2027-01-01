@@ -9,6 +9,7 @@ import com.tryhisar.hisar.model.ItemDetail
 import com.tryhisar.hisar.model.ItemIdentity
 import com.tryhisar.hisar.model.ItemServer
 import com.tryhisar.hisar.model.ItemSoftwareLicense
+import com.tryhisar.hisar.model.PassphraseSeparator
 import com.tryhisar.hisar.model.backendJson
 import com.tryhisar.hisar.model.FakeBackend
 import java.time.Instant
@@ -430,6 +431,15 @@ class ItemEditorModelTests {
         val model = createUnlockedModel()
         val password = model.itemEditor.generatePassword(12, isDigitIncluded = true, isSymbolIncluded = false)
         assertEquals("111111111111", password)
+    }
+
+    @Test
+    fun testGeneratePassphraseUsesOptions() = runTest {
+        val model = createUnlockedModel()
+        val generated = model.itemEditor.generatePassphrase(3, PassphraseSeparator.PERIOD, isCapitalized = true, isNumberIncluded = true)
+        assertEquals("Word7.Word.Word", generated?.passphrase)
+        assertEquals(38.775, generated?.entropyBits ?: 0.0, 0.001)
+        assertEquals(listOf("-", ".", "_", " ", ",", "digit"), PassphraseSeparator.entries.map { it.value }, "core/item's separators, the default first")
     }
 
     @Test

@@ -26,4 +26,8 @@ func TestListChangedFields(t *testing.T) {
 	if changed := ListChangedFields(&Item{Overview: Overview{Title: "GitHub"}}, note); !slices.Equal(changed, []string{"Type"}) {
 		t.Fatalf("a new category lists %v", changed)
 	}
+	attached := &Item{Overview: Overview{Title: "GitHub"}, Details: Details{Attachments: []Attachment{{ID: "1", Name: "key.pem"}}}}
+	if changed := ListChangedFields(&Item{Overview: Overview{Title: "GitHub"}}, attached); !slices.Equal(changed, []string{"Attachments"}) {
+		t.Fatalf("a new attachment lists %v", changed)
+	}
 }

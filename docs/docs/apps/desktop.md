@@ -168,6 +168,9 @@ The password generator's Length slider has a keyboard-focus ring. Left and Right
 Search Settings for "Password generator" to find the same row.
 Set the length, digits and symbols, then use **Regenerate** or **Copy**. Copied passwords clear after 90 seconds.
 The inline generator in an item editor keeps **Cancel** and **Use password**.
+A **Password | Passphrase** switch at the top of the generator turns it into a passphrase generator: 3 to 20 words
+(5 by default) from the EFF large wordlist, a separator, **Capitalize** and **Number**, with the passphrase's entropy in
+bits under the strength meter, and **Use passphrase** in the item editor ([Design §3.1](../design.md#31-generated-passwords-and-passphrases)).
 
 Item and Favorites lists are listboxes with keyboard navigation and `aria-selected` on each option.
 The item list's accessible name is its vault's name. The selected sidebar vault or Favorites entry has `aria-current="true"`.
@@ -188,12 +191,27 @@ In a narrow detail column, the item header's actions move below its title and va
 Below a 480px detail width, field labels sit above the value and actions.
 One-time codes and their countdown stay on one line, and password strength labels never split.
 
+## Attachments
+
+Design: [Design](../design.md) §4.6.
+
+- An item's **Attachments** card lists its files with their size. **Attach a file…** opens a file dialog; dropping files on the card asks "Attach files?" in a native dialog first. Each file is at most 100 MB, an item has at most 64, and a vault's attachments share 1 GB on the server; the card and the error say which limit stopped a file.
+- The download button saves a file where you choose, readable only by you, once every chunk verified; **Show in Finder** then selects it. Uploads and downloads show their progress on the card.
+- Removing asks first. People who only read the vault see and save attachments but cannot add or remove them. **Duplicate** does not copy attachments, and exports leave them out.
+
 ## Item icons
 
 Design: [Design](../design.md) §4.5 (icons and website icons).
 
 - **Choose one** in the editor: click the tile next to the title for **Automatic**, one of 30 presets in a color, or **Upload image…** (PNG, JPEG, GIF or WebP; Hisar crops and shrinks it to at most 128 pixels). The icon is saved in the encrypted item, so every device shows it.
 - **Website icons**: a login without an icon of its own shows its website's, which this Mac asks the website for directly and keeps sealed in the offline cache. **Settings → Appearance → Show website icons** turns that off. Servers, databases and other types keep their own icon.
+
+## Password health
+
+Design: [Design](../design.md) §4.5 (password health).
+
+- **Password health** in the sidebar lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days. Click an item to open it. Hisar checks the items on this Mac; passwords are never sent anywhere.
+- **Breached passwords** are checked only after you turn on **Settings → Security → Check for breached passwords**. Hisar then sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com and compares the answer on this Mac.
 
 ## Sharing, people and devices
 

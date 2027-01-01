@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -286,6 +287,26 @@ func TestGeneratePassword(t *testing.T) {
 	}
 	if _, err := service.GeneratePassword(PasswordConfig{Length: 2, Digits: true, Symbols: true}); err == nil {
 		t.Error("too short accepted")
+	}
+}
+
+func TestGeneratePassphrase(t *testing.T) {
+	service, _, _ := createTestService(t, filepath.Join(t.TempDir(), "desktop.json"), createMemorySecretKeyStore())
+	generated, err := service.GeneratePassphrase(PassphraseConfig{})
+	if err != nil || strings.Count(generated.Passphrase, "-") < 4 || math.Abs(generated.EntropyBits-5*math.Log2(7776)) > 1e-9 {
+		t.Errorf("default: %+v %v", generated, err)
+	}
+	generated, err = service.GeneratePassphrase(PassphraseConfig{Words: 7, Separator: " ", Capitalize: true, Number: true})
+	if err != nil || len(strings.Split(generated.Passphrase, " ")) != 7 || !strings.ContainsAny(generated.Passphrase, "0123456789") {
+		t.Errorf("seven words: %+v %v", generated, err)
+	}
+	if math.Abs(generated.EntropyBits-(7*math.Log2(7776)+math.Log2(70))) > 1e-9 {
+		t.Errorf("seven words with a number: %.3f bits", generated.EntropyBits)
+	}
+	for _, config := range []PassphraseConfig{{Words: 2}, {Words: 21}, {Separator: "/"}} {
+		if generated, err := service.GeneratePassphrase(config); err == nil {
+			t.Errorf("%+v accepted: %+v", config, generated)
+		}
 	}
 }
 

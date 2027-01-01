@@ -1,6 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import { isMacPlatform } from "./util";
 import { ApprovalTouchIDService, SettingsWindowService, TouchIDPromptService } from "../bindings/github.com/tryhisar/hisar/desktop";
+import type { AttachmentsDropped } from "../bindings/github.com/tryhisar/hisar/desktop";
 import { Service as AgentService } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { ApprovalEvent, Status as SSHAgentStatus } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { MissingAgentKey } from "../bindings/github.com/tryhisar/hisar/core/sshagent";
@@ -8,6 +9,12 @@ import { BrowserBridge, InviteLinkService, Service, UpdateService } from "../bin
 import type { BrowserInstallation } from "../bindings/github.com/tryhisar/hisar/core/browserprotocol";
 import { Service as CommandLineService } from "../bindings/github.com/tryhisar/hisar/desktop/commandline";
 import type { MasterPasswordFeedback, PasswordStrength } from "../bindings/github.com/tryhisar/hisar/core/item";
+import type {
+  Finding as BoundPasswordHealthFinding,
+  ItemReference as PasswordHealthReference,
+  ItemReport as BoundPasswordHealthItem,
+  Report as BoundPasswordHealth,
+} from "../bindings/github.com/tryhisar/hisar/core/watchtower";
 import type {
   Installation as CommandLineInstallation,
   LauncherApp,
@@ -44,6 +51,8 @@ import type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemDetail as BoundItemDetail,
   ItemIcon,
@@ -65,6 +74,8 @@ import type {
   EmergencyKitStatus,
   PendingRecoverySummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   SentOrganizationInvitation,
@@ -124,6 +135,8 @@ export type {
   ItemAPICredential,
   ItemAddress,
   ItemAndroidApp,
+  ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemField,
   ItemIcon,
@@ -139,6 +152,8 @@ export type {
   OrganizationMember,
   OrganizationSummary,
   PasswordConfig,
+  PassphraseConfig,
+  GeneratedPassphrase,
   ReceivedShareInvitation,
   RevealedSecretKey,
   PendingRecoverySummary,
@@ -259,6 +274,32 @@ function normalizeFavoriteItem(boundFavorite: BoundFavoriteItem): FavoriteItem {
   return { ...boundFavorite, item: normalizeItem(boundFavorite.item) };
 }
 
+export type { PasswordHealthReference };
+
+export interface PasswordHealthFinding extends Omit<BoundPasswordHealthFinding, "sharedWith"> {
+  sharedWith: PasswordHealthReference[];
+}
+
+export interface PasswordHealthItem extends Omit<BoundPasswordHealthItem, "findings"> {
+  findings: PasswordHealthFinding[];
+}
+
+// PasswordHealth is the Password health report: items with findings, never a password.
+export interface PasswordHealth extends Omit<BoundPasswordHealth, "items"> {
+  items: PasswordHealthItem[];
+}
+
+function normalizePasswordHealth(report: BoundPasswordHealth): PasswordHealth {
+  return {
+    ...report,
+    items: (report.items ?? []).map((healthItem) => ({
+      ...healthItem,
+      findings: (healthItem.findings ?? []).map((finding) => ({ ...finding, sharedWith: finding.sharedWith ?? [] })),
+    })),
+  };
+}
+
+export type { AttachmentsDropped };
 export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, MasterPasswordFeedback, PairedBrowser, PasswordStrength };
 
 export interface CommandLineStatus extends Omit<BoundCommandLineStatus, "allInstallation"> {
@@ -410,12 +451,23 @@ const wailsApi = {
     normalizeItem(await Service.GetItemVersion(vaultID, itemID, revision)),
   restoreItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
     normalizeItem(await Service.RestoreItemVersion(vaultID, itemID, revision)),
+  // The file is chosen, and saved, in native dialogs; the UI never names a path.
+  addAttachment: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.AddAttachment(vaultID, itemID)),
+  saveAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<string> =>
+    (await Service.SaveAttachment(vaultID, itemID, attachmentID)) ?? "",
+  removeAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RemoveAttachment(vaultID, itemID, attachmentID)),
+  // Only a file saveAttachment saved: the backend refuses any other path.
+  revealSavedAttachment: (path: string): Promise<void> => Service.RevealSavedAttachment(path),
   // Images cross as base64: prepareItemIcon takes a file's bytes and returns the PNG an item's icon keeps.
   prepareItemIcon: async (imageBase64: string): Promise<string> => (await Service.PrepareItemIcon(imageBase64)) ?? "",
   // getWebsiteIcon returns a login website's icon as base64 PNG, or "" when there is none.
   getWebsiteIcon: async (url: string): Promise<string> => (await Service.GetWebsiteIcon(url)) ?? "",
   isWebsiteIconsEnabled: (): Promise<boolean> => Service.IsWebsiteIconsEnabled(),
   setWebsiteIconsEnabled: (isEnabled: boolean): Promise<void> => Service.SetWebsiteIconsEnabled(isEnabled),
+  getPasswordHealth: async (): Promise<PasswordHealth> => normalizePasswordHealth(await Service.GetPasswordHealth()),
+  isBreachCheckEnabled: (): Promise<boolean> => Service.IsBreachCheckEnabled(),
+  setBreachCheckEnabled: (isEnabled: boolean): Promise<void> => Service.SetBreachCheckEnabled(isEnabled),
   listAllFavoriteItem: async (): Promise<FavoriteItem[]> => ((await Service.ListFavoriteItems()) ?? []).map(normalizeFavoriteItem),
   setItemFavorite: (vaultID: string, itemID: string, isFavorite: boolean): Promise<void> => Service.SetItemFavorite(vaultID, itemID, isFavorite),
   describeCard: (number: string, expiry: string): Promise<CardDescription> => Service.DescribeCard(number, expiry),
@@ -424,6 +476,7 @@ const wailsApi = {
   deletePasskey: async (vaultID: string, itemID: string, credentialID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.DeletePasskey(vaultID, itemID, credentialID)),
   generatePassword: (config: PasswordConfig): Promise<string> => Service.GeneratePassword(config),
+  generatePassphrase: (config: PassphraseConfig): Promise<GeneratedPassphrase> => Service.GeneratePassphrase(config),
   ratePassword: (password: string): Promise<PasswordStrength> => Service.RatePassword(password),
   generateSSHKey: async (vaultID: string, title: string, keyType: SSHKeyType): Promise<ItemDetail> =>
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),

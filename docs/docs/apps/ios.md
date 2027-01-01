@@ -95,6 +95,15 @@ future sign-ins. `DiscardPreparedRecovery` removes only a setup for which no rem
 The Android root screen and `PendingRecoveryModel` use the same protocol and test names.
 The installed account's own owed kit is never in this list; it opens the Emergency Kit screen below.
 
+## Attachments
+
+The item view's **Attachments** section lists files with their size and date. Tapping one downloads and verifies it into
+a temporary file and opens it in Quick Look, whose share button saves or sends it; the file is deleted when Quick Look
+closes, and every such file when Hisar locks or launches. **Attach a file…** offers **Choose file…** (the document picker)
+and **Choose photo…** (the photo picker); a file is copied into the app's own temporary directory, attached under its
+original name, and the copy deleted. A file is at most 100 MB and an item has at most 64. Readers see and open
+attachments but cannot add or remove them. Design: [Design](../design.md) §4.6.
+
 ## Account setup and the Emergency Kit
 
 `SignInView` shows **Welcome to Hisar** on a fresh installation. Create account (`SignUpForm`) checks the server's

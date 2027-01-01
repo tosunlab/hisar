@@ -958,6 +958,14 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(password, "111111111111")
     }
 
+    func testGeneratePassphraseUsesOptions() async {
+        let model = await createUnlockedModel()
+        let generated = await model.generatePassphrase(wordCount: 3, separator: .period, isCapitalized: true, isNumberIncluded: true)
+        XCTAssertEqual(generated?.passphrase, "Word7.Word.Word")
+        XCTAssertEqual(generated?.entropyBits ?? 0, 38.775, accuracy: 0.001)
+        XCTAssertEqual(PassphraseSeparator.allCases.map(\.rawValue), ["-", ".", "_", " ", ",", "digit"], "core/item's separators, the default first")
+    }
+
     func testCreateVaultAddsASharedVaultOwnedByTheUser() async {
         let model = await createUnlockedModel()
         let vault = await model.createVault(name: "  Streaming ")

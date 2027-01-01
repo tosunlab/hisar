@@ -588,6 +588,42 @@ describe("PasswordGenerator", () => {
     wrapper.unmount();
   });
 
+  it("switches to a passphrase with its own options and entropy, and back to the password", async () => {
+    api.generatePassword.mockResolvedValue("generated-password");
+    api.generatePassphrase.mockResolvedValue({ passphrase: "abacus-harbor-lantern-meadow-pebble", entropyBits: 64.62 });
+    const wrapper = mount(PasswordGenerator);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="generator-kind-password"]').attributes("aria-checked")).toBe("true");
+    expect(wrapper.find('[data-testid="generated-entropy"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="generator-kind-passphrase"]').trigger("click");
+    await flushPromises();
+    expect(api.generatePassphrase).toHaveBeenLastCalledWith({ words: 5, separator: "-", capitalize: false, number: false });
+    expect(wrapper.get('[data-testid="generated-password"]').text()).toBe("abacus-harbor-lantern-meadow-pebble");
+    expect(wrapper.get('[data-testid="generated-entropy"]').text()).toBe("64 bits of entropy");
+    expect(wrapper.find('input[name="length"]').exists()).toBe(false);
+    const words = wrapper.get('input[name="words"]');
+    expect([words.attributes("min"), words.attributes("max")]).toEqual(["3", "20"]);
+    expect(wrapper.findAll('select[name="separator"] option').map((option) => (option.element as HTMLOptionElement).value)).toEqual(["-", ".", "_", " ", ",", "digit"]);
+
+    await words.setValue(7);
+    await wrapper.get('select[name="separator"]').setValue("digit");
+    await wrapper.get('input[name="capitalize"]').setValue(true);
+    await wrapper.get('input[name="number"]').setValue(true);
+    await flushPromises();
+    expect(api.generatePassphrase).toHaveBeenLastCalledWith({ words: 7, separator: "digit", capitalize: true, number: true });
+    await wrapper.findAll("button").find((button) => button.text() === "Use passphrase")!.trigger("click");
+    expect(wrapper.emitted("use")?.[0]).toEqual(["abacus-harbor-lantern-meadow-pebble"]);
+
+    const passwordCallCount = api.generatePassword.mock.calls.length;
+    await wrapper.get('[data-testid="generator-kind-passphrase"]').trigger("keydown", { key: "ArrowLeft" });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="generator-kind-password"]').attributes("aria-checked")).toBe("true");
+    expect(api.generatePassword.mock.calls.length).toBe(passwordCallCount + 1);
+    expect(wrapper.get('[data-testid="generated-password"]').text()).toBe("generated-password");
+    wrapper.unmount();
+  });
+
   it("keeps the same options in standalone mode and copies instead of selecting", async () => {
     api.generatePassword.mockResolvedValue("standalone-password");
     const wrapper = mount(PasswordGenerator, { props: { presentation: "standalone" } });

@@ -263,6 +263,10 @@ struct ItemDetailView: View {
                         .foregroundStyle(.themeSecondary)
                 }
             }
+            AttachmentSection(
+                vaultID: vaultID, item: item, isWritable: isWritable,
+                onChange: { self.item = $0 }, onFailure: { actionErrorMessage = $0 }
+            )
             if !item.notes.isEmpty && !item.isSecureNote {
                 Section {
                     CopyFieldButton(label: "notes", value: item.notes, copy: { copy(fieldName: "notes", label: "Notes") }) {

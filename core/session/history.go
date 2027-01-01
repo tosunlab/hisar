@@ -41,8 +41,8 @@ func FindItemVersion(versions []ItemVersion, revision string) (*ItemVersion, err
 
 // RestoreItemVersion saves the values of current's version revision as its new current version: an ordinary edit
 // based on current, which syncs and joins the history like any other, so the version it replaces stays in the
-// history. The item keeps current's passkeys: a site knows only the passkeys registered with it, so restoring older ones
-// could take one away. A reader of the vault gets ErrRestoreNotAllowed; ErrConflict means someone changed the item
+// history. The item keeps current's passkeys and attachments: a site knows only the passkeys registered with it, so
+// restoring older ones could take one away, and a removed attachment's file is no longer on the server. A reader of the vault gets ErrRestoreNotAllowed; ErrConflict means someone changed the item
 // since current was read.
 func (s *Session) RestoreItemVersion(ctx context.Context, vault *Vault, current *item.Item, revision string) (*item.Item, error) {
 	if !apitypes.CanWriteItems(vault.Role) {
@@ -65,6 +65,7 @@ func (s *Session) RestoreItemVersion(ctx context.Context, vault *Vault, current 
 	restored.Overview.Tags = slices.Clone(version.Item.Overview.Tags)
 	restored.Details.Fields = slices.Clone(version.Item.Details.Fields)
 	restored.Details.Passkeys = slices.Clone(current.Details.Passkeys)
+	restored.Details.Attachments = slices.Clone(current.Details.Attachments)
 	item.UpdatePasskeyOverview(restored)
 	if _, err := s.SaveItem(ctx, vault, restored, current); err != nil {
 		return nil, err
