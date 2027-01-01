@@ -365,5 +365,5 @@ check cache repair, concurrent reuse and Python failures.
   release build can carry it.
 - Which CI jobs run is decided per pull request by `scripts/detect-app-changes.sh` from `scripts/app-paths.sh`; a new job
   gets an `is<Area>Changed` output there and a row in `scripts/test-app-paths.sh`. `caches.yml` fills main's caches on every
-  push to `main` (its cache keys must match the steps they stand in for in `ci.yml` and `macos.yml`) and deletes a closed
-  pull request's caches.
+  push to `main` (its cache keys must match the steps they stand in for in `ci.yml` and `macos.yml`), and `cleanup-caches.yml`
+  deletes a closed pull request's caches.

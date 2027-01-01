@@ -3,17 +3,19 @@ name: Caches
 # A pull request restores the caches its base branch saved, and saves its own only when none matches. Every push to main
 # builds what the CI and macOS workflows cache, so pull requests start from main's caches instead of each saving a copy.
 # Each cache here must keep the key and path of the step it stands in for in ci.yml or macos.yml. A closed pull request's
-# caches are deleted, so they stop counting against the repository's 10 GB and evicting main's.
+# caches are deleted by cleanup-caches.yml, a workflow of its own: as an event of this one, pull_request_target failed to
+# start on every run (a startup_failure before any job, with this workflow's macOS job in it).
+#
+# Pushes to main queue rather than cancel each other: with merges minutes apart, cancelling left the macOS job, the
+# slowest, almost never finishing. GitHub keeps one run waiting, the newest, so a burst of merges builds the last once.
 on:
   push:
     branches: [main]
   workflow_dispatch:
-  pull_request_target:
-    types: [closed]
 
 concurrency:
-  group: caches-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: caches-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -26,7 +28,6 @@ jobs:
   # (Gradle, read-only on pull requests, and HisarKit.aar).
   linux:
     name: Go and Android caches
-    if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -84,8 +85,10 @@ jobs:
 
   ios:
     name: HisarKit.xcframework cache
-    if: github.event_name != 'pull_request_target'
     runs-on: xcode-27
+    # Only a warm-up: when GitHub has no xcode-27 runner for it ("not acquired by Runner of type hosted"), pull requests
+    # build HisarKit themselves, so its failure does not fail the run.
+    continue-on-error: true
     timeout-minutes: 30
     env:
       XCODE_PATH: /Applications/Xcode_27.1.app
@@ -109,21 +112,3 @@ jobs:
           sudo xcode-select -s "$XCODE_PATH"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           make build-ios-framework
-
-  # pull_request_target runs this workflow as main has it and never checks out the pull request's code.
-  delete-pull-request-caches:
-    name: Delete the closed pull request's caches
-    if: github.event_name == 'pull_request_target'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      REF: refs/pull/${{ github.event.pull_request.number }}/merge
-    steps:
-      - run: |
-          for id in $(gh cache list --ref "$REF" --limit 1000 --json id --jq '.[].id'); do
-            gh cache delete "$id"
-          done

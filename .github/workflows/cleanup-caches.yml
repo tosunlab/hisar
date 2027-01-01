@@ -1,0 +1,33 @@
+name: Delete closed pull request caches
+
+# A closed pull request's caches are deleted, so they stop counting against the repository's 10 GB and evicting the ones
+# caches.yml saves for main. This is its own workflow with one small job: as an event of caches.yml, whose jobs include the
+# macOS HisarKit build, pull_request_target failed to start on every run. pull_request_target runs this workflow as main has
+# it and never checks out the pull request's code.
+on:
+  pull_request_target:
+    types: [closed]
+
+concurrency:
+  group: cleanup-caches-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  delete-pull-request-caches:
+    name: Delete the closed pull request's caches
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REF: refs/pull/${{ github.event.pull_request.number }}/merge
+    steps:
+      - run: |
+          for id in $(gh cache list --ref "$REF" --limit 1000 --json id --jq '.[].id'); do
+            gh cache delete "$id"
+          done
