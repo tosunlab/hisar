@@ -191,6 +191,14 @@ In a narrow detail column, the item header's actions move below its title and va
 Below a 480px detail width, field labels sit above the value and actions.
 One-time codes and their countdown stay on one line, and password strength labels never split.
 
+## Attachments
+
+Design: [Design](../design.md) §4.6.
+
+- An item's **Attachments** card lists its files with their size. **Attach a file…** opens a file dialog; dropping files on the card asks "Attach files?" in a native dialog first. Each file is at most 100 MB, an item has at most 64, and a vault's attachments share 1 GB on the server; the card and the error say which limit stopped a file.
+- The download button saves a file where you choose, readable only by you, once every chunk verified; **Show in Finder** then selects it. Uploads and downloads show their progress on the card.
+- Removing asks first. People who only read the vault see and save attachments but cannot add or remove them. **Duplicate** does not copy attachments, and exports leave them out.
+
 ## Item icons
 
 Design: [Design](../design.md) §4.5 (icons and website icons).

@@ -10,7 +10,7 @@ import (
 
 var (
 	errInvalidAttachment    = newError(KindInvalid, "invalid attachment")
-	errAttachmentTooLarge   = newError(KindInvalid, "a file can be at most 100 MiB")
+	errAttachmentTooLarge   = newError(KindInvalid, "a file can be at most 100 MB")
 	errTooManyAttachments   = newError(KindInvalid, "this item has as many attachments as it can have; remove one first")
 	errAttachmentItemGone   = newError(KindNotFound, "the item was deleted")
 	errAttachmentIncomplete = newError(KindNotFound, "the attachment's upload did not finish")

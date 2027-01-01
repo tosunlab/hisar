@@ -130,6 +130,14 @@ Unmapped groups default to Personal. Map a shared group explicitly with
 `--map '<source-group-ID>=<destination-vault-ID>'`, repeated for each group you want to redirect.
 Review the printed members before continuing. `-y` applies the same defaults and explicit mappings without questions.
 
+## Attachments
+
+`hisar attach <item> <file>` encrypts and attaches a file of at most 100 MB (`--name` renames it); `hisar attachments
+<item>` lists an item's files; `hisar attachment get <item> <file> [-o path]` saves one, by name or ID, into a new file
+only you can read (never over an existing file; `-o -` writes to standard output), and `hisar attachment rm <item>
+<file>` removes one. Through the Hisar app, `hisar attach` takes files of at most 8 MB; attach larger ones in the app or
+with `--standalone`. Coding agents cannot use attachments. Design: [Design](../design.md) §4.6.
+
 ## Password health: `hisar audit`
 
 `hisar audit` lists the items with a breached, reused or weak password, and cards and API credentials that expired or expire within 60 days, by item and problem. It never prints a password; `--json` prints the report as JSON. Through the Hisar app, breached passwords are checked only when the app's **Check for breached passwords** setting is on. Standalone, `--breaches` turns the check on for that run: it sends the first 5 characters of each password's SHA-1 hash to haveibeenpwned.com. Details: [Design](../design.md) §4.5.

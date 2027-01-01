@@ -19,6 +19,7 @@ export type {
     AgentSession,
     AgentSignIn,
     AlwaysAgentAccessWhileLocked,
+    AttachmentProgress,
     BrowserPairingRequest,
     BrowserStatus,
     CardDescription,

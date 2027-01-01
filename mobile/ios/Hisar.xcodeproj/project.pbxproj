@@ -50,6 +50,7 @@
 		3215617CE6E265FB93CC351F /* HisarNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 83D724DF7FA615B453AF712E /* HisarNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		32E0A462D6387F2868226186 /* HisarKitBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9A5C76E2318A2B55CC5F849 /* HisarKitBackend.swift */; };
 		3322F7AF5EC4923637DF5F93 /* FavoritesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4E0374FBF44BF5778ED2846 /* FavoritesTests.swift */; };
+		33C40A754CE6AFFE783976E8 /* AttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17AD2C6E93A8F1B443D1787C /* AttachmentTests.swift */; };
 		33F7B4F14E47CB1D0D4FB0F4 /* PendingRecoveryCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B04DFF84B5CF30844AF78FDA /* PendingRecoveryCopy.swift */; };
 		343CD1DE10EC8C27BD57EFD5 /* AutoFillModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC7E3215A9069C2945F866D /* AutoFillModelTests.swift */; };
 		34D1D3A86C35121640AF66D8 /* CredentialFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9007BBD736D5DF316E384C66 /* CredentialFieldTests.swift */; };
@@ -87,6 +88,7 @@
 		5E555F44D126AB82C96B9857 /* CredentialImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485ED95656DCEAE23CB924CE /* CredentialImportTests.swift */; };
 		5F2B5FFC40071F1CAA638654 /* EmergencyKitScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAFB5B60894F52BB5DA1D9AA /* EmergencyKitScanner.swift */; };
 		5FAD076390F8BED3236B811C /* AppItemIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5CAE9257D26523B30362ACC /* AppItemIcon.swift */; };
+		604597575BEF5E97641C4FC8 /* AttachmentSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0054F71B860FBF263ACA5B /* AttachmentSection.swift */; };
 		60BC059CB8EEF534D4E80D19 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39AF9C7A8AC83BDA2D126267 /* NotificationService.swift */; };
 		6384BDCCFB9C112662CE3350 /* NewSecretKeyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0912D6FEC796C6B4E10A87 /* NewSecretKeyView.swift */; };
 		641117B1BC86ED26F0DAF500 /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D54C09BE6FCF29F969C4E18 /* AppModelTests.swift */; };
@@ -183,6 +185,7 @@
 		CBEB741DFF41754709623CEC /* VaultLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9D65DF64FDB4E5B1567D1A3 /* VaultLogic.swift */; };
 		CD13D5C1F809E78A136237D9 /* PhoneApprovalUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2035F9DF60C25E43AE30712 /* PhoneApprovalUITests.swift */; };
 		D3D6814132E7D47B5B0D44DD /* WebPushDecryptor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B7F01A8C316E01D46E510AD /* WebPushDecryptor.swift */; };
+		D41757E8325AC5FB693F7131 /* AttachmentSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E0054F71B860FBF263ACA5B /* AttachmentSection.swift */; };
 		D56B02E1ABB457B9EA3EF575 /* AutoFillRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB833F7AE4DD1DCE9AB0EEC /* AutoFillRootView.swift */; };
 		D8B60AD1151D258B33E8B762 /* VaultManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64E051721EA2F755340973BE /* VaultManagementView.swift */; };
 		D91E3C9808D23679AB7812A0 /* VaultLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9D65DF64FDB4E5B1567D1A3 /* VaultLogic.swift */; };
@@ -276,6 +279,7 @@
 		0BAE818AB33EBE7BEE32E52C /* AccountLifecycleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountLifecycleViews.swift; sourceTree = "<group>"; };
 		0D54C09BE6FCF29F969C4E18 /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
 		0D7C541FAC5348577EADDE35 /* PhoneApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneApprovalSheet.swift; sourceTree = "<group>"; };
+		0E0054F71B860FBF263ACA5B /* AttachmentSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentSection.swift; sourceTree = "<group>"; };
 		0FAD214270656E02E761B8B2 /* SystemCredentialIdentityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemCredentialIdentityStore.swift; sourceTree = "<group>"; };
 		104F8941A233F623CBF1EB40 /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
 		1346D0E3E68C5BDA1B3344E9 /* BackendFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackendFactory.swift; sourceTree = "<group>"; };
@@ -283,6 +287,7 @@
 		14136704A8F8FCE442B63B00 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		15377A521C283EA5723954C2 /* HisarKit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = HisarKit.xcframework; path = ../build/HisarKit.xcframework; sourceTree = "<group>"; };
 		170839CF56DF8848503FCD67 /* IconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerView.swift; sourceTree = "<group>"; };
+		17AD2C6E93A8F1B443D1787C /* AttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentTests.swift; sourceTree = "<group>"; };
 		1BDD150DB904FF34A7EE81FC /* PushPayloadKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushPayloadKeyStore.swift; sourceTree = "<group>"; };
 		1F212ED91E908E08BA7BE7C2 /* OrganizationLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrganizationLogic.swift; sourceTree = "<group>"; };
 		1F31820CE1E2F645F505502A /* CredentialProviderViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialProviderViewController.swift; sourceTree = "<group>"; };
@@ -561,6 +566,7 @@
 				0BAE818AB33EBE7BEE32E52C /* AccountLifecycleViews.swift */,
 				B5CAE9257D26523B30362ACC /* AppItemIcon.swift */,
 				D229776194136FF1A6650A2D /* ApprovalsView.swift */,
+				0E0054F71B860FBF263ACA5B /* AttachmentSection.swift */,
 				22698CECCF02525330145455 /* AutoFillPreviewView.swift */,
 				0158729B27F998FBB7B0EF3F /* CredentialImportView.swift */,
 				B51FF15EEA140A6C2E2C7D49 /* DevicesView.swift */,
@@ -601,6 +607,7 @@
 				DE18719EE21D2029B6FDFD85 /* AccountLifecycleTests.swift */,
 				0D54C09BE6FCF29F969C4E18 /* AppModelTests.swift */,
 				B3421AE9637A70443C5B947A /* ApprovalPushTests.swift */,
+				17AD2C6E93A8F1B443D1787C /* AttachmentTests.swift */,
 				5DC7E3215A9069C2945F866D /* AutoFillModelTests.swift */,
 				9007BBD736D5DF316E384C66 /* CredentialFieldTests.swift */,
 				485ED95656DCEAE23CB924CE /* CredentialImportTests.swift */,
@@ -945,6 +952,7 @@
 				6E06BB3841ACDFDD3B3F6C76 /* AccountLifecycleTests.swift in Sources */,
 				641117B1BC86ED26F0DAF500 /* AppModelTests.swift in Sources */,
 				017A6B202594AC0D0EBAF8BC /* ApprovalPushTests.swift in Sources */,
+				33C40A754CE6AFFE783976E8 /* AttachmentTests.swift in Sources */,
 				343CD1DE10EC8C27BD57EFD5 /* AutoFillModelTests.swift in Sources */,
 				34D1D3A86C35121640AF66D8 /* CredentialFieldTests.swift in Sources */,
 				5E555F44D126AB82C96B9857 /* CredentialImportTests.swift in Sources */,
@@ -979,6 +987,7 @@
 				BAF1C19FBEBFD77B4E6D5B1E /* AppModel.swift in Sources */,
 				39FECB0E094AA100217090AB /* ApprovalPush.swift in Sources */,
 				3E6F84E78D992221EBE8A95A /* ApprovalsView.swift in Sources */,
+				604597575BEF5E97641C4FC8 /* AttachmentSection.swift in Sources */,
 				BDC26D31EA21F003B2F989F6 /* AutoFillModel.swift in Sources */,
 				9C287B952870C5A23543D04D /* AutoFillPreviewView.swift in Sources */,
 				D56B02E1ABB457B9EA3EF575 /* AutoFillRootView.swift in Sources */,
@@ -1066,6 +1075,7 @@
 				944EF0E34DA8F818A4F0700F /* AppModel.swift in Sources */,
 				C370F0D0CAB82D1D9B83297B /* ApprovalPush.swift in Sources */,
 				1BDECDA716425CA17E65D9B5 /* ApprovalsView.swift in Sources */,
+				D41757E8325AC5FB693F7131 /* AttachmentSection.swift in Sources */,
 				DCAC536617685C2305C80C97 /* AutoFillModel.swift in Sources */,
 				27C22EB95CF61B5CB39A3DD3 /* AutoFillPreviewView.swift in Sources */,
 				B2D87CBBB8635681A36D3B76 /* AutoFillRootView.swift in Sources */,

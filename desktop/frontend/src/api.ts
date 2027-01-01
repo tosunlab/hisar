@@ -1,6 +1,7 @@
 import { Browser } from "@wailsio/runtime";
 import { isMacPlatform } from "./util";
 import { ApprovalTouchIDService, SettingsWindowService, TouchIDPromptService } from "../bindings/github.com/tryhisar/hisar/desktop";
+import type { AttachmentsDropped } from "../bindings/github.com/tryhisar/hisar/desktop";
 import { Service as AgentService } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { ApprovalEvent, Status as SSHAgentStatus } from "../bindings/github.com/tryhisar/hisar/desktop/agent";
 import type { MissingAgentKey } from "../bindings/github.com/tryhisar/hisar/core/sshagent";
@@ -51,6 +52,7 @@ import type {
   ItemAddress,
   ItemAndroidApp,
   ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemDetail as BoundItemDetail,
   ItemIcon,
@@ -132,6 +134,7 @@ export type {
   ItemAddress,
   ItemAndroidApp,
   ItemAttachment,
+  AttachmentProgress,
   ItemCard,
   ItemField,
   ItemIcon,
@@ -276,6 +279,7 @@ function normalizePasswordHealth(report: BoundPasswordHealth): PasswordHealth {
   };
 }
 
+export type { AttachmentsDropped };
 export type { BrowserInstallation, BrowserPairingRequest, CommandLineInstallation, LauncherApp, MasterPasswordFeedback, PairedBrowser, PasswordStrength };
 
 export interface CommandLineStatus extends Omit<BoundCommandLineStatus, "allInstallation"> {
@@ -427,6 +431,8 @@ const wailsApi = {
     (await Service.SaveAttachment(vaultID, itemID, attachmentID)) ?? "",
   removeAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.RemoveAttachment(vaultID, itemID, attachmentID)),
+  // Only a file saveAttachment saved: the backend refuses any other path.
+  revealSavedAttachment: (path: string): Promise<void> => Service.RevealSavedAttachment(path),
   // Images cross as base64: prepareItemIcon takes a file's bytes and returns the PNG an item's icon keeps.
   prepareItemIcon: async (imageBase64: string): Promise<string> => (await Service.PrepareItemIcon(imageBase64)) ?? "",
   // getWebsiteIcon returns a login website's icon as base64 PNG, or "" when there is none.

@@ -824,6 +824,14 @@ export function RevealNewAccountSecretKey(): $CancellablePromise<$models.Reveale
 }
 
 /**
+ * RevealSavedAttachment shows, in Finder or the file manager, a file SaveAttachment saved in this run of the app; any
+ * other path is refused, so the UI can't have the app open folders it names.
+ */
+export function RevealSavedAttachment(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1031345570, path);
+}
+
+/**
  * RevealSecretKey verifies the current master password without writing an Emergency Kit.
  */
 export function RevealSecretKey(password: string): $CancellablePromise<$models.RevealedSecretKey> {

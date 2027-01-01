@@ -35,10 +35,12 @@ type Service struct {
 type serviceState struct {
 	mutex sync.Mutex
 	// biometricMutex owns the platform's single-use authentication context, never logical session locking.
-	biometricMutex  sync.Mutex
-	config          Config
-	state           *localstate.State
-	unlockedSession *session.Session
+	biometricMutex sync.Mutex
+	config         Config
+	state          *localstate.State
+	// savedAttachmentPaths are the files SaveAttachment wrote, which RevealSavedAttachment may show.
+	savedAttachmentPaths []string
+	unlockedSession      *session.Session
 	// sessionEpoch advances on session end and explicit lock intent, even while already locked.
 	sessionEpoch                 uint64
 	recoveryMutex                sync.Mutex
