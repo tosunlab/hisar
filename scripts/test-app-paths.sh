@@ -173,3 +173,26 @@ assert next(item for item in items if item["app"] == "cli")["version"] == "0.1.1
 assert values["date"] == "20261229"
 PY
 echo 'Nightly version planning allows unchanged sources and same-commit reruns, but refuses moved tags.'
+
+# A release forces only the jobs that test what its app is built from; a forced run for no app (a nightly's or a manual
+# one) or an unknown app runs every job.
+while read -r app desktop mobile android admin go server extension docs raycast omp; do
+  output=$(BASE_SHA='' HEAD_SHA=$head IS_FORCED=true RELEASE_APP=$app WORKFLOW_FILE=.github/workflows/ci.yml \
+    GITHUB_OUTPUT=/dev/null bash "$scriptDirectory/detect-app-changes.sh")
+  for expected in "isDesktopChanged=$desktop" "isMobileChanged=$mobile" "isAndroidChanged=$android" "isAdminChanged=$admin" \
+    "isGoChanged=$go" "isServerChanged=$server" "isExtensionChanged=$extension" "isDocsChanged=$docs" \
+    "isRaycastChanged=$raycast" "isOmpChanged=$omp"; do
+    if [[ "$output" != *"$expected"* ]]; then
+      printf 'A release of %s: expected %s, got:\n%s\n' "${app:-every app}" "$expected" "$output" >&2
+      exit 1
+    fi
+  done
+done <<'APPS'
+server false false false true true true false false false false
+cli false false false false true false false false false false
+desktop true false false false true false false false false true
+extension false false false false false false true false false false
+docs false false false false false false false true false false
+unknown true true true true true true true true true true
+APPS
+echo 'A release forces only its own app'"'"'s CI areas; nightlies, manual runs and unknown apps force every area.'
