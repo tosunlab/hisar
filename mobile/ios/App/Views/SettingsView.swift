@@ -208,10 +208,12 @@ struct SettingsView: View {
 struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @State private var isExportShown = false
-    @State private var isHisarImportShown = false
+    @State private var isFileImportShown = false
     @State private var isSignOutConfirmationShown = false
 
-    private static let hisarExportTypes: [UTType] = [.json, UTType(filenameExtension: "hisar") ?? .data]
+    /// Any file: the backend detects a Hisar export or another password manager's export (.kdbx, .1pux, .zip, .json,
+    /// .csv), and many of those have no type of their own.
+    private static let importFileTypes: [UTType] = [.data]
 
     var body: some View {
         List {
@@ -252,9 +254,9 @@ struct AccountView: View {
                 }
                 .accessibilityIdentifier("open-export")
                 Button {
-                    isHisarImportShown = true
+                    isFileImportShown = true
                 } label: {
-                    Label("Import a Hisar export…", systemImage: "square.and.arrow.down.on.square")
+                    Label("Import from a file…", systemImage: "square.and.arrow.down.on.square")
                 }
                 .accessibilityIdentifier("open-hisar-export-import")
                 DisclosureGroup {
@@ -267,7 +269,7 @@ struct AccountView: View {
                 }
                 .accessibilityIdentifier("other-app-import-disclosure")
             } footer: {
-                Text("A copy of every vault you can open, encrypted with a passphrase you choose, or as plain JSON. You can import a Hisar export back into your vaults.")
+                Text("A copy of every vault you can open, encrypted with a passphrase you choose, or as plain JSON. You can import a Hisar export back into your vaults, or a file from 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or your browser.")
                     .foregroundStyle(.themeSecondary)
             }
             Section {
@@ -306,9 +308,9 @@ struct AccountView: View {
             ExportDataView()
                 .environmentObject(model)
         }
-        .fileImporter(isPresented: $isHisarImportShown, allowedContentTypes: Self.hisarExportTypes) { result in
+        .fileImporter(isPresented: $isFileImportShown, allowedContentTypes: Self.importFileTypes) { result in
             if case .success(let url) = result {
-                Task { await model.importHisarExport(from: url) }
+                Task { await model.importFile(from: url) }
             }
         }
     }

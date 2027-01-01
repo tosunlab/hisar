@@ -1521,6 +1521,8 @@ function buildPreviewImportPreview(vaultID: string): ImportPreview {
       passkeyCount: 0,
     })),
     isPassphraseRequired: false,
+    isKeyFileAccepted: false,
+    keyFileName: "",
     notice: "",
     isSourceKept: false,
     exportedFrom: "",
@@ -1596,6 +1598,8 @@ export const previewApi = {
     ]),
   chooseImportFile: (vaultID: string) => resolveAfterDelay(buildPreviewImportPreview(vaultID)),
   openImportFile: (_passphrase: string) => resolveAfterDelay(buildPreviewImportPreview(previewImportRun.vaultID || allPreviewVault[0].id)),
+  chooseImportKeyFile: () => resolveAfterDelay(buildPreviewImportPreview(previewImportRun.vaultID || allPreviewVault[0].id)),
+  removeImportKeyFile: () => resolveAfterDelay(buildPreviewImportPreview(previewImportRun.vaultID || allPreviewVault[0].id)),
   previewImport: (vaultID: string) => resolveAfterDelay(buildPreviewImportPreview(vaultID)),
   mapImportGroup: (_groupID: string, vaultID: string) => resolveAfterDelay(buildPreviewImportPreview(vaultID)),
   startImport: (vaultID: string, isSkippingDuplicate: boolean) => {

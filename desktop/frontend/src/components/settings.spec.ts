@@ -287,7 +287,7 @@ describe("People empty state", () => {
 });
 
 describe("Settings search", () => {
-  it.each(["Hisar export", ".hisar", "1Password", "1pux", "Bitwarden", "LastPass", "Chrome", "Firefox", "Safari", "Edge"])("finds the import action for %s", async (source) => {
+  it.each(["Hisar export", ".hisar", "1Password", "1pux", "Bitwarden", "LastPass", "KeePass", "KeePassXC", "Proton Pass", "Dashlane", "Chrome", "Firefox", "Safari", "Edge"])("finds the import action for %s", async (source) => {
     const settings = await mountSettings();
     await search(settings, source);
     await settings.get('[data-testid="settings-section-export"]').trigger("click");

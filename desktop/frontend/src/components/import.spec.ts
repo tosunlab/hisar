@@ -276,7 +276,7 @@ describe("Import panel", () => {
       "LastPass CSV",
       "CSV (Chrome, Firefox, Safari, Edge and others)",
     ]);
-    expect(wrapper.text()).toContain("From a Hisar export, 1Password, Bitwarden, LastPass, or a CSV file from your browser");
+    expect(wrapper.text()).toContain("From a Hisar export, 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane, or a CSV file from your browser");
     expect(wrapper.get("#import-title").text()).toBe("Import items");
     expect(wrapper.find(".how-to").text()).toContain("HisarExport from any of your devices (Settings → Import & Export on a Mac, Settings → Account → Export data… on an iPhone or Android phone, or hisar export).");
     expect(wrapper.find(".how-to").text()).toContain("LastPassAccount options → Advanced → Export, then save the file as CSV.");
@@ -450,6 +450,43 @@ describe("Import panel", () => {
     await wrapper.find('[data-testid="continue-import"]').trigger("click");
     await flushPromises();
     expect(wrapper.find('[data-testid="import-done"]').exists()).toBe(true);
+  });
+});
+
+describe("Importing a password-protected file of another password manager", () => {
+  const keePass = { format: "keepass", formatName: "KeePass or KeePassXC database (.kdbx)", fileName: "Passwords.kdbx", isKeyFileAccepted: true };
+
+  it("asks for a KeePass database's password and offers its key file", async () => {
+    const wrapper = await openPassphrase(keePass);
+    const step = wrapper.find('[data-testid="import-passphrase"]');
+    expect(step.text()).toContain("Enter the database password");
+    expect(step.text()).toContain("No key file");
+    expect(wrapper.find('[data-testid="open-import-file"]').attributes("disabled")).toBeDefined();
+
+    api.chooseImportKeyFile.mockResolvedValue(createImportPreview({ ...keePass, isPassphraseRequired: true, isSourceKept: true, keyFileName: "Passwords.keyx", allSkipped: [], allDuplicate: [] }));
+    await wrapper.find('[data-testid="choose-import-key-file"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="import-key-file-name"]').text()).toBe("Passwords.keyx");
+    // A key file alone may open the database.
+    expect(wrapper.find('[data-testid="open-import-file"]').attributes("disabled")).toBeUndefined();
+
+    api.removeImportKeyFile.mockResolvedValue(createImportPreview({ ...keePass, isPassphraseRequired: true, isSourceKept: true, keyFileName: "", allSkipped: [], allDuplicate: [] }));
+    await wrapper.find('[data-testid="remove-import-key-file"]').trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[data-testid="import-key-file-name"]').exists()).toBe(false);
+
+    api.openImportFile.mockResolvedValue(createImportPreview({ ...keePass, isSourceKept: true, allSkipped: [], allDuplicate: [] }));
+    await wrapper.find('[data-testid="import-export-passphrase"]').setValue("database password");
+    await wrapper.find('[data-testid="import-passphrase"]').trigger("submit");
+    await flushPromises();
+    expect(api.openImportFile).toHaveBeenCalledWith("database password");
+    expect(store.store.importStep).toBe("preview");
+  });
+
+  it("asks for a Bitwarden export's file password without a key file", async () => {
+    const wrapper = await openPassphrase({ format: "bitwarden-encrypted-json", formatName: "Bitwarden JSON (password protected)", isKeyFileAccepted: false });
+    expect(wrapper.find('[data-testid="import-passphrase"]').text()).toContain("Enter the file password");
+    expect(wrapper.find('[data-testid="import-key-file"]').exists()).toBe(false);
   });
 });
 

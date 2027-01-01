@@ -2924,7 +2924,23 @@ export async function chooseImportFile(vaultID: string, format: string): Promise
   return true;
 }
 
-// openImportFile opens the waiting encrypted Hisar export; a wrong passphrase keeps the passphrase step, with the error.
+// chooseImportKeyFile picks the key file of the waiting KeePass database; removeImportKeyFile forgets it.
+export async function chooseImportKeyFile(): Promise<void> {
+  const preview = await runAction(() => api.chooseImportKeyFile());
+  if (preview) {
+    store.importPreview = preview;
+  }
+}
+
+export async function removeImportKeyFile(): Promise<void> {
+  const preview = await runAction(() => api.removeImportKeyFile());
+  if (preview) {
+    store.importPreview = preview;
+  }
+}
+
+// openImportFile opens the waiting encrypted Hisar export, KeePass database or password-protected Bitwarden export; a
+// wrong password keeps the password step, with the error.
 export async function openImportFile(passphrase: string): Promise<boolean> {
   const preview = await runAction(() => api.openImportFile(passphrase));
   if (!preview) {

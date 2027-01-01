@@ -1,0 +1,191 @@
+{
+  "version": "1.21.2",
+  "userId": "uDmuPZXNgJKH7Yx9oY0rS1gT0aWqF4Hn3qEb5cQ2zLwJk8vN6mR",
+  "encrypted": false,
+  "vaults": {
+    "c2hhcmVJZFBlcnNvbmFsVmF1bHQ": {
+      "name": "Personal",
+      "description": "Personal vault",
+      "display": {"color": 0, "icon": 0},
+      "items": [
+        {
+          "itemId": "aXRlbTAx",
+          "shareId": "c2hhcmVJZFBlcnNvbmFsVmF1bHQ",
+          "data": {
+            "metadata": {"name": "GitHub", "note": "Work account", "itemUuid": "8b5c9f3a"},
+            "extraFields": [
+              {"fieldName": "Recovery codes", "type": "hidden", "data": {"content": "1111-2222"}},
+              {"fieldName": "Team", "type": "text", "data": {"content": "Platform"}},
+              {"fieldName": "Backup code", "type": "totp", "data": {"totpUri": "otpauth://totp/GitHub:alice-backup?secret=GEZDGNBVGY3TQOJQ"}}
+            ],
+            "type": "login",
+            "content": {
+              "itemEmail": "alice@example.com",
+              "password": "gh-password",
+              "urls": ["https://github.com/", "https://gist.github.com/"],
+              "totpUri": "otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1&digits=6&period=30",
+              "passkeys": [{"keyId": "a2V5", "domain": "github.com", "rpId": "github.com", "rpName": "GitHub", "userName": "alice"}],
+              "itemUsername": "alice"
+            }
+          },
+          "state": 1,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1736000000,
+          "pinned": true,
+          "shareCount": 0,
+          "files": [{"fileId": "ZmlsZTAx", "name": "recovery.pdf"}]
+        },
+        {
+          "itemId": "aXRlbTAy",
+          "shareId": "c2hhcmVJZFBlcnNvbmFsVmF1bHQ",
+          "data": {
+            "metadata": {"name": "Newsletter alias", "note": "", "itemUuid": "1c2d3e4f"},
+            "extraFields": [],
+            "type": "alias",
+            "content": {}
+          },
+          "state": 1,
+          "aliasEmail": "news.quiet123@passmail.net",
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        },
+        {
+          "itemId": "aXRlbTAz",
+          "shareId": "c2hhcmVJZFBlcnNvbmFsVmF1bHQ",
+          "data": {
+            "metadata": {"name": "Visa", "note": "Travel card", "itemUuid": "5a6b7c8d"},
+            "extraFields": [],
+            "type": "creditCard",
+            "content": {
+              "cardholderName": "Alice Example",
+              "cardType": 0,
+              "number": "4111111111111111",
+              "verificationNumber": "123",
+              "expirationDate": "2027-03",
+              "pin": "4321"
+            }
+          },
+          "state": 1,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        },
+        {
+          "itemId": "aXRlbTA0",
+          "shareId": "c2hhcmVJZFBlcnNvbmFsVmF1bHQ",
+          "data": {
+            "metadata": {"name": "Alice", "note": "", "itemUuid": "9e8d7c6b"},
+            "extraFields": [],
+            "type": "identity",
+            "content": {
+              "fullName": "Alice Example",
+              "email": "alice@example.com",
+              "phoneNumber": "+1 555 0100",
+              "firstName": "Alice",
+              "middleName": "",
+              "lastName": "Example",
+              "birthdate": "1990-04-01",
+              "gender": "",
+              "extraPersonalDetails": [],
+              "organization": "",
+              "streetAddress": "1 Main Street",
+              "zipOrPostalCode": "12345",
+              "city": "Springfield",
+              "stateOrProvince": "IL",
+              "countryOrRegion": "US",
+              "floor": "",
+              "county": "",
+              "extraAddressDetails": [],
+              "socialSecurityNumber": "123-45-6789",
+              "passportNumber": "X1234567",
+              "licenseNumber": "",
+              "website": "",
+              "xHandle": "",
+              "secondPhoneNumber": "",
+              "linkedin": "",
+              "reddit": "",
+              "facebook": "",
+              "yahoo": "",
+              "instagram": "",
+              "extraContactDetails": [],
+              "company": "Example Corp",
+              "jobTitle": "Engineer",
+              "personalWebsite": "",
+              "workPhoneNumber": "",
+              "workEmail": "",
+              "extraWorkDetails": [],
+              "extraSections": [{"sectionName": "Membership", "sectionFields": [{"fieldName": "Number", "type": "text", "data": {"content": "M-42"}}]}]
+            }
+          },
+          "state": 1,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        }
+      ]
+    },
+    "c2hhcmVJZFdvcmtWYXVsdA": {
+      "name": "Work",
+      "description": "",
+      "display": {"color": 3, "icon": 5},
+      "items": [
+        {
+          "itemId": "aXRlbTA1",
+          "shareId": "c2hhcmVJZFdvcmtWYXVsdA",
+          "data": {
+            "metadata": {"name": "Door codes", "note": "Back door: 2468", "itemUuid": "0f1e2d3c"},
+            "extraFields": [],
+            "type": "note",
+            "content": {}
+          },
+          "state": 1,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        },
+        {
+          "itemId": "aXRlbTA2",
+          "shareId": "c2hhcmVJZFdvcmtWYXVsdA",
+          "data": {
+            "metadata": {"name": "Office Wi-Fi", "note": "", "itemUuid": "4b5a6978"},
+            "extraFields": [],
+            "type": "wifi",
+            "content": {"ssid": "Example-Office", "password": "wifi-password", "security": 2, "sections": []}
+          },
+          "state": 1,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        },
+        {
+          "itemId": "aXRlbTA3",
+          "shareId": "c2hhcmVJZFdvcmtWYXVsdA",
+          "data": {
+            "metadata": {"name": "Old login", "note": "", "itemUuid": "aabbccdd"},
+            "extraFields": [],
+            "type": "login",
+            "content": {"itemEmail": "", "password": "old", "urls": [], "totpUri": "", "passkeys": [], "itemUsername": "bob"}
+          },
+          "state": 2,
+          "aliasEmail": null,
+          "contentFormatVersion": 6,
+          "createTime": 1706000000,
+          "modifyTime": 1706000000,
+          "pinned": false
+        }
+      ]
+    }
+  }
+}

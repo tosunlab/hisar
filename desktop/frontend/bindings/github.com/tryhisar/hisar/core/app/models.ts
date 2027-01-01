@@ -344,9 +344,17 @@ export interface ImportPreview {
     "groups": ImportSourceGroup[] | null;
 
     /**
-     * IsPassphraseRequired: the file is an encrypted Hisar export; OpenImportFile opens it.
+     * IsPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+     * export (Format says which); OpenImportFile opens it.
      */
     "isPassphraseRequired": boolean;
+
+    /**
+     * IsKeyFileAccepted: the waiting file can also be opened with a key file (KeePass), which ChooseImportKeyFile reads;
+     * KeyFileName names the one chosen.
+     */
+    "isKeyFileAccepted": boolean;
+    "keyFileName": string;
     "notice": string;
     "isSourceKept": boolean;
     "exportedFrom": string;

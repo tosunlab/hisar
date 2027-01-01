@@ -22,8 +22,9 @@ import (
 const maxImportFileSize = 100 << 20
 
 func describeImportFormats() string {
-	return fmt.Sprintf("%s (1Password), %s, %s (Bitwarden, not encrypted), %s, %s (LastPass), or %s (Chrome, Firefox, Safari, Edge and others); detected from the file when empty",
-		importer.FormatOnePasswordExport, importer.FormatOnePasswordCSV, importer.FormatBitwardenJSON, importer.FormatBitwardenCSV, importer.FormatLastPassCSV, importer.FormatCSV)
+	return fmt.Sprintf("%s (1Password), %s, %s (Bitwarden, not encrypted), %s (Bitwarden, password protected), %s, %s (LastPass), %s (KeePass or KeePassXC .kdbx), %s, %s (Proton Pass), %s (Dashlane), or %s (Chrome, Firefox, Safari, Edge and others); detected from the file when empty",
+		importer.FormatOnePasswordExport, importer.FormatOnePasswordCSV, importer.FormatBitwardenJSON, importer.FormatBitwardenEncryptedJSON, importer.FormatBitwardenCSV,
+		importer.FormatLastPassCSV, importer.FormatKeePass, importer.FormatKeePassXCCSV, importer.FormatProtonPass, importer.FormatDashlaneCSV, importer.FormatCSV)
 }
 
 // readImportFile reads at most maxImportFileSize bytes: a pipe or a file that grows says nothing true about its size
@@ -175,6 +176,7 @@ type importOption struct {
 	isKeyListChosen      bool
 	isDryRun             bool
 	mappings             []string
+	keyFilePath          string
 }
 
 func addImportFlag(flags *flag.FlagSet) *importOption {
@@ -187,6 +189,7 @@ func addImportFlag(flags *flag.FlagSet) *importOption {
 	flags.StringVar(&option.itemTitle, "item", "", ".env: the item to store the chosen values in (created when missing)")
 	flags.StringVar(&option.keyList, "keys", "", ".env: comma-separated variables to store; by default the ones that look secret")
 	flags.BoolVar(&option.isDryRun, "dry-run", false, "preview destinations and changes without writing")
+	flags.StringVar(&option.keyFilePath, "key-file", "", "the key file of a KeePass database, with or instead of its password")
 	flags.Func("map", "map a source group ID to a destination vault ID (source=destination); repeat for each group", func(value string) error {
 		option.mappings = append(option.mappings, value)
 		return nil
@@ -286,10 +289,56 @@ func runImport(ctx context.Context, access backend, flags *flag.FlagSet, args []
 	if err != nil {
 		return err
 	}
-	result, err := importer.Parse(filepath.Base(path), content, option.format)
+	result, err := parseImportFile(filepath.Base(path), content, option)
 	clear(content)
 	if err != nil {
 		return err
 	}
 	return importSourceGroups(ctx, access, path, result, option)
+}
+
+// parseImportFile reads a password manager's export; a KeePass database or a password-protected Bitwarden export asks
+// for its password, three times on a terminal, with --key-file for a KeePass key file.
+func parseImportFile(fileName string, content []byte, option *importOption) (*importer.Result, error) {
+	format := option.format
+	if format == importer.FormatAutomatic {
+		format, _ = importer.DetectFormat(fileName, content)
+	}
+	var keyFile []byte
+	if option.keyFilePath != "" && format != importer.FormatKeePass {
+		return nil, errors.New("--key-file is for KeePass databases")
+	}
+	if option.keyFilePath != "" {
+		var err error
+		if keyFile, err = readImportFile(option.keyFilePath); err != nil {
+			return nil, err
+		}
+		defer clear(keyFile)
+	}
+	// A key file alone may open the database; one that also has a password says the key is wrong.
+	result, err := importer.ParseWithSecrets(fileName, content, option.format, importer.Secrets{KeyFile: keyFile})
+	if !errors.Is(err, importer.ErrPasswordRequired) && !(keyFile != nil && errors.Is(err, importer.ErrWrongPassword)) {
+		return result, err
+	}
+	attemptCount := 1
+	if isInteractiveTerminal() {
+		attemptCount = maxExportPassphraseAttempt
+	}
+	label := "File password"
+	if format == importer.FormatKeePass {
+		label = "KeePass database password"
+	}
+	for attempt := 1; ; attempt++ {
+		password, err := promptSecret(label)
+		if err != nil {
+			return nil, err
+		}
+		result, err := importer.ParseWithSecrets(fileName, content, option.format, importer.Secrets{Password: password, KeyFile: keyFile})
+		clear(password)
+		if (errors.Is(err, importer.ErrWrongPassword) || errors.Is(err, importer.ErrPasswordRequired)) && attempt < attemptCount {
+			fmt.Fprintln(standardError(), "That password doesn't open this file. Try again.")
+			continue
+		}
+		return result, err
+	}
 }
