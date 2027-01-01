@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<!-- The XML of a KeePassXC database, as KeePassXC 2.7 writes it. keepass_test.go encrypts each Value marked
+     Protected="True" with the database's inner stream and builds KDBX 3.1 and 4 files from it. -->
+<KeePassFile>
+	<Meta>
+		<Generator>KeePassXC</Generator>
+		<DatabaseName>Passwords</DatabaseName>
+		<MemoryProtection>
+			<ProtectTitle>False</ProtectTitle>
+			<ProtectUserName>False</ProtectUserName>
+			<ProtectPassword>True</ProtectPassword>
+			<ProtectURL>False</ProtectURL>
+			<ProtectNotes>False</ProtectNotes>
+		</MemoryProtection>
+		<RecycleBinEnabled>True</RecycleBinEnabled>
+		<RecycleBinUUID>cmVjeWNsZWJpbnV1aWQxMg==</RecycleBinUUID>
+	</Meta>
+	<Root>
+		<Group>
+			<UUID>cm9vdGdyb3VwdXVpZDEyMw==</UUID>
+			<Name>Passwords</Name>
+			<Entry>
+				<UUID>ZW50cnl1dWlkMDAwMDAwMQ==</UUID>
+				<Tags>dev;code</Tags>
+				<Times>
+					<LastModificationTime>2025-02-03T10:00:00Z</LastModificationTime>
+					<ExpiryTime>2027-06-30T00:00:00Z</ExpiryTime>
+					<Expires>True</Expires>
+				</Times>
+				<String><Key>Notes</Key><Value>Work account</Value></String>
+				<String><Key>Password</Key><Value Protected="True">gh-current-password</Value></String>
+				<String><Key>Title</Key><Value>GitHub</Value></String>
+				<String><Key>URL</Key><Value>https://github.com/login</Value></String>
+				<String><Key>UserName</Key><Value>alice</Value></String>
+				<String><Key>otp</Key><Value Protected="True">otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP&amp;period=30&amp;digits=6&amp;issuer=GitHub</Value></String>
+				<String><Key>Recovery codes</Key><Value Protected="True">1111-2222 3333-4444</Value></String>
+				<String><Key>Team</Key><Value>Platform</Value></String>
+				<String><Key>KP2A_URL_1</Key><Value>https://gist.github.com</Value></String>
+				<Binary><Key>recovery.pdf</Key><Value Ref="0"/></Binary>
+				<AutoType><Enabled>True</Enabled></AutoType>
+				<History>
+					<Entry>
+						<UUID>ZW50cnl1dWlkMDAwMDAwMQ==</UUID>
+						<Times><LastModificationTime>AH3D3Q4AAAA=</LastModificationTime></Times>
+						<String><Key>Password</Key><Value Protected="True">gh-old-password</Value></String>
+						<String><Key>Title</Key><Value>GitHub</Value></String>
+						<String><Key>otp</Key><Value Protected="True">otpauth://totp/GitHub:alice?secret=JBSWY3DPEHPK3PXP</Value></String>
+					</Entry>
+				</History>
+			</Entry>
+			<Entry>
+				<UUID>ZW50cnl1dWlkMDAwMDAwMg==</UUID>
+				<String><Key>Notes</Key><Value>Gate code is on the fridge.</Value></String>
+				<String><Key>Password</Key><Value Protected="True"></Value></String>
+				<String><Key>Title</Key><Value>House notes</Value></String>
+				<String><Key>URL</Key><Value></Value></String>
+				<String><Key>UserName</Key><Value></Value></String>
+			</Entry>
+			<Entry>
+				<UUID>ZW50cnl1dWlkMDAwMDAwMw==</UUID>
+				<String><Key>Password</Key><Value Protected="True"></Value></String>
+				<String><Key>Title</Key><Value>Example passkey</Value></String>
+				<String><Key>URL</Key><Value>https://example.com</Value></String>
+				<String><Key>UserName</Key><Value>alice@example.com</Value></String>
+				<String><Key>KPEX_PASSKEY_CREDENTIAL_ID</Key><Value Protected="True">Y3JlZGVudGlhbA</Value></String>
+				<String><Key>KPEX_PASSKEY_PRIVATE_KEY_PEM</Key><Value Protected="True">-----BEGIN PRIVATE KEY-----
+placeholder
+-----END PRIVATE KEY-----</Value></String>
+				<String><Key>KPEX_PASSKEY_RELYING_PARTY</Key><Value>example.com</Value></String>
+				<String><Key>KPEX_PASSKEY_USERNAME</Key><Value>alice@example.com</Value></String>
+			</Entry>
+			<Group>
+				<UUID>d29ya2dyb3VwdXVpZDEyMw==</UUID>
+				<Name>Work</Name>
+				<Group>
+					<UUID>c2VydmVyc2dyb3VwdXVpZA==</UUID>
+					<Name>Servers</Name>
+					<Entry>
+						<UUID>ZW50cnl1dWlkMDAwMDAwNA==</UUID>
+						<String><Key>Password</Key><Value Protected="True">db &amp; &lt;root&gt; pass</Value></String>
+						<String><Key>Title</Key><Value>Database</Value></String>
+						<String><Key>URL</Key><Value>ssh://db.example.com</Value></String>
+						<String><Key>UserName</Key><Value>root</Value></String>
+						<String><Key>TimeOtp-Secret-Base32</Key><Value Protected="True">GEZDGNBVGY3TQOJQ</Value></String>
+						<String><Key>TimeOtp-Length</Key><Value>8</Value></String>
+						<String><Key>TimeOtp-Algorithm</Key><Value>HMAC-SHA-256</Value></String>
+					</Entry>
+				</Group>
+			</Group>
+			<Group>
+				<UUID>cmVjeWNsZWJpbnV1aWQxMg==</UUID>
+				<Name>Recycle Bin</Name>
+				<Entry>
+					<UUID>ZW50cnl1dWlkMDAwMDAwNQ==</UUID>
+					<String><Key>Password</Key><Value Protected="True">deleted-password</Value></String>
+					<String><Key>Title</Key><Value>Old router</Value></String>
+					<String><Key>UserName</Key><Value>admin</Value></String>
+				</Entry>
+			</Group>
+		</Group>
+		<DeletedObjects/>
+	</Root>
+</KeePassFile>

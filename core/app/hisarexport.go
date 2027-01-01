@@ -32,6 +32,9 @@ func (s *Service) requireReviewableImport() error {
 		return ErrNoPendingImport
 	}
 	if s.pendingImport.content != nil {
+		if importer.IsKnownFormat(s.pendingImport.format) {
+			return importer.ErrPasswordRequired
+		}
 		return export.ErrPassphraseRequired
 	}
 	return nil
@@ -82,9 +85,17 @@ func (s *Service) stageHisarExport(pending *pendingImport, content []byte) (Impo
 	return ImportPreview{FileName: pending.getName(), FilePath: pending.filePath, Format: pending.format, FormatName: getImportFormatName(pending.format), IsPassphraseRequired: true}, nil
 }
 
-// OpenImportFile opens the encrypted Hisar export ChooseImportFile or PrepareHisarExportImport read, and previews it.
-// A wrong passphrase keeps the file waiting, so the user can try again.
+// OpenImportFile opens the encrypted Hisar export ChooseImportFile or PrepareHisarExportImport read, or the
+// password-protected file of another password manager ChooseImportFile read (a KeePass database, with the key file
+// ChooseImportKeyFile read, or a password-protected Bitwarden export), and previews it. A wrong passphrase keeps the
+// file waiting, so the user can try again.
 func (s *Service) OpenImportFile(passphrase string) (ImportPreview, error) {
+	s.mutex.Lock()
+	isOtherManager := s.pendingImport != nil && s.pendingImport.content != nil && importer.IsKnownFormat(s.pendingImport.format)
+	s.mutex.Unlock()
+	if isOtherManager {
+		return s.openProtectedImportFile(passphrase)
+	}
 	s.mutex.Lock()
 	pending := s.pendingImport
 	if err := s.requireUnlocked(); err != nil {

@@ -1,0 +1,4 @@
+type,number,name,issue_date,expiration_date,place_of_issue,state
+passport,X1234567,Alice Example,2022-1-30,2032-1-30,Springfield,
+license,D1234556,Alice Example,2022-8-10,2030-10-10,,IL
+tax_number,987654321,Alice Example,,,,

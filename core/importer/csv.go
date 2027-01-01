@@ -36,7 +36,7 @@ var columnAliases = map[string]string{
 	"hostname": columnURL,
 	"notes":    columnNotes, "note": columnNotes, "comments": columnNotes, "comment": columnNotes, "extra": columnNotes,
 	"otpauth": columnOTP, "totp": columnOTP, "login_totp": columnOTP, "otp": columnOTP, "one-time password": columnOTP,
-	"tags": columnTags, "folder": columnTags, "grouping": columnTags,
+	"tags": columnTags, "folder": columnTags, "grouping": columnTags, "group": columnTags,
 	"fields":   columnFields,
 	"type":     columnType,
 	"archived": columnArchived,
@@ -179,6 +179,10 @@ func detectCSVFormat(content []byte) (string, error) {
 		return FormatOnePasswordCSV, nil
 	case normalized["extra"] && normalized["grouping"] && normalized["url"]:
 		return FormatLastPassCSV, nil
+	case normalized["group"] && normalized["title"] && normalized["username"] && normalized["password"] && normalized["url"] && normalized["notes"]:
+		return FormatKeePassXCCSV, nil
+	case normalized["username"] && normalized["username2"] && normalized["username3"] && normalized["password"]:
+		return FormatDashlaneCSV, nil
 	}
 	if _, err := buildCSVLayout(columnNames); err != nil {
 		return "", ErrUnknownFormat
@@ -276,6 +280,9 @@ func convertCSVRecord(layout *csvLayout, values []string, format string, skipped
 			continue
 		}
 		name, value := layout.columnNames[index], values[index]
+		if format == FormatKeePassXCCSV && normalizeColumnName(name) == "icon" {
+			continue
+		}
 		isSecret := isSecretColumn(name)
 		if value == "" || (!isSecret && strings.TrimSpace(value) == "") {
 			continue
@@ -312,6 +319,12 @@ func splitCSVTags(text, format string) []string {
 		return nil
 	case format == FormatLastPassCSV:
 		return []string{strings.ReplaceAll(text, "\\", "/")}
+	case format == FormatKeePassXCCSV:
+		// KeePassXC writes the group's path from the top group, which is the database itself: Root/Work/Servers.
+		if path := keePassGroupPath(text); path != "" {
+			return []string{path}
+		}
+		return nil
 	}
 	return strings.FieldsFunc(text, func(character rune) bool { return character == ',' || character == ';' })
 }

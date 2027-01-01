@@ -31,7 +31,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 
 | Package | What it holds |
 |---|---|
-| `crypt` | Every cryptographic operation and AAD label: sealing, Argon2id/HKDF, keyset, vault keys, items, approvals, share links, exports, Secret Key, Web Push message encryption (RFC 8291). `vectors_test.go` freezes the formats. `NewAccountArgon2Params` is what sign-ups and credential changes use: the defaults, or the minimum under the test-only build tag `hisar_fast_test_kdf` (`newaccount_fast_test_kdf.go`) |
+| `crypt` | Every cryptographic operation and AAD label: sealing, Argon2id/HKDF, keyset, vault keys, items, approvals, share links, exports, Secret Key, Web Push message encryption (RFC 8291), and `DeriveArgon2` (`argon2.go`: Argon2d, Argon2i and Argon2id with a secret and associated data, for KeePass databases). `vectors_test.go` freezes the formats. `NewAccountArgon2Params` is what sign-ups and credential changes use: the defaults, or the minimum under the test-only build tag `hisar_fast_test_kdf` (`newaccount_fast_test_kdf.go`) |
 | `pake` | The OPAQUE configuration shared by apps and server |
 | `apitypes` | JSON wire types of `/api/v1`, event names, roles, platform headers, share-link limits, `IsValidVaultRole`, `NormalizeEmail` |
 | `apiclient` | Typed HTTP client of `/api/v1` and its event stream; `GetRegistrationPolicy` discovers sign-up policy without redirects |

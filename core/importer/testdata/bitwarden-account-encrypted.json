@@ -1,0 +1,29 @@
+{
+  "encrypted": true,
+  "encKeyValidation_DO_NOT_EDIT": "2.c2FtcGxlaXZzYW1wbGVpdg==|ZW5jcnlwdGVkIHZhbGlkYXRpb24gdmFsdWUgZm9yIHRlc3Rz|bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE=",
+  "folders": [
+    {
+      "id": "6f1ab9d0-1111-4c8e-9b1e-000000000001",
+      "name": "2.Zm9sZGVyaXZmb2xkZXJpdg==|ZW5jcnlwdGVkIGZvbGRlciBuYW1l|bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE="
+    }
+  ],
+  "items": [
+    {
+      "id": "0b4c5d6e-2222-4c8e-9b1e-000000000002",
+      "organizationId": null,
+      "folderId": "6f1ab9d0-1111-4c8e-9b1e-000000000001",
+      "type": 1,
+      "reprompt": 0,
+      "name": "2.aXRlbWl2aXRlbWl2aXRlbQ==|ZW5jcnlwdGVkIGl0ZW0gbmFtZQ==|bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE=",
+      "notes": null,
+      "favorite": false,
+      "login": {
+        "uris": [],
+        "username": "2.dXNlcml2dXNlcml2dXNlcg==|ZW5jcnlwdGVkIHVzZXJuYW1l|bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE=",
+        "password": "2.cGFzc2l2cGFzc2l2cGFzcw==|ZW5jcnlwdGVkIHBhc3N3b3Jk|bWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWFjbWE=",
+        "totp": null
+      },
+      "collectionIds": null
+    }
+  ]
+}

@@ -12,7 +12,7 @@ const isRowVisible = useSettingsRowVisibility();
       <div class="setting">
         <div class="setting-text">
           <strong>Import a Hisar export or another password manager</strong>
-          <p class="muted">A Hisar export (.hisar or .json), 1Password (.1pux or CSV), Bitwarden (JSON or CSV), LastPass (CSV), or a CSV export from Chrome, Firefox, Safari or Edge.</p>
+          <p class="muted">A Hisar export (.hisar or .json), 1Password (.1pux or CSV), Bitwarden (JSON, password-protected JSON or CSV), LastPass (CSV), KeePass or KeePassXC (.kdbx or CSV), Proton Pass (.zip), Dashlane (.zip), or a CSV export from Chrome, Firefox, Safari or Edge.</p>
         </div>
         <button data-testid="open-import" @click="openFromSettings('import')">Import…</button>
       </div>

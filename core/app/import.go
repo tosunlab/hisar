@@ -84,12 +84,17 @@ type ImportPreview struct {
 	Skipped      []ImportSkippedEntry `json:"allSkipped"`
 	Duplicates   []ImportDuplicate    `json:"allDuplicate"`
 	Groups       []ImportSourceGroup  `json:"groups"`
-	// IsPassphraseRequired: the file is an encrypted Hisar export; OpenImportFile opens it.
-	IsPassphraseRequired bool   `json:"isPassphraseRequired"`
-	Notice               string `json:"notice"`
-	IsSourceKept         bool   `json:"isSourceKept"`
-	ExportedFrom         string `json:"exportedFrom"`
-	ExportedAt           string `json:"exportedAt"`
+	// IsPassphraseRequired: the file is an encrypted Hisar export, a KeePass database or a password-protected Bitwarden
+	// export (Format says which); OpenImportFile opens it.
+	IsPassphraseRequired bool `json:"isPassphraseRequired"`
+	// IsKeyFileAccepted: the waiting file can also be opened with a key file (KeePass), which ChooseImportKeyFile reads;
+	// KeyFileName names the one chosen.
+	IsKeyFileAccepted bool   `json:"isKeyFileAccepted"`
+	KeyFileName       string `json:"keyFileName"`
+	Notice            string `json:"notice"`
+	IsSourceKept      bool   `json:"isSourceKept"`
+	ExportedFrom      string `json:"exportedFrom"`
+	ExportedAt        string `json:"exportedAt"`
 }
 
 type ImportProgress struct {
@@ -128,8 +133,11 @@ type pendingImport struct {
 	queuedDuplicateOutcomes [][]ImportSkippedEntry
 	// favoriteItemIDs are saved items the other password manager starred; they become favorites when the import ends.
 	favoriteItemIDs []string
-	// content is an encrypted Hisar export waiting for its passphrase; the fields below describe an opened one.
+	// content is an encrypted Hisar export waiting for its passphrase, or another password manager's protected file
+	// waiting for its password and keyFile, a KeePass key file; the fields below content describe an opened one.
 	content      []byte
+	keyFile      []byte
+	keyFileName  string
 	notice       string
 	isSourceKept bool
 	exportedFrom string
@@ -204,6 +212,9 @@ func (s *Service) ChooseImportFile(vaultID, format string) (ImportPreview, error
 		}
 	}
 	result, err := importer.Parse(filepath.Base(path), content, format)
+	if errors.Is(err, importer.ErrPasswordRequired) {
+		return s.stageProtectedImport(path, resolveProtectedFormat(filepath.Base(path), content, format), content)
+	}
 	if err != nil {
 		return ImportPreview{}, err
 	}
@@ -611,6 +622,7 @@ func (s *Service) CancelImport() {
 func (s *Service) dropPendingImport() {
 	if s.pendingImport != nil {
 		clear(s.pendingImport.content)
+		clear(s.pendingImport.keyFile)
 	}
 	s.pendingImport = nil
 }
@@ -631,7 +643,7 @@ func (s *Service) DeleteImportFile() error {
 		return fmt.Errorf("keep %s: %d of its entries are not in Hisar", pending.getName(), leftCount)
 	}
 	if pending.isSourceKept {
-		return fmt.Errorf("keep %s: Hisar never deletes an encrypted export or a copy that may not hold everything", pending.getName())
+		return fmt.Errorf("keep %s: Hisar never deletes an encrypted export, a password database or a copy that may not hold everything", pending.getName())
 	}
 	if pending.filePath != "" {
 		if err := os.Remove(pending.filePath); err != nil && !errors.Is(err, os.ErrNotExist) {

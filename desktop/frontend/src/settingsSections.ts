@@ -114,7 +114,7 @@ export const allSettingsSection: SettingsSection[] = [
     label: "Import & Export",
     icon: "export",
     allRow: [
-      { id: "import", title: "Import a Hisar export or another password manager", keywords: "hisar export .hisar json 1password 1pux bitwarden lastpass csv chrome firefox safari edge" },
+      { id: "import", title: "Import a Hisar export or another password manager", keywords: "hisar export .hisar json 1password 1pux bitwarden lastpass keepass keepassxc kdbx proton pass dashlane csv chrome firefox safari edge" },
       { id: "export", title: "Export your data", keywords: "export backup json download data encrypted passphrase plain file" },
     ],
   },
