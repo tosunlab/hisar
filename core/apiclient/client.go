@@ -492,6 +492,24 @@ func (c *Client) MoveItem(ctx context.Context, vaultID, itemID string, request *
 	return &response, nil, err
 }
 
+// ListTrash lists the vault's recently deleted items, each with the sealed version it is restored from.
+func (c *Client) ListTrash(ctx context.Context, vaultID string) ([]apitypes.TrashedItem, error) {
+	var trashedItems []apitypes.TrashedItem
+	return trashedItems, c.collectionRequest(ctx, "/api/v1/vaults/"+url.PathEscape(vaultID)+"/trash", &trashedItems)
+}
+
+// RestoreItem brings a recently deleted item back with its ID. On a 409 the current item is returned when the item is
+// no longer the tombstone request.BaseRevision; it is nil for IsKeyChanged.
+func (c *Client) RestoreItem(ctx context.Context, vaultID, itemID string, request *apitypes.RestoreItemRequest) (int64, *apitypes.Item, error) {
+	var response apitypes.PutItemResponse
+	var conflict apitypes.ConflictResponse
+	err := c.sendRequest(ctx, "POST", "/api/v1/vaults/"+url.PathEscape(vaultID)+"/items/"+url.PathEscape(itemID)+"/restore", nil, request, &response, &conflict)
+	if IsStatus(err, http.StatusConflict) {
+		return 0, conflict.Current, err
+	}
+	return response.Seq, nil, err
+}
+
 func (c *Client) CreateShareLink(ctx context.Context, request *apitypes.CreateShareLinkRequest) (*apitypes.ShareLink, error) {
 	var response apitypes.ShareLink
 	return &response, c.sendRequest(ctx, "POST", "/api/v1/share-links", nil, request, &response, nil)

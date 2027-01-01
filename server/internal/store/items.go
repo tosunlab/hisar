@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/tryhisar/hisar/core/apitypes"
 	"github.com/tryhisar/hisar/core/crypt"
 )
 
@@ -138,7 +139,13 @@ func putItem(ctx context.Context, transaction pgx.Tx, vaultID, baseRevision stri
 		return nil, ErrConflict
 	}
 
-	return nil, writeItemRevision(ctx, transaction, vaultID, item)
+	if err := writeItemRevision(ctx, transaction, vaultID, item); err != nil {
+		return nil, err
+	}
+	if item.Deleted && len(existingItems) == 1 && !existingItems[0].Deleted {
+		return nil, insertTrashEntry(ctx, transaction, vaultID, item, existingItems[0].Revision)
+	}
+	return nil, nil
 }
 
 func (s *Store) GetItemHistory(ctx context.Context, vaultID, itemID string) ([]Item, error) {
@@ -151,18 +158,22 @@ func (s *Store) GetItemHistory(ctx context.Context, vaultID, itemID string) ([]I
 	return pgx.CollectRows(rows, scanItem)
 }
 
-// PruneHistory deletes old noncurrent revisions. Busy vaults wait for the next prune so a writer's budget baseline stays stable.
+// PruneHistory deletes old noncurrent revisions, except the version a recently deleted item is restored from, which
+// stays for TrashRetentionDays after the deletion whatever maxAge is. Busy vaults wait for the next prune so a writer's
+// budget baseline stays stable.
 func (s *Store) PruneHistory(ctx context.Context, maxAge time.Duration) (int64, error) {
 	commandTag, err := s.pool.Exec(ctx, `
 		WITH locked_vaults AS MATERIALIZED (
 			SELECT v.id FROM vaults v WHERE EXISTS(
 				SELECT 1 FROM item_history h WHERE h.vault_id=v.id AND h.updated_at<now()-$1::interval
 				AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)
+				AND NOT `+isKeptForTrash+`
 			) ORDER BY v.id FOR UPDATE SKIP LOCKED
 		)
 		DELETE FROM item_history h USING locked_vaults v WHERE h.vault_id=v.id AND h.updated_at<now()-$1::interval
-		AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)`,
-		maxAge)
+		AND NOT EXISTS(SELECT 1 FROM items i WHERE i.vault_id=h.vault_id AND i.id=h.id AND i.revision=h.revision)
+		AND NOT `+isKeptForTrash,
+		maxAge, apitypes.TrashRetentionDays)
 	return commandTag.RowsAffected(), err
 }
 
@@ -262,6 +273,11 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item) error {
 	before, err := HistoryUsage(ctx, transaction, vaultID)
 	if err != nil {
+		return err
+	}
+	// Any new revision ends the item's stay in the trash: a restore, a move back into the vault, or another delete,
+	// which putItem then records again.
+	if _, err := transaction.Exec(ctx, `DELETE FROM item_trash WHERE vault_id=$1 AND id=$2`, vaultID, item.ID); err != nil {
 		return err
 	}
 	allowDeletion := false

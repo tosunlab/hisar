@@ -67,7 +67,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 agent harnesses may do without asking, sealed into `state.json` with a head that `desktop/granthead` keeps), `agentsignin.go` (Website sign-in for agents), `approvals.go`,
 `phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
 `browseritems.go` (the extension popup's vault: items, vaults, new items), `browserunlock.go` (the popup's master password unlock),
-`organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server).
+`trash.go` (recently deleted items, §7.6), `organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server).
 `emergencykit.go` owns the installed account's memory-only kit grant, export-bound delivery recording, postponement and reminders.
 `pendingrecovery.go` owns separately protected unfinished operations and their kit exports. `auth.go` exposes `GetSignUpPolicy`;
 `Status.emergencyKit` distinguishes an installed account's owed kit from operations that need Finish account setup.

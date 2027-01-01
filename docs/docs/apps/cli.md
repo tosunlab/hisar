@@ -107,6 +107,10 @@ vault's ID, type and your role.
 Use `hisar get -v <vault-ID> <item-ID> -f <field>` when you intend to read one value.
 Raw field output stays byte-preserving.
 
+`hisar rm` deletes an item for everyone with the vault. For 30 days, `hisar trash -v <vault>` lists the vault's recently
+deleted items and `hisar restore -v <vault> <item>` brings one back with its ID (Design §7.6). Through the Hisar app this
+needs an app that can restore deleted items; `--standalone` works with any.
+
 For MCP, call `list_vaults`, then `search_items` with the intended vault ID; an ID searches that vault only.
 Use the returned item IDs and ready-made field references rather than constructing a reference from ambiguous names.
 These discovery tools return metadata, not secret values.

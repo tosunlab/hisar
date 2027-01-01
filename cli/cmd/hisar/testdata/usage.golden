@@ -16,7 +16,9 @@ commands:
   mcp                [--no-reveal]                       serve coding agents over MCP (stdio): they use secrets without seeing them, after you approve in the Hisar app
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
-  rm                 <item> [-v vault]                   delete an item
+  rm                 <item> [-v vault]                   delete an item; hisar restore brings it back for 30 days
+  trash              [-v vault]                          list a vault's recently deleted items
+  restore            <item> [-v vault]                   restore an item deleted in the last 30 days
   favorite           <item> [-v vault]                   add an item to your Favorites, on all your devices (only you see them)
   unfavorite         <item> [-v vault]                   remove an item from your Favorites
   import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)

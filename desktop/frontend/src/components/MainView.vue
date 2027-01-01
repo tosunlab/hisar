@@ -97,6 +97,7 @@ import ReadIssuesPanel from "./ReadIssuesPanel.vue";
 import OrganizationBanner from "./OrganizationBanner.vue";
 import RemovedVaultBanner from "./RemovedVaultBanner.vue";
 import SharedLinksPanel from "./SharedLinksPanel.vue";
+import RecentlyDeletedPanel from "./RecentlyDeletedPanel.vue";
 import ShareLinkDialog from "./ShareLinkDialog.vue";
 import SSHKeyForm from "./SSHKeyForm.vue";
 import VaultDialog from "./VaultDialog.vue";
@@ -245,6 +246,7 @@ const isOverlayOpen = computed(
     store.isImportOpen ||
     store.isCommitSigningSetupOpen ||
     store.isShareLinksOpen ||
+    store.recentlyDeletedVaultID !== "" ||
     store.shareLinkDialog !== null ||
     store.vaultDialog !== null ||
     store.browserPairing !== null ||
@@ -932,6 +934,7 @@ onBeforeUnmount(() => {
     <ImportPanel v-if="store.isImportOpen" />
     <CommitSigningSetupDialog v-if="store.isCommitSigningSetupOpen" />
     <SharedLinksPanel v-if="store.isShareLinksOpen" />
+    <RecentlyDeletedPanel v-if="store.recentlyDeletedVaultID" />
     <VaultDialog v-if="store.vaultDialog" :key="`${store.vaultDialog.mode}-${store.vaultDialog.actions.vault.id}`" :dialog="store.vaultDialog" />
     <VaultMenu v-if="vaultMenu && vaultMenuVault" :vault="vaultMenuVault" :x="vaultMenu.x" :y="vaultMenu.y" :invoker="vaultMenu.invoker" @close="vaultMenu = null" />
     <ContextMenu

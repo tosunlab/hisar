@@ -80,6 +80,7 @@ export type {
     TeamMember,
     TeamVault,
     Theme,
+    TrashedItem,
     UpdateRequirement,
     UpdateStatus,
     VaultActions,

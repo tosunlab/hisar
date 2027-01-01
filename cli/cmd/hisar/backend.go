@@ -34,6 +34,9 @@ type backend interface {
 	// checkTags refuses when the backend lists items without their tags, so ls --tag would quietly match nothing.
 	checkTags() error
 	deleteItem(ctx context.Context, vaultID, itemID string) error
+	// listTrash returns the vault's recently deleted items, the most recently deleted first.
+	listTrash(ctx context.Context, vaultID string) ([]cliprotocol.TrashedItem, error)
+	restoreItem(ctx context.Context, vaultID, itemID string) error
 	// getOneTimeCode returns errNoOneTimeCode for an item without a one-time password.
 	getOneTimeCode(ctx context.Context, vaultID, itemID string) (string, error)
 	importItems(ctx context.Context, vaultID string, items []item.Item, scope ...string) (int, error)

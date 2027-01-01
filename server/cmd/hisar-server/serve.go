@@ -54,6 +54,12 @@ func pruneOldRecords(ctx context.Context, database *store.Store, server *api.Ser
 	defer ticker.Stop()
 	for {
 		retention := server.Settings().Retention
+		// The trash first, so the history prune no longer keeps versions of items deleted too long ago.
+		if pruned, err := database.PruneTrash(ctx); err != nil {
+			log.Printf("prune recently deleted items: %v", err)
+		} else if pruned > 0 {
+			log.Printf("pruned %d recently deleted items", pruned)
+		}
 		if pruned, err := database.PruneHistory(ctx, retention.History.Duration()); err != nil {
 			log.Printf("prune history: %v", err)
 		} else if pruned > 0 {

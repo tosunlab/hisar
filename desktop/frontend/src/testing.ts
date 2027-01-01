@@ -767,6 +767,8 @@ export function createApiMock() {
     getItem: vi.fn(),
     saveItem: vi.fn(),
     deleteItem: vi.fn(),
+    listAllTrashedItem: vi.fn().mockResolvedValue([]),
+    restoreItem: vi.fn(),
     deleteUnreadableItem: vi.fn(),
     deleteUnreadableVault: vi.fn(),
     repairVaultName: vi.fn(),
