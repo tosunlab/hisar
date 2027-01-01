@@ -6,9 +6,8 @@
 # The test classes run one after another on the simulator by default. IOS_UI_TEST_WORKERS=2 (or more) runs them on that many
 # clones of the simulator at once, each class signing up its own account; that is a loss on the GitHub macOS runners, where two
 # clones starve each other and tests time out, but can be quicker on a Mac with cores to spare. IOS_TESTS_PREBUILT=1 runs the
-# tests make build-ios built instead of building them again. IOS_UI_TEST_PART=1, 2 or 3 runs one of three parts of similar
-# length, for CI (part 1 in the build job, 2 and 3 in jobs of their own), as scripts/ui-test-parts.sh splits the classes;
-# part 3 also runs every class new to its table.
+# tests make build-ios built instead of building them again. IOS_UI_TEST_PART=1 through 5 runs one of five parts of similar
+# length for CI, as scripts/ui-test-parts.sh splits the classes; part 5 also runs every class new to its table.
 #
 # The simulator boots after the server and the partner are ready, and the tests start once it has finished booting and its
 # post-boot background work is over. A simulator booted earlier and then left alone goes down with CoreSimulatorService, which
@@ -24,15 +23,15 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 source "$ROOT/scripts/ui-test-parts.sh"
 case "${IOS_UI_TEST_PART:-}" in
   "") SELECTION=(-only-testing:"${IOS_UI_TESTS:-HisarUITests}") ;;
-  1 | 2)
-    ui_test_part "$IOS_UI_TEST_PART" 3 "${IOS_UI_TEST_SECONDS[@]}"
+  1 | 2 | 3 | 4)
+    ui_test_part "$IOS_UI_TEST_PART" 5 "${IOS_UI_TEST_SECONDS[@]}"
     SELECTION=("${UI_TEST_PART_CLASSES[@]/#/-only-testing:HisarUITests/}")
     ;;
-  3)
-    ui_test_part 3 3 "${IOS_UI_TEST_SECONDS[@]}"
+  5)
+    ui_test_part 5 5 "${IOS_UI_TEST_SECONDS[@]}"
     SELECTION=(-only-testing:HisarUITests "${UI_TEST_PART_CLASSES[@]/#/-skip-testing:HisarUITests/}")
     ;;
-  *) echo "IOS_UI_TEST_PART is 1, 2 or 3" >&2; exit 1 ;;
+  *) echo "IOS_UI_TEST_PART is 1, 2, 3, 4 or 5" >&2; exit 1 ;;
 esac
 if [ -n "${IOS_UI_TEST_PART:-}" ] && [ -n "${IOS_UI_TESTS:-}" ]; then
   echo "set IOS_UI_TESTS or IOS_UI_TEST_PART, not both" >&2
