@@ -126,6 +126,10 @@ changed. `--show <n>` prints version `n` with its password and secret fields hid
 `--restore <n>` saves that version as the current one after asking (`-y` skips the question); the version it replaces stays in
 the history. Readers of a vault can list and show versions but not restore them.
 
+`hisar rm` deletes an item for everyone with the vault. For 30 days, `hisar trash -v <vault>` lists the vault's recently
+deleted items and `hisar restore -v <vault> <item>` brings one back with its ID (Design §7.6). Through the Hisar app this
+needs an app that can restore deleted items; `--standalone` works with any.
+
 For MCP, call `list_vaults`, then `search_items` with the intended vault ID; an ID searches that vault only.
 Use the returned item IDs and ready-made field references rather than constructing a reference from ambiguous names.
 These discovery tools return metadata, not secret values.

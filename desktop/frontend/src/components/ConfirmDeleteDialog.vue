@@ -9,8 +9,8 @@ const emit = defineEmits<{ close: [] }>();
 const vault = computed(() => store.allVault.find((candidate) => candidate.id === props.vaultID));
 const subtitle = computed(() =>
   vault.value && vault.value.type !== "personal"
-    ? `It is removed from ${vault.value.name} for everyone with access to the vault. It can't be undone.`
-    : "It is removed from all your devices. It can't be undone.",
+    ? `It is removed from ${vault.value.name} for everyone with access to the vault. You can restore it from Recently deleted for 30 days.`
+    : "It is removed from all your devices. You can restore it from Recently deleted for 30 days.",
 );
 
 async function confirmDeletion(): Promise<void> {

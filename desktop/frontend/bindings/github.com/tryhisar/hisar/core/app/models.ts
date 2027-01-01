@@ -1067,6 +1067,16 @@ export interface Theme {
 }
 
 /**
+ * TrashedItem is a recently deleted item as Recently deleted lists it: the item as it was before the delete, without
+ * secrets, when it was deleted and when it can no longer be restored.
+ */
+export interface TrashedItem {
+    "item": ItemDetail;
+    "deletedAt": string;
+    "expiresAt": string;
+}
+
+/**
  * UpdateRequirement is the server's minimum version for an app that is older; nil while the version is accepted.
  */
 export interface UpdateRequirement {

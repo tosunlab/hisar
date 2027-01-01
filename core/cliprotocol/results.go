@@ -210,6 +210,18 @@ type Favorite struct {
 	ItemID  string `json:"itemID"`
 }
 
+// TrashedItem is a recently deleted item: its summary as it was before the delete, when it was deleted and when it can
+// no longer be restored (RFC 3339).
+type TrashedItem struct {
+	Item      Item   `json:"item"`
+	DeletedAt string `json:"deletedAt"`
+	ExpiresAt string `json:"expiresAt"`
+}
+
+type TrashListResult struct {
+	Items []TrashedItem `json:"items"`
+}
+
 // AuditResult is the answer to items.audit.
 type AuditResult struct {
 	Report watchtower.Report `json:"report"`

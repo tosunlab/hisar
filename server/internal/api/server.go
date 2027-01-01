@@ -263,6 +263,8 @@ func (s *Server) CreateApp() *fiber.App {
 	apiGroup.Put("/vaults/:vault/items/:item/import", s.requireSession, s.handlePutImportItem)
 	apiGroup.Get("/vaults/:vault/items/:item/history", s.requireSession, s.handleGetItemHistory)
 	apiGroup.Post("/vaults/:vault/items/:item/move", s.requireSession, s.handleMoveItem)
+	apiGroup.Get("/vaults/:vault/trash", s.requireSession, s.handleListTrash)
+	apiGroup.Post("/vaults/:vault/items/:item/restore", s.requireSession, s.handleRestoreItem)
 	apiGroup.Put("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleCreateAttachment)
 	apiGroup.Get("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleGetAttachment)
 	apiGroup.Delete("/vaults/:vault/attachments/:attachment", s.requireSession, s.handleDeleteAttachment)

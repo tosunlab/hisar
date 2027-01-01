@@ -78,7 +78,7 @@ func convertCommandLineError(err error) error {
 		return cliprotocol.NewError(cliprotocol.ErrorSignedOut, "the Hisar app is not signed in; sign in there, or run hisar --standalone")
 	case errors.Is(err, ErrOffline):
 		return cliprotocol.NewError(cliprotocol.ErrorOffline, err.Error())
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, session.ErrNotInTrash):
 		return cliprotocol.NewError(cliprotocol.ErrorNotFound, err.Error())
 	}
 	return cliprotocol.NewError(cliprotocol.ErrorInternal, err.Error())
@@ -241,6 +241,19 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 		return nil, s.DeleteItem(request.VaultID, request.ItemID)
 	case cliprotocol.TypeListItemVersion, cliprotocol.TypeGetItemVersion, cliprotocol.TypeRestoreItemVersion:
 		return bridge.answerItemHistory(request)
+	case cliprotocol.TypeListTrash:
+		trashedItems, err := s.ListTrash(request.VaultID)
+		if err != nil {
+			return nil, err
+		}
+		result := cliprotocol.TrashListResult{Items: []cliprotocol.TrashedItem{}}
+		for _, trashedItem := range trashedItems {
+			result.Items = append(result.Items, cliprotocol.TrashedItem{Item: convertToCommandLineSummary(trashedItem.Item), DeletedAt: trashedItem.DeletedAt, ExpiresAt: trashedItem.ExpiresAt})
+		}
+		return result, nil
+	case cliprotocol.TypeRestoreItem:
+		_, err := s.RestoreItem(request.VaultID, request.ItemID)
+		return nil, err
 	case cliprotocol.TypeImportItem:
 		return s.saveCommandLineImports(request.VaultID, request.ImportedItems, request.ImportScope)
 	case cliprotocol.TypeReadAttachment, cliprotocol.TypeAddAttachment, cliprotocol.TypeRemoveAttachment:
