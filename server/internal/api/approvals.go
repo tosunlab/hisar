@@ -22,7 +22,7 @@ func (s *Server) RunApprovalSweeps(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, limiter := range []*ratelimit.Limiter{s.limiter, s.updateLimiter, s.shareLinkReadLimiter, s.invitePageLimiter, s.versionCheckLimiter} {
+			for _, limiter := range []*ratelimit.Limiter{s.limiter, s.updateLimiter, s.shareLinkReadLimiter, s.invitePageLimiter, s.versionCheckLimiter, s.serviceAccountLimiter} {
 				limiter.Maintain()
 			}
 		}
@@ -64,7 +64,7 @@ func (s *Server) handleAnswerApproval(c fiber.Ctx) error {
 	if err := decodeBodyWithLimit(c, &request, service.ApprovalMaximumBody); err != nil {
 		return err
 	}
-	if err := s.service.AnswerApproval(s.getActor(c), c.Params("id"), &request); err != nil {
+	if err := s.service.AnswerApproval(c.Context(), s.getActor(c), c.Params("id"), &request); err != nil {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)

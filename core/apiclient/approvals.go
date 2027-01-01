@@ -25,6 +25,12 @@ func (c *Client) AnswerApproval(ctx context.Context, requestID string, sealedAns
 	return c.sendRequest(ctx, "POST", "/api/v1/approvals/"+url.PathEscape(requestID)+"/answer", nil, &apitypes.AnswerApprovalRequest{SealedAnswer: sealedAnswer}, nil, nil)
 }
 
+// AnswerServiceAccountApproval answers a service-account request (§5.12): the sealed answer for the relay and the same
+// signed answer in the clear, which the server checks.
+func (c *Client) AnswerServiceAccountApproval(ctx context.Context, requestID string, sealedAnswer []byte, answer *apitypes.ApprovalAnswer) error {
+	return c.sendRequest(ctx, "POST", "/api/v1/approvals/"+url.PathEscape(requestID)+"/answer", nil, &apitypes.AnswerApprovalRequest{SealedAnswer: sealedAnswer, ServiceAccountAnswer: answer}, nil, nil)
+}
+
 func (c *Client) ResolveApproval(ctx context.Context, requestID string) error {
 	return c.sendRequest(ctx, "DELETE", "/api/v1/approvals/"+url.PathEscape(requestID), nil, nil, nil, nil)
 }

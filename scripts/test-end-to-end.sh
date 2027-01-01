@@ -515,6 +515,9 @@ expect "the iPhone creates an organization and a team vault, the member reads it
 PHONE_APPROVAL_INVITE=$("$BIN/hisar-server" invite --email phone-approval@example.com </dev/null | tail -1)
 PHONE_APPROVAL_RESULT=$(HISAR_TEST_PHONE_APPROVAL_INVITE_LINK="$PHONE_APPROVAL_INVITE" go -C "$ROOT/mobile" test -count=1 -v -run TestIntegrationPhoneApproval ./hisarkit/ 2>&1 || true)
 expect "the iPhone approves and denies the Mac's SSH requests, refuses a forged answer, and approves after opening late" "$PHONE_APPROVAL_RESULT" "--- PASS: TestIntegrationPhoneApproval"
+SERVICE_ACCOUNT_INVITE=$("$BIN/hisar-server" invite --email service-account@example.com </dev/null | tail -1)
+SERVICE_ACCOUNT_RESULT=$(HISAR_TEST_SERVICE_ACCOUNT_INVITE_LINK="$SERVICE_ACCOUNT_INVITE" go -C "$ROOT/mobile" test -count=1 -v -run TestIntegrationServiceAccountApproval ./hisarkit/ 2>&1 || true)
+expect "a service account that requires approval reads nothing when the iPhone denies its sign-in, and its vault once the iPhone approves" "$SERVICE_ACCOUNT_RESULT" "--- PASS: TestIntegrationServiceAccountApproval"
 MOBILE_LIFECYCLE_INVITE=$("$BIN/hisar-server" invite --email mobile-lifecycle@example.com </dev/null | tail -1)
 MOBILE_LIFECYCLE_RESULT=$(HISAR_TEST_MOBILE_LIFECYCLE_INVITE_LINK="$MOBILE_LIFECYCLE_INVITE" go -C "$ROOT/mobile" test -count=1 -v -run TestIntegrationMobileAccountLifecycle ./hisarkit/ 2>&1 || true)
 expect "the iPhone changes the master password, replaces the Secret Key with a new Emergency Kit and deletes the account" "$MOBILE_LIFECYCLE_RESULT" "--- PASS: TestIntegrationMobileAccountLifecycle"

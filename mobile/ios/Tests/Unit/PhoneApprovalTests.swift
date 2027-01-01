@@ -94,6 +94,19 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertEqual(approval.allDetailRow[2].value, "Personal › GitHub › password\nWork › AWS › access key\nand 3 more")
     }
 
+    func testServiceAccountChangeFromTheMacSaysWhatItsTokenReads() throws {
+        let json = """
+        [{"requestId":"0123456789abcdef0123456789abcdef","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",
+          "kind":"cli","appName":"hisar in Terminal","purpose":"give the service account “GitHub deploy” the vault “Staging”","terminalName":"ttys003",
+          "appWarning":"Its token can then read Staging without you until it expires or is deleted. Each of its sign-ins waits for your approval."}]
+        """
+        let approval = try XCTUnwrap(try JSONDecoder().decode([PhoneApproval].self, from: Data(json.utf8)).first)
+        XCTAssertEqual(approval.summary, "hisar in Terminal wants to give the service account “GitHub deploy” the vault “Staging”")
+        XCTAssertEqual(approval.appWarning, "Its token can then read Staging without you until it expires or is deleted. Each of its sign-ins waits for your approval.")
+        XCTAssertEqual(approval.allDetailRow.map(\.label), ["App", "Terminal"])
+        XCTAssertFalse(approval.isRememberable)
+    }
+
     func testCommandLineRequestSaysHowLongItsApprovalLasts() throws {
         let json = """
         [{"requestId":"0123456789abcdef0123456789abcdef","requesterDeviceName":"MacBook Pro","expiresAt":"2027-01-15T08:01:00.123Z",

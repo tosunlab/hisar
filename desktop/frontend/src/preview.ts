@@ -1,5 +1,8 @@
 // Development-only stand-in for the Go backend, used with `npm run preview:ui` to view the UI in a browser.
 import type {
+  CreatedServiceAccount,
+  ServiceAccount,
+  ServiceAccountApproval,
   AgentGrant,
   AgentHost,
   AgentSession,
@@ -589,6 +592,52 @@ function listAllPreviewPerson(): Person[] {
       .flatMap((allAccess) => allAccess.map((access) => access.accountId)),
   );
   return allPreviewPerson.filter((person) => person.isCurrentUser || allSharedAccountID.has(person.accountId));
+}
+
+// Sample service accounts (§5.12): one that requires approval and waits on a sign-in, one that does not.
+let allPreviewServiceAccount: ServiceAccount[] = [
+  {
+    id: "sa-deploy",
+    name: "GitHub deploy",
+    createdAt: "2026-11-02T09:00:00Z",
+    expiresAt: "2027-01-31T09:00:00Z",
+    lastUsedAt: new Date(Date.now() - 3 * hourInMilliseconds).toISOString(),
+    isExpired: false,
+    requireApproval: true,
+    vaults: [
+      { vaultId: "deploy", vaultName: "Deploy keys", isOutdated: false },
+      { vaultId: "team", vaultName: "Team", isOutdated: true },
+    ],
+  },
+  {
+    id: "sa-nightly",
+    name: "Nightly backup",
+    createdAt: "2026-12-10T09:00:00Z",
+    expiresAt: "2027-12-10T09:00:00Z",
+    lastUsedAt: "",
+    isExpired: false,
+    requireApproval: false,
+    vaults: [{ vaultId: "team", vaultName: "Team", isOutdated: false }],
+  },
+];
+let allPreviewServiceAccountApproval: ServiceAccountApproval[] = [
+  {
+    requestId: "preview-sign-in",
+    serviceAccountName: "GitHub deploy",
+    vaultNames: ["Deploy keys"],
+    host: "203.0.113.7",
+    context: "GitHub Actions · acme/api · workflow deploy · run 4821",
+    createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 3 * 60 * 1000).toISOString(),
+  },
+];
+
+function findPreviewVaultName(vaultID: string): string {
+  return allPreviewVault.find((vault) => vault.id === vaultID)?.name ?? vaultID;
+}
+
+function updatePreviewServiceAccount(serviceAccountID: string, change: (account: ServiceAccount) => ServiceAccount): void {
+  allPreviewServiceAccount = allPreviewServiceAccount.map((account) => (account.id === serviceAccountID ? change(account) : account));
 }
 
 let allPreviewDevice: Device[] = [
@@ -2086,6 +2135,46 @@ export const previewApi = {
     return resolveAfterDelay(undefined);
   },
   listAllDevice: () => resolveAfterDelay(structuredClone(allPreviewDevice)),
+  listAllServiceAccount: () => resolveAfterDelay(structuredClone(allPreviewServiceAccount)),
+  createServiceAccount: (name: string, lifetimeDays: number, isApprovalRequired: boolean, vaultIDs: string[]) => {
+    const serviceAccount: ServiceAccount = {
+      id: `sa-${allPreviewServiceAccount.length + 1}`,
+      name,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + lifetimeDays * 24 * hourInMilliseconds).toISOString(),
+      lastUsedAt: "",
+      isExpired: false,
+      requireApproval: isApprovalRequired,
+      vaults: vaultIDs.map((vaultId) => ({ vaultId, vaultName: findPreviewVaultName(vaultId), isOutdated: false })),
+    };
+    allPreviewServiceAccount = [...allPreviewServiceAccount, serviceAccount];
+    const created: CreatedServiceAccount = { serviceAccount, token: "hisar_sa1.0000-preview-only-not-a-real-token.EXAMPLE-EXAMPLE-EXAMPLE.aHR0cHM6Ly9ldS50cnloaXNhci5jb20", grantErrors: [] };
+    return resolveAfterDelay(structuredClone(created));
+  },
+  grantServiceAccountVault: (serviceAccountID: string, vaultID: string) => {
+    updatePreviewServiceAccount(serviceAccountID, (account) => ({
+      ...account,
+      vaults: [...account.vaults.filter((vault) => vault.vaultId !== vaultID), { vaultId: vaultID, vaultName: findPreviewVaultName(vaultID), isOutdated: false }],
+    }));
+    return resolveAfterDelay(undefined);
+  },
+  revokeServiceAccountVault: (serviceAccountID: string, vaultID: string) => {
+    updatePreviewServiceAccount(serviceAccountID, (account) => ({ ...account, vaults: account.vaults.filter((vault) => vault.vaultId !== vaultID) }));
+    return resolveAfterDelay({ rotatedCount: 1, rotationError: "" });
+  },
+  deleteServiceAccount: (serviceAccountID: string) => {
+    allPreviewServiceAccount = allPreviewServiceAccount.filter((account) => account.id !== serviceAccountID);
+    return resolveAfterDelay({ rotatedCount: 1, rotationError: "" });
+  },
+  requireServiceAccountApproval: (serviceAccountID: string) => {
+    updatePreviewServiceAccount(serviceAccountID, (account) => ({ ...account, requireApproval: true }));
+    return resolveAfterDelay(undefined);
+  },
+  listAllServiceAccountApproval: () => resolveAfterDelay(structuredClone(allPreviewServiceAccountApproval)),
+  answerServiceAccountApproval: (requestID: string) => {
+    allPreviewServiceAccountApproval = allPreviewServiceAccountApproval.filter((approval) => approval.requestId !== requestID);
+    return resolveAfterDelay(undefined);
+  },
   revokeDevice: (deviceID: string) => {
     allPreviewDevice = allPreviewDevice.filter((device) => device.id !== deviceID);
     return resolveAfterDelay(undefined);

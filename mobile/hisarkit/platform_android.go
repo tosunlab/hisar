@@ -11,6 +11,9 @@ import (
 const (
 	platform      = apitypes.PlatformAndroid
 	biometricName = "biometric"
+	// isServiceAccountApprovalListed is false until the Android screens know service accounts' sign-ins (§5.12): its
+	// approval sheet would word one as an SSH request. The Mac and iPhone answer them meanwhile.
+	isServiceAccountApprovalListed = false
 )
 
 var (

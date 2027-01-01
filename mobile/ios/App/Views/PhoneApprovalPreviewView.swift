@@ -36,6 +36,15 @@ struct PhoneApprovalPreviewView: View {
                 appName: "Claude", purpose: "sign a commit", commandLine: "“Add phone approvals”", repositoryPath: "~/Documents/hisar/core · phase-6/phone-approvals",
                 keyName: "Signing key", rememberLabel: "Also allows Claude to sign commits in ~/Documents/hisar/core for 10 minutes"
             )
+        case "service-account":
+            var approval = PhoneApproval(
+                requestID: "preview-service-account", requesterDeviceName: "GitHub deploy", expiresAt: expiresAt, kind: PhoneApproval.kindServiceAccount,
+                appName: "", purpose: "sign in to read secrets", host: "203.0.113.7"
+            )
+            approval.serviceAccountName = "GitHub deploy"
+            approval.vaultNames = ["Deploy keys", "Staging"]
+            approval.context = "GitHub Actions · acme/api · workflow deploy · run 4821"
+            return approval
         case "launcher":
             return PhoneApproval(
                 requestID: "preview-launcher", requesterDeviceName: "Alper's MacBook Pro", expiresAt: expiresAt, kind: PhoneApproval.kindLauncher,

@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/tryhisar/hisar/cli/internal/dotenv"
 	"github.com/tryhisar/hisar/cli/internal/masking"
+	"github.com/tryhisar/hisar/core/apitypes"
 )
 
 const (
@@ -66,7 +68,7 @@ func runRun(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	if err != nil {
 		return err
 	}
-	exitCode, err := runWithSecret(ctx, option, os.Environ(), resolveReferences, runStdio{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr})
+	exitCode, err := runWithSecret(ctx, option, removeServiceAccountToken(os.Environ()), resolveReferences, runStdio{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr})
 	if err != nil {
 		return err
 	}
@@ -225,4 +227,16 @@ func startAndWait(command *exec.Cmd, stderr *os.File, afterStart func()) (int, e
 		return 128 + int(status.Signal()), nil
 	}
 	return command.ProcessState.ExitCode(), nil
+}
+
+// removeServiceAccountToken keeps the service account token out of the command's environment: the command gets the
+// secrets it names, never the token that reads every vault the service account was given (§5.12).
+func removeServiceAccountToken(environ []string) []string {
+	kept := make([]string, 0, len(environ))
+	for _, variable := range environ {
+		if !strings.HasPrefix(variable, apitypes.ServiceAccountTokenEnvironment+"=") {
+			kept = append(kept, variable)
+		}
+	}
+	return kept
 }

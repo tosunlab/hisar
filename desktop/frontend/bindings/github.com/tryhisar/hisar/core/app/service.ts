@@ -75,6 +75,15 @@ export function AddTeamMember(organizationID: string, teamID: string, accountID:
 }
 
 /**
+ * AnswerServiceAccountApproval approves or denies a service account's sign-in from the Mac. Only service-account
+ * requests: every other request is answered on the phone, never by the Mac that asked. Approving asks for Touch ID,
+ * or checks password when it is not empty or Touch ID is unavailable; denying asks for neither.
+ */
+export function AnswerServiceAccountApproval(requestID: string, isApproved: boolean, password: string): $CancellablePromise<void> {
+    return $Call.ByID(1759143938, requestID, isApproved, password);
+}
+
+/**
  * AuthorizeNewAccountEmergencyKit lets this unlock save the owed Emergency Kit after a biometric unlock, with the master
  * password. It keeps the account unlock key for the biometric offer only when that offer could turn biometric unlock on.
  */
@@ -215,6 +224,14 @@ export function CreateOrganizationVault(organizationID: string, teamID: string, 
     return $Call.ByID(2815985738, organizationID, teamID, name);
 }
 
+/**
+ * CreateServiceAccount creates a service account that expires in lifetimeDays (90 when 0), gives it the vaults, and
+ * returns its token, once. A vault it could not give is a sentence in GrantErrors; the service account still exists.
+ */
+export function CreateServiceAccount(name: string, lifetimeDays: number, isApprovalRequired: boolean, vaultIDs: string[] | null): $CancellablePromise<$models.CreatedServiceAccount> {
+    return $Call.ByID(1976057871, name, lifetimeDays, isApprovalRequired, vaultIDs);
+}
+
 export function CreateShareLink(request: $models.ShareLinkRequest): $CancellablePromise<$models.ShareLink> {
     return $Call.ByID(1085352404, request);
 }
@@ -273,6 +290,14 @@ export function DeleteOrganization(organizationID: string): $CancellablePromise<
  */
 export function DeletePasskey(vaultID: string, itemID: string, credentialID: string): $CancellablePromise<$models.ItemDetail> {
     return $Call.ByID(4035618670, vaultID, itemID, credentialID);
+}
+
+/**
+ * DeleteServiceAccount deletes the service account, which ends its sessions at once, and rotates the vaults whose
+ * current key it held.
+ */
+export function DeleteServiceAccount(serviceAccountID: string): $CancellablePromise<$models.ServiceAccountRevocation> {
+    return $Call.ByID(1689496740, serviceAccountID);
 }
 
 /**
@@ -490,6 +515,14 @@ export function GiveVaultToTeam(organizationID: string, teamID: string, vaultID:
 }
 
 /**
+ * GrantServiceAccountVault gives the service account read access to a shared or organization vault this account owns,
+ * or gives it the vault's new key after a rotation.
+ */
+export function GrantServiceAccountVault(serviceAccountID: string, vaultID: string): $CancellablePromise<void> {
+    return $Call.ByID(2925251745, serviceAccountID, vaultID);
+}
+
+/**
  * HideEmergencyKitReminder is the reminder's Not now: it hides the owed kit's reminder until the next lock.
  */
 export function HideEmergencyKitReminder(): $CancellablePromise<void> {
@@ -632,6 +665,20 @@ export function ListPeople(): $CancellablePromise<$models.Person[] | null> {
  */
 export function ListRemovedVaults(): $CancellablePromise<$models.RemovedVaultNotice[] | null> {
     return $Call.ByID(1293780866);
+}
+
+/**
+ * ListServiceAccountApprovals lists the sign-ins of this account's service accounts that wait for its approval.
+ */
+export function ListServiceAccountApprovals(): $CancellablePromise<$models.PhoneApprovalRequest[] | null> {
+    return $Call.ByID(1473292369);
+}
+
+/**
+ * ListServiceAccounts lists this account's service accounts, oldest first.
+ */
+export function ListServiceAccounts(): $CancellablePromise<$models.ServiceAccount[] | null> {
+    return $Call.ByID(3362237056);
 }
 
 /**
@@ -851,6 +898,14 @@ export function ReportActivity(): $CancellablePromise<void> {
 }
 
 /**
+ * RequireServiceAccountApproval makes every later sign-in of the service account wait for this account's approval. It
+ * cannot be turned off (§5.12).
+ */
+export function RequireServiceAccountApproval(serviceAccountID: string): $CancellablePromise<void> {
+    return $Call.ByID(1403085677, serviceAccountID);
+}
+
+/**
  * RestoreItem brings a recently deleted item back into its vault with its ID, so favorites and references by ID find
  * it again, and returns it.
  */
@@ -917,6 +972,13 @@ export function RevokeAgentSession(pid: number, startTime: number): $Cancellable
  */
 export function RevokeDevice(deviceID: string): $CancellablePromise<void> {
     return $Call.ByID(3750008181, deviceID);
+}
+
+/**
+ * RevokeServiceAccountVault takes one vault back and rotates it when the service account held its current key.
+ */
+export function RevokeServiceAccountVault(serviceAccountID: string, vaultID: string): $CancellablePromise<$models.ServiceAccountRevocation> {
+    return $Call.ByID(2784399479, serviceAccountID, vaultID);
 }
 
 export function RevokeShareLink(shareLinkID: string): $CancellablePromise<void> {

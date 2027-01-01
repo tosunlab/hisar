@@ -71,6 +71,7 @@ export const allSettingsSection: SettingsSection[] = [
       { id: "agent-grants", title: "Allowed without asking", keywords: "coding agent remembered approval grant revoke always hour day" },
       { id: "agent-sessions", title: "Running agents", keywords: "omp coding agent session revoke remembered secrets" },
       { id: "agent-hosts", title: "Agent hosts", keywords: "tern omp app forget coding agent command-line approval" },
+      { id: "service-accounts", title: "Service accounts", keywords: "ci token machine github actions gitlab deploy service account approval HISAR_SERVICE_ACCOUNT_TOKEN" },
     ],
   },
   {

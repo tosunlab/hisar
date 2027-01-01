@@ -108,7 +108,51 @@ import type {
   WaitingShareInvitation,
   WaitingVaultKey,
   WaitingVaultKeys as BoundWaitingVaultKeys,
+  ServiceAccount as BoundServiceAccount,
+  ServiceAccountVault,
+  ServiceAccountRevocation,
+  CreatedServiceAccount as BoundCreatedServiceAccount,
+  PhoneApprovalRequest,
 } from "../bindings/github.com/tryhisar/hisar/core/app";
+
+export type { ServiceAccountVault, ServiceAccountRevocation };
+
+// ServiceAccount is a service account the user created (§5.12), with its vaults always an array.
+export type ServiceAccount = Omit<BoundServiceAccount, "vaults"> & { vaults: ServiceAccountVault[] };
+
+// CreatedServiceAccount carries the token, which Hisar shows once and never stores.
+export interface CreatedServiceAccount {
+  serviceAccount: ServiceAccount;
+  token: string;
+  grantErrors: string[];
+}
+
+// ServiceAccountApproval is a service account's sign-in that waits for the user's approval.
+export interface ServiceAccountApproval {
+  requestId: string;
+  serviceAccountName: string;
+  vaultNames: string[];
+  host: string;
+  context: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+function normalizeServiceAccount(account: BoundServiceAccount): ServiceAccount {
+  return { ...account, vaults: account.vaults ?? [] };
+}
+
+function normalizeServiceAccountApproval(request: PhoneApprovalRequest): ServiceAccountApproval {
+  return {
+    requestId: request.requestId,
+    serviceAccountName: request.serviceAccountName ?? "",
+    vaultNames: request.vaultNames ?? [],
+    host: request.host ?? "",
+    context: request.context ?? "",
+    createdAt: request.createdAt,
+    expiresAt: request.expiresAt,
+  };
+}
 
 export type {
   AgentGrant,
@@ -538,6 +582,20 @@ const wailsApi = {
   listAllShareLink: async (): Promise<ShareLink[]> => ((await Service.ListShareLinks()) ?? []).map(normalizeShareLink),
   revokeShareLink: (shareLinkID: string): Promise<void> => Service.RevokeShareLink(shareLinkID),
   copyShareLink: (shareLinkID: string): Promise<void> => Service.CopyShareLink(shareLinkID),
+  listAllServiceAccount: async (): Promise<ServiceAccount[]> => ((await Service.ListServiceAccounts()) ?? []).map(normalizeServiceAccount),
+  createServiceAccount: async (name: string, lifetimeDays: number, isApprovalRequired: boolean, vaultIDs: string[]): Promise<CreatedServiceAccount> => {
+    const created: BoundCreatedServiceAccount = await Service.CreateServiceAccount(name, lifetimeDays, isApprovalRequired, vaultIDs);
+    return { serviceAccount: normalizeServiceAccount(created.serviceAccount), token: created.token, grantErrors: created.grantErrors ?? [] };
+  },
+  grantServiceAccountVault: (serviceAccountID: string, vaultID: string): Promise<void> => Service.GrantServiceAccountVault(serviceAccountID, vaultID),
+  revokeServiceAccountVault: (serviceAccountID: string, vaultID: string): Promise<ServiceAccountRevocation> =>
+    Service.RevokeServiceAccountVault(serviceAccountID, vaultID),
+  deleteServiceAccount: (serviceAccountID: string): Promise<ServiceAccountRevocation> => Service.DeleteServiceAccount(serviceAccountID),
+  requireServiceAccountApproval: (serviceAccountID: string): Promise<void> => Service.RequireServiceAccountApproval(serviceAccountID),
+  listAllServiceAccountApproval: async (): Promise<ServiceAccountApproval[]> =>
+    ((await Service.ListServiceAccountApprovals()) ?? []).map(normalizeServiceAccountApproval),
+  answerServiceAccountApproval: (requestID: string, isApproved: boolean, password: string): Promise<void> =>
+    Service.AnswerServiceAccountApproval(requestID, isApproved, password),
   listAllDevice: async (): Promise<Device[]> => (await Service.ListDevices()) ?? [],
   revokeDevice: (deviceID: string): Promise<void> => Service.RevokeDevice(deviceID),
   getSSHAgentStatus: (): Promise<SSHAgentStatus> => AgentService.GetStatus(),

@@ -11,6 +11,7 @@ enum SettingsDestination: Hashable {
     case people
     case organizations
     case devices
+    case serviceAccounts
     case autoFill
     case passwordGenerator
     case help
@@ -118,6 +119,10 @@ struct SettingsView: View {
                         Label("Devices", systemImage: "iphone.and.arrow.forward")
                     }
                     .accessibilityIdentifier("open-devices")
+                    NavigationLink(value: SettingsDestination.serviceAccounts) {
+                        Label("Service accounts", systemImage: "server.rack")
+                    }
+                    .accessibilityIdentifier("open-service-accounts")
                 }
                 Section {
                     NavigationLink(value: SettingsDestination.autoFill) {
@@ -188,6 +193,7 @@ struct SettingsView: View {
         case .people: PeopleView()
         case .organizations: OrganizationsView()
         case .devices: DevicesView()
+        case .serviceAccounts: ServiceAccountsView()
         case .autoFill: AutoFillSettingsView()
         case .passwordGenerator: StandalonePasswordGeneratorView()
         case .help: HelpView()

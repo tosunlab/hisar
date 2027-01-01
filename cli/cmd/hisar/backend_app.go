@@ -334,3 +334,43 @@ func importThroughApp(ctx context.Context, client *appClient, vaultID string, qu
 	}
 	return savedCount, nil
 }
+
+var errServiceAccountsNeedNewerApp = errors.New("this version of the Hisar app does not know service accounts; update the Hisar app, or run hisar with --standalone")
+
+// callServiceAccount sends a request of FeatureServiceAccounts, which an older app would refuse as unknown.
+func (access appBackend) callServiceAccount(ctx context.Context, request cliprotocol.Request, result any) error {
+	if !access.client.hello.HasFeature(cliprotocol.FeatureServiceAccounts) {
+		return errServiceAccountsNeedNewerApp
+	}
+	return access.client.call(ctx, request, result)
+}
+
+func (access appBackend) listServiceAccounts(ctx context.Context) ([]cliprotocol.ServiceAccount, error) {
+	var result cliprotocol.ServiceAccountListResult
+	err := access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeListServiceAccount}, &result)
+	return result.ServiceAccounts, err
+}
+
+func (access appBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int, isApprovalRequired bool) (cliprotocol.ServiceAccountCreatedResult, error) {
+	var result cliprotocol.ServiceAccountCreatedResult
+	err := access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeCreateServiceAccount, Name: name, LifetimeDays: lifetimeDays, IsApprovalRequired: isApprovalRequired}, &result)
+	return result, err
+}
+
+func (access appBackend) requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	return access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeRequireServiceAccountApproval, ServiceAccountID: serviceAccountID}, nil)
+}
+
+func (access appBackend) grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error {
+	return access.callServiceAccount(ctx, cliprotocol.Request{Type: cliprotocol.TypeGrantServiceAccountVault, ServiceAccountID: serviceAccountID, VaultID: vaultID}, nil)
+}
+
+func (access appBackend) revokeServiceAccount(ctx context.Context, serviceAccountID, vaultID string) (cliprotocol.ServiceAccountRevokedResult, error) {
+	request := cliprotocol.Request{Type: cliprotocol.TypeRevokeServiceAccountVault, ServiceAccountID: serviceAccountID, VaultID: vaultID}
+	if vaultID == "" {
+		request.Type = cliprotocol.TypeDeleteServiceAccount
+	}
+	var result cliprotocol.ServiceAccountRevokedResult
+	err := access.callServiceAccount(ctx, request, &result)
+	return result, err
+}

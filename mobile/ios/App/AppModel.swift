@@ -1812,6 +1812,48 @@ final class AppModel: ObservableObject {
         await perform(isBusyShown: false) { try $0.listAllDevice() }
     }
 
+    // MARK: Service accounts (§5.12)
+
+    func loadAllServiceAccount() async -> [ServiceAccount]? {
+        await perform(isBusyShown: false) { try $0.listAllServiceAccount() }
+    }
+
+    /// Creates a service account and returns its token, which the screen shows once; Hisar never stores it.
+    func createServiceAccount(name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String]) async -> CreatedServiceAccount? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await perform {
+            try $0.createServiceAccount(name: trimmedName, lifetimeDays: lifetimeDays, isApprovalRequired: isApprovalRequired, vaultIDs: vaultIDs)
+        }
+    }
+
+    @discardableResult
+    func grantServiceAccountVault(_ serviceAccount: ServiceAccount, vault: VaultSummary) async -> Bool {
+        guard await perform({ try $0.grantServiceAccountVault(serviceAccountID: serviceAccount.id, vaultID: vault.id) }) != nil else { return false }
+        showNotice("\(serviceAccount.name) can now read \(vault.name).")
+        return true
+    }
+
+    @discardableResult
+    func revokeServiceAccountVault(_ serviceAccount: ServiceAccount, vault: ServiceAccount.Vault) async -> Bool {
+        guard let revocation = await perform({ try $0.revokeServiceAccountVault(serviceAccountID: serviceAccount.id, vaultID: vault.vaultID) }) else { return false }
+        showNotice(["\(serviceAccount.name) can no longer read \(vault.vaultName).", revocation.sentence].filter { !$0.isEmpty }.joined(separator: " "))
+        return true
+    }
+
+    @discardableResult
+    func deleteServiceAccount(_ serviceAccount: ServiceAccount) async -> Bool {
+        guard let revocation = await perform({ try $0.deleteServiceAccount(serviceAccountID: serviceAccount.id) }) else { return false }
+        showNotice(["Deleted \(serviceAccount.name). Its token no longer works.", revocation.sentence].filter { !$0.isEmpty }.joined(separator: " "))
+        return true
+    }
+
+    @discardableResult
+    func requireServiceAccountApproval(_ serviceAccount: ServiceAccount) async -> Bool {
+        guard await perform({ try $0.requireServiceAccountApproval(serviceAccountID: serviceAccount.id) }) != nil else { return false }
+        showNotice("Every sign-in of \(serviceAccount.name) now waits for your approval.")
+        return true
+    }
+
     @discardableResult
     func revokeDevice(_ device: Device) async -> Bool {
         deviceOperationErrorMessage = nil

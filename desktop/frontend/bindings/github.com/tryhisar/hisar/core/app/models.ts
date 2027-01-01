@@ -128,6 +128,15 @@ export interface CardDescription {
     "expiryWarning": string;
 }
 
+/**
+ * CreatedServiceAccount carries the token, shown once. GrantErrors are the vaults that could not be given, as sentences.
+ */
+export interface CreatedServiceAccount {
+    "serviceAccount": ServiceAccount;
+    "token": string;
+    "grantErrors": string[] | null;
+}
+
 export interface CredentialChangeResult {
     "status": Status;
 
@@ -819,6 +828,70 @@ export interface Person {
 }
 
 /**
+ * PhoneApprovalRequest is a Mac's request as the phone shows it; times are RFC 3339.
+ */
+export interface PhoneApprovalRequest {
+    "requestId": string;
+    "requesterDeviceName": string;
+    "createdAt": string;
+    "expiresAt": string;
+    "kind": string;
+    "appName": string;
+    "purpose": string;
+    "host": string;
+    "commandLine": string;
+    "repositoryPath": string;
+
+    /**
+     * ProjectPath is the folder of the coding agent's harness, such as omp's project, for every agent request.
+     */
+    "projectPath"?: string;
+    "keyName": string;
+    "isForwarded": boolean;
+    "forwardedFromHost": string;
+    "terminalName": string;
+
+    /**
+     * Secrets are the secrets a command-line request reads, as the dialog lists them.
+     */
+    "secrets"?: string[] | null;
+
+    /**
+     * AppIcon is the app's small PNG icon; AppWarning carries the dialog's app and operation warnings.
+     */
+    "appIcon"?: string | null;
+    "appWarning"?: string;
+    "allowance"?: string;
+
+    /**
+     * RememberLabel is set when approving can also be remembered: the sentence for the phone's switch.
+     */
+    "rememberLabel"?: string;
+    "isRememberedByDefault"?: boolean;
+
+    /**
+     * Lifetime is set when approving also lets the requester use Hisar without asking for a while: "until 10 minutes
+     * after this terminal’s last command, or until Hisar locks". A phone older than it says the request is approved once.
+     */
+    "lifetime"?: string;
+
+    /**
+     * ServiceAccountID, VaultIDs and Context describe a service-account request: the service account, the vaults the
+     * sign-in would read, and what the runner says about itself (not verified).
+     */
+    "serviceAccountId"?: string;
+    "vaultIds"?: string[] | null;
+    "context"?: string;
+
+    /**
+     * ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, §5.12): the
+     * name this account gave it and the vaults the sign-in would read, as this device names them.
+     */
+    "serviceAccountName"?: string;
+    "vaultNames"?: string[] | null;
+}
+
+/**
  * PushSettings is what a phone's Settings → Notifications shows.
  */
 export interface PushSettings {
@@ -900,6 +973,39 @@ export interface SentShareInvitation {
     "recipientId": string;
     "securityCode": string;
     "reviewToken": string;
+}
+
+/**
+ * ServiceAccount is one of this account's service accounts; times are RFC 3339, LastUsedAt is "" when never used.
+ */
+export interface ServiceAccount {
+    "id": string;
+    "name": string;
+    "createdAt": string;
+    "expiresAt": string;
+    "lastUsedAt": string;
+    "isExpired": boolean;
+    "requireApproval": boolean;
+    "vaults": ServiceAccountVault[] | null;
+}
+
+/**
+ * ServiceAccountRevocation says how many vaults were rotated because the service account held their key, and why the
+ * rest still wait for an owner's next sync.
+ */
+export interface ServiceAccountRevocation {
+    "rotatedCount": number;
+    "rotationError": string;
+}
+
+/**
+ * ServiceAccountVault is a vault a service account reads. IsOutdated means the vault was rotated after the grant, so
+ * the service account cannot open it until it is given again.
+ */
+export interface ServiceAccountVault {
+    "vaultId": string;
+    "vaultName": string;
+    "isOutdated": boolean;
 }
 
 /**

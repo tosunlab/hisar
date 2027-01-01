@@ -623,6 +623,33 @@ final class HisarKitBackend: VaultBackend {
         try callReturningNothing { try hisar.revokeDevice(deviceID) }
     }
 
+    func listAllServiceAccount() throws -> [ServiceAccount] {
+        try decode([ServiceAccount]?.self, from: callReturningText { hisar.listAllServiceAccount($0) }) ?? []
+    }
+
+    func createServiceAccount(name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String]) throws -> CreatedServiceAccount {
+        let vaultIDsJSON = String(data: try JSONEncoder().encode(vaultIDs), encoding: .utf8) ?? "[]"
+        return try decode(CreatedServiceAccount.self, from: callReturningText {
+            hisar.createServiceAccount(name, lifetimeDays: lifetimeDays, isApprovalRequired: isApprovalRequired, vaultIDsJSON: vaultIDsJSON, error: $0)
+        })
+    }
+
+    func grantServiceAccountVault(serviceAccountID: String, vaultID: String) throws {
+        try callReturningNothing { try hisar.grantServiceAccountVault(serviceAccountID, vaultID: vaultID) }
+    }
+
+    func revokeServiceAccountVault(serviceAccountID: String, vaultID: String) throws -> ServiceAccountRevocation {
+        try decode(ServiceAccountRevocation.self, from: callReturningText { hisar.revokeServiceAccountVault(serviceAccountID, vaultID: vaultID, error: $0) })
+    }
+
+    func deleteServiceAccount(serviceAccountID: String) throws -> ServiceAccountRevocation {
+        try decode(ServiceAccountRevocation.self, from: callReturningText { hisar.deleteServiceAccount(serviceAccountID, error: $0) })
+    }
+
+    func requireServiceAccountApproval(serviceAccountID: String) throws {
+        try callReturningNothing { try hisar.requireServiceAccountApproval(serviceAccountID) }
+    }
+
     func exportEmergencyKit(password: String, directory: URL) throws -> EmergencyKitExport {
         try decode(EmergencyKitExport.self, from: callReturningText { hisar.exportEmergencyKit(password, directory: directory.path, error: $0) })
     }

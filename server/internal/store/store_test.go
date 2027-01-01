@@ -168,6 +168,13 @@ func TestMigrations(t *testing.T) {
 	if countTable(t, database, "device_push") != 1 || countColumn(t, database, "device_push", "web_push_endpoint") != 1 {
 		t.Fatal("device push migrations are missing")
 	}
+	if countTable(t, database, "service_accounts") != 1 || countTable(t, database, "service_account_vaults") != 1 || countTable(t, database, "service_account_sessions") != 1 {
+		t.Fatal("service account migration is missing")
+	}
+	rollbackTestMigrationsTo(t, database, 22)
+	if countTable(t, database, "service_accounts") != 0 || countTable(t, database, "service_account_vaults") != 0 || countTable(t, database, "service_account_sessions") != 0 {
+		t.Fatal("rolling back service accounts left their tables")
+	}
 	rollbackTestMigrationsTo(t, database, 19)
 	if countColumn(t, database, "device_push", "web_push_endpoint") != 0 || countConstraint(t, database, "device_push_one_target") != 0 {
 		t.Fatal("rolling back Web Push left its columns or constraints")

@@ -12,6 +12,7 @@ import (
 
 	"github.com/tryhisar/hisar/core/apiclient"
 	"github.com/tryhisar/hisar/core/apitypes"
+	"github.com/tryhisar/hisar/core/app"
 	"github.com/tryhisar/hisar/core/cliprotocol"
 	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/core/export"
@@ -881,5 +882,91 @@ func (access *standaloneBackend) completeOrganizationKeys(ctx context.Context) (
 			VaultID: waiting.VaultID, OrganizationID: waiting.OrganizationID, OrganizationName: organizationNamesByID[waiting.OrganizationID], Role: waiting.Role,
 		})
 	}
+	return result, nil
+}
+
+func (access *standaloneBackend) listServiceAccounts(ctx context.Context) ([]cliprotocol.ServiceAccount, error) {
+	if err := access.requireSession(ctx); err != nil {
+		return nil, err
+	}
+	accounts, err := access.unlockedSession.ListServiceAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]cliprotocol.ServiceAccount, 0, len(accounts))
+	for _, account := range accounts {
+		result = append(result, app.ConvertToCommandLineServiceAccount(account))
+	}
+	return result, nil
+}
+
+func (access *standaloneBackend) createServiceAccount(ctx context.Context, name string, lifetimeDays int, isApprovalRequired bool) (cliprotocol.ServiceAccountCreatedResult, error) {
+	if err := access.requireSession(ctx); err != nil {
+		return cliprotocol.ServiceAccountCreatedResult{}, err
+	}
+	lifetime := apitypes.DefaultServiceAccountLifetime
+	if lifetimeDays != 0 {
+		lifetime = time.Duration(lifetimeDays) * 24 * time.Hour
+	}
+	created, err := access.unlockedSession.CreateServiceAccount(ctx, name, lifetime, isApprovalRequired)
+	if err != nil {
+		return cliprotocol.ServiceAccountCreatedResult{}, err
+	}
+	return cliprotocol.ServiceAccountCreatedResult{ServiceAccount: app.ConvertToCommandLineServiceAccount(created.ServiceAccount), Token: created.Token}, nil
+}
+
+func (access *standaloneBackend) requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
+	if err := access.requireSession(ctx); err != nil {
+		return err
+	}
+	return access.unlockedSession.RequireServiceAccountApproval(ctx, serviceAccountID)
+}
+
+func (access *standaloneBackend) grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error {
+	if err := access.requireSession(ctx); err != nil {
+		return err
+	}
+	account, err := access.unlockedSession.FindServiceAccount(ctx, serviceAccountID)
+	if err != nil {
+		return err
+	}
+	vault, err := access.findVault(ctx, vaultID)
+	if err != nil {
+		return err
+	}
+	err = access.unlockedSession.GrantServiceAccount(ctx, account, vault)
+	if errors.Is(err, session.ErrKeyChanged) {
+		// Another device rotated the vault: reload its key and wrap that one.
+		if err := access.loadVaults(ctx); err != nil {
+			return err
+		}
+		if vault, err = access.findVault(ctx, vaultID); err != nil {
+			return err
+		}
+		err = access.unlockedSession.GrantServiceAccount(ctx, account, vault)
+	}
+	return err
+}
+
+func (access *standaloneBackend) revokeServiceAccount(ctx context.Context, serviceAccountID, vaultID string) (cliprotocol.ServiceAccountRevokedResult, error) {
+	if err := access.requireSession(ctx); err != nil {
+		return cliprotocol.ServiceAccountRevokedResult{}, err
+	}
+	var err error
+	if vaultID == "" {
+		err = access.unlockedSession.DeleteServiceAccount(ctx, serviceAccountID)
+	} else {
+		err = access.unlockedSession.RevokeServiceAccountVault(ctx, serviceAccountID, vaultID)
+	}
+	if err != nil {
+		return cliprotocol.ServiceAccountRevokedResult{}, err
+	}
+	result := cliprotocol.ServiceAccountRevokedResult{}
+	rotated, err := access.unlockedSession.RotatePendingVaults(ctx)
+	result.RotatedCount = len(rotated)
+	if err != nil {
+		result.RotationError = err.Error()
+	}
+	access.vaultsByID = nil
 	return result, nil
 }

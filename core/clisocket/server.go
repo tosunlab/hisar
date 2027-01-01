@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/tryhisar/hisar/core/agentharness"
+	"github.com/tryhisar/hisar/core/apitypes"
 	"github.com/tryhisar/hisar/core/cliprotocol"
 	"github.com/tryhisar/hisar/core/localsocket"
 	"github.com/tryhisar/hisar/core/secretreference"
@@ -35,6 +37,12 @@ type SecretDescriber interface {
 // window.
 type ShareLinkDescriber interface {
 	DescribeShareLink(request *cliprotocol.Request) (title string, fieldLabels []string)
+}
+
+// ServiceAccountDescriber names the service account and vault of a service-accounts.grant request for the approval
+// window, and says whether the service account's sign-ins wait for approval; an empty name means it couldn't look them up.
+type ServiceAccountDescriber interface {
+	DescribeServiceAccountGrant(request *cliprotocol.Request) (serviceAccountName, vaultName string, isApprovalRequired bool)
 }
 
 // SessionBinder is a Handler whose answers come from the session the app has open. BindSession runs as each request
@@ -313,11 +321,19 @@ func (s *Server) answerRequest(ctx context.Context, client *connectionPeer, requ
 	if request.Type == cliprotocol.TypeExport && request.Export == nil {
 		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "the export is missing")
 	}
+	if request.Type == cliprotocol.TypeCreateServiceAccount && strings.TrimSpace(request.Name) == "" {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "the service account's name is missing")
+	}
+	if request.Type == cliprotocol.TypeGrantServiceAccountVault && (request.ServiceAccountID == "" || request.VaultID == "") {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "the service account or the vault is missing")
+	}
 	approvals := s.config.Approvals
 	require := approvals.require
-	if request.Type == cliprotocol.TypeCreateShareLink || request.Type == cliprotocol.TypeExport {
-		// A share link hands secrets to people outside Hisar and an export writes every secret to a file, so both ask
-		// even in an approved session.
+	switch request.Type {
+	case cliprotocol.TypeCreateShareLink, cliprotocol.TypeExport, cliprotocol.TypeCreateServiceAccount, cliprotocol.TypeGrantServiceAccountVault:
+		// A share link hands secrets to people outside Hisar, an export writes every secret to a file, and a service
+		// account token or grant lets a machine read vaults without the user (§5.12), so these ask even in an approved
+		// session.
 		require = approvals.requireAlways
 	}
 	if err := require(&approvals.commandLine, client.scope, func() error { return s.askApproval(ctx, client, request) }); err != nil {
@@ -375,7 +391,30 @@ func (s *Server) askApproval(ctx context.Context, client *connectionPeer, reques
 	if request.Type == cliprotocol.TypeExport {
 		approvalRequest.Export = &ExportDescription{IsPlain: request.Export.Format == cliprotocol.ExportFormatPlain, Path: request.Export.Path}
 	}
+	if request.Type == cliprotocol.TypeCreateServiceAccount || request.Type == cliprotocol.TypeGrantServiceAccountVault {
+		approvalRequest.ServiceAccount = s.describeServiceAccount(request)
+	}
 	return s.config.Approver.ApproveCommandLine(ctx, approvalRequest)
+}
+
+// describeServiceAccount says what a service-accounts.create or .grant request would let a token read (§5.12): the new
+// service account's name, expiry and approval setting, or the service account and vault of a grant, named by the
+// handler when it can, by ID otherwise.
+func (s *Server) describeServiceAccount(request *cliprotocol.Request) *ServiceAccountDescription {
+	if request.Type == cliprotocol.TypeCreateServiceAccount {
+		lifetimeDays := request.LifetimeDays
+		if lifetimeDays == 0 {
+			lifetimeDays = int(apitypes.DefaultServiceAccountLifetime / (24 * time.Hour))
+		}
+		return &ServiceAccountDescription{IsCreating: true, Name: strings.TrimSpace(request.Name), LifetimeDays: lifetimeDays, IsApprovalRequired: request.IsApprovalRequired}
+	}
+	description := &ServiceAccountDescription{Name: request.ServiceAccountID, VaultName: request.VaultID}
+	if describer, isDescriber := s.config.Handler.(ServiceAccountDescriber); isDescriber {
+		if name, vaultName, isApprovalRequired := describer.DescribeServiceAccountGrant(request); name != "" {
+			description.Name, description.VaultName, description.IsApprovalRequired = name, cmp.Or(vaultName, request.VaultID), isApprovalRequired
+		}
+	}
+	return description
 }
 
 func (s *Server) describeSecrets(references []string) []string {
