@@ -373,6 +373,28 @@ type ItemDetail struct {
 	Icon *ItemIcon `json:"icon,omitempty"`
 }
 
+// ItemVersion is one version of an item in its history, without its values (GetItemVersion has them). UpdatedAt is
+// RFC 3339; UpdatedBy is "You", another member's name or email, or empty when Hisar doesn't know them. ChangedFields
+// names the fields that differ from the next older version this account can open, empty for the oldest one.
+// IsUnavailable: the version is sealed with a vault key this account doesn't hold. IsDeleted: the version is a deletion.
+type ItemVersion struct {
+	Revision      string   `json:"revision"`
+	UpdatedAt     string   `json:"updatedAt"`
+	UpdatedBy     string   `json:"updatedBy"`
+	Title         string   `json:"title"`
+	IsCurrent     bool     `json:"isCurrent"`
+	IsDeleted     bool     `json:"isDeleted"`
+	IsUnavailable bool     `json:"isUnavailable"`
+	ChangedFields []string `json:"changedFields"`
+}
+
+// ItemVersionList is an item's history, newest first. CanRestore: this account may restore a version (an owner or
+// editor of the vault); a reader only views them.
+type ItemVersionList struct {
+	Versions   []ItemVersion `json:"versions"`
+	CanRestore bool          `json:"canRestore"`
+}
+
 // ItemIcon is a preset glyph (an item.IconPresets ID) in one of item.IconColors, or a PNG image (PrepareItemIcon),
 // which wins.
 type ItemIcon struct {

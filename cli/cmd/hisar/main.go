@@ -51,6 +51,7 @@ var commands = []command{
 	{name: "add", argumentUsage: "[-v vault] [--type t]", summary: "add an item; --type is one of " + listItemTypeNames() + " (default login)", withBackend: runAdd},
 	{name: "edit", argumentUsage: "<item> [-v vault]", summary: "edit an item", withBackend: runEdit},
 	{name: "rm", argumentUsage: "<item> [-v vault]", summary: "delete an item", withBackend: runRemove},
+	{name: "history", argumentUsage: "<item> [-v vault] [--show n [--reveal] | --restore n]", summary: "list an item's earlier versions, show one (secrets hidden unless --reveal) or restore one", withBackend: runHistory},
 	{name: "favorite", argumentUsage: "<item> [-v vault]", summary: "add an item to your Favorites, on all your devices (only you see them)", withBackend: runFavorite},
 	{name: "unfavorite", argumentUsage: "<item> [-v vault]", summary: "remove an item from your Favorites", withBackend: runUnfavorite},
 	{name: "import", argumentUsage: "<file> [-v vault] [-format f] [-y]", summary: "import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)", withBackend: runImport},

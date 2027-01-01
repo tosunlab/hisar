@@ -54,6 +54,8 @@ import type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  ItemVersion as BoundItemVersion,
+  ItemVersionList as BoundItemVersionList,
   OneTimeCode,
   Organization as BoundOrganization,
   OrganizationInvitation,
@@ -230,6 +232,24 @@ function normalizeItem(boundItem: BoundItemDetail): ItemDetail {
   };
 }
 
+// ItemVersion is one version in an item's history, without its values; changedFields is never null.
+export interface ItemVersion extends Omit<BoundItemVersion, "changedFields"> {
+  changedFields: string[];
+}
+
+// ItemVersionList is an item's history, newest first; canRestore is false for a reader of the vault.
+export interface ItemVersionList {
+  versions: ItemVersion[];
+  canRestore: boolean;
+}
+
+function normalizeItemVersionList(boundList: BoundItemVersionList): ItemVersionList {
+  return {
+    canRestore: boundList.canRestore,
+    versions: (boundList.versions ?? []).map((version) => ({ ...version, changedFields: version.changedFields ?? [] })),
+  };
+}
+
 // FavoriteItem is one of the user's starred items with the vault it is in; item has no secrets.
 export interface FavoriteItem extends Omit<BoundFavoriteItem, "item"> {
   item: ItemDetail;
@@ -384,6 +404,12 @@ const wailsApi = {
   moveItem: async (vaultID: string, itemID: string, targetVaultID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.MoveItem(vaultID, itemID, targetVaultID)),
   duplicateItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.DuplicateItem(vaultID, itemID)),
+  listItemVersions: async (vaultID: string, itemID: string): Promise<ItemVersionList> =>
+    normalizeItemVersionList(await Service.ListItemVersions(vaultID, itemID)),
+  getItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.GetItemVersion(vaultID, itemID, revision)),
+  restoreItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RestoreItemVersion(vaultID, itemID, revision)),
   // Images cross as base64: prepareItemIcon takes a file's bytes and returns the PNG an item's icon keeps.
   prepareItemIcon: async (imageBase64: string): Promise<string> => (await Service.PrepareItemIcon(imageBase64)) ?? "",
   // getWebsiteIcon returns a login website's icon as base64 PNG, or "" when there is none.

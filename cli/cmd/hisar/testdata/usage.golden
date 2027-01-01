@@ -17,6 +17,7 @@ commands:
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
   rm                 <item> [-v vault]                   delete an item
+  history            <item> [-v vault] [--show n [--reveal] | --restore n] list an item's earlier versions, show one (secrets hidden unless --reveal) or restore one
   favorite           <item> [-v vault]                   add an item to your Favorites, on all your devices (only you see them)
   unfavorite         <item> [-v vault]                   remove an item from your Favorites
   import             <file> [-v vault] [-format f] [-y]  import a Hisar export, a 1Password, Bitwarden, LastPass or browser CSV export, or a .env file (--item, --keys, --dry-run)

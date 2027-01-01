@@ -325,6 +325,21 @@ func (hisar *Hisar) GetItem(vaultID, itemID string) (string, error) {
 	return encodeJSON(hisar.service.GetItem(vaultID, itemID))
 }
 
+// ListAllItemVersion returns the item's history as an app.ItemVersionList in JSON, newest first, without values.
+func (hisar *Hisar) ListAllItemVersion(vaultID, itemID string) (string, error) {
+	return encodeJSON(hisar.service.ListItemVersions(vaultID, itemID))
+}
+
+// GetItemVersion returns one version of the item as an app.ItemDetail in JSON.
+func (hisar *Hisar) GetItemVersion(vaultID, itemID, revision string) (string, error) {
+	return encodeJSON(hisar.service.GetItemVersion(vaultID, itemID, revision))
+}
+
+// RestoreItemVersion saves a version as the item's current version and returns the item as an app.ItemDetail in JSON.
+func (hisar *Hisar) RestoreItemVersion(vaultID, itemID, revision string) (string, error) {
+	return encodeJSON(hisar.service.RestoreItemVersion(vaultID, itemID, revision))
+}
+
 // SaveItem takes and returns a app.ItemDetail as JSON; an empty id creates the item.
 func (hisar *Hisar) SaveItem(vaultID, itemJSON string) (string, error) {
 	var detail app.ItemDetail

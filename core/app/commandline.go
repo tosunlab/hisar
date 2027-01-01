@@ -239,6 +239,8 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 			return nil, err
 		}
 		return nil, s.DeleteItem(request.VaultID, request.ItemID)
+	case cliprotocol.TypeListItemVersion, cliprotocol.TypeGetItemVersion, cliprotocol.TypeRestoreItemVersion:
+		return bridge.answerItemHistory(request)
 	case cliprotocol.TypeImportItem:
 		return s.saveCommandLineImports(request.VaultID, request.ImportedItems, request.ImportScope)
 	case cliprotocol.TypeListFavorite:
@@ -349,6 +351,38 @@ func (bridge *CommandLineBridge) getItem(vaultID, itemID string) (ItemDetail, er
 		return ItemDetail{}, err
 	}
 	return bridge.service.GetItem(vaultID, itemID)
+}
+
+// answerItemHistory answers hisar history: an item's versions, one version's values, or restoring one. The item must
+// exist, so a deleted one's history is never listed here.
+func (bridge *CommandLineBridge) answerItemHistory(request *cliprotocol.Request) (any, error) {
+	s := bridge.service
+	if _, err := bridge.getItem(request.VaultID, request.ItemID); err != nil {
+		return nil, err
+	}
+	if request.Type != cliprotocol.TypeListItemVersion && request.Revision == "" {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "name the version")
+	}
+	switch request.Type {
+	case cliprotocol.TypeGetItemVersion:
+		detail, err := s.GetItemVersion(request.VaultID, request.ItemID, request.Revision)
+		return cliprotocol.ItemResult{Item: convertToCommandLineItem(detail)}, err
+	case cliprotocol.TypeRestoreItemVersion:
+		detail, err := s.RestoreItemVersion(request.VaultID, request.ItemID, request.Revision)
+		return cliprotocol.ItemResult{Item: convertToCommandLineItem(detail)}, err
+	}
+	list, err := s.ListItemVersions(request.VaultID, request.ItemID)
+	if err != nil {
+		return nil, err
+	}
+	result := cliprotocol.ItemVersionListResult{Versions: make([]cliprotocol.ItemVersion, 0, len(list.Versions)), CanRestore: list.CanRestore}
+	for _, version := range list.Versions {
+		result.Versions = append(result.Versions, cliprotocol.ItemVersion{
+			Revision: version.Revision, UpdatedAt: version.UpdatedAt, UpdatedBy: version.UpdatedBy, Title: version.Title,
+			IsCurrent: version.IsCurrent, IsDeleted: version.IsDeleted, IsUnavailable: version.IsUnavailable, ChangedFields: version.ChangedFields,
+		})
+	}
+	return result, nil
 }
 
 func (bridge *CommandLineBridge) saveItem(vaultID string, change *cliprotocol.ItemChange, importScope string) (any, error) {

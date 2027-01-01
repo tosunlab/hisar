@@ -52,6 +52,9 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureItemHistory: items.history lists an item's versions, items.history.get returns one by Request.Revision and
+	// items.history.restore saves it as the current version.
+	FeatureItemHistory = "item-history"
 )
 
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
@@ -59,7 +62,7 @@ const (
 func ListFeatures() []string {
 	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
 	features = append(features, FeatureExportProvenance)
-	features = append(features, FeatureReadIssues)
+	features = append(features, FeatureReadIssues, FeatureItemHistory)
 	return append(features, ListLauncherRequestTypes()...)
 }
 
@@ -102,6 +105,11 @@ const (
 	TypeListDevice    = "devices.list"
 	TypeRevokeDevice  = "devices.revoke"
 	TypeResolveSecret = "secrets.resolve"
+
+	// The item history requests need FeatureItemHistory.
+	TypeListItemVersion    = "items.history"
+	TypeGetItemVersion     = "items.history.get"
+	TypeRestoreItemVersion = "items.history.restore"
 
 	TypeCreateShareLink = "shareLinks.create"
 	TypeListShareLink   = "shareLinks.list"

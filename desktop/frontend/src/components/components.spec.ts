@@ -513,7 +513,7 @@ describe("ItemDetailPanel", () => {
     const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
     expect(wrapper.find('button[aria-label="Delete item"]').exists()).toBe(false);
     await wrapper.find('[data-testid="item-actions"]').trigger("click");
-    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["Duplicate", "Delete…"]);
+    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["History…", "Duplicate", "Delete…"]);
     await wrapper.find('[data-testid="context-menu-delete"]').trigger("click");
     expect(api.deleteItem).not.toHaveBeenCalled();
     expect(wrapper.find('[data-testid="confirm-delete-dialog"]').text()).toContain("Delete “GitHub”?");
@@ -527,16 +527,18 @@ describe("ItemDetailPanel", () => {
     store.allVault = [allTestVault[0], { id: "work", name: "Work", type: "shared", role: "editor", itemCount: 0 }];
     const wrapper = mount(ItemDetailPanel, { props: { canEdit: true, vaultName: "Personal", vaultType: "personal" }, attachTo: document.body });
     await wrapper.find('[data-testid="item-actions"]').trigger("click");
-    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["Duplicate", "Move to…", "Delete…"]);
+    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["History…", "Duplicate", "Move to…", "Delete…"]);
     await wrapper.find('[data-testid="context-menu-move"]').trigger("click");
     expect(wrapper.find('[data-testid="move-item-dialog"]').exists()).toBe(true);
     wrapper.unmount();
   });
 
-  it("hides edit and the ⋯ menu for read-only vaults", () => {
-    const wrapper = mount(ItemDetailPanel, { props: { canEdit: false, vaultName: "Work", vaultType: "shared" } });
+  it("offers only History… in the ⋯ menu of a read-only vault", async () => {
+    const wrapper = mount(ItemDetailPanel, { props: { canEdit: false, vaultName: "Work", vaultType: "shared" }, attachTo: document.body });
     expect(wrapper.findAll("button").map((button) => button.text())).not.toContain("Edit");
-    expect(wrapper.find('[data-testid="item-actions"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="item-actions"]').trigger("click");
+    expect(wrapper.findAll('[role="menuitem"]').map((action) => action.text())).toEqual(["History…"]);
+    wrapper.unmount();
   });
 });
 

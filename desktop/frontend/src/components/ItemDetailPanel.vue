@@ -57,11 +57,12 @@ import MoveItemDialog from "./MoveItemDialog.vue";
 import OneTimeCodeField from "./OneTimeCodeField.vue";
 import PasskeyList from "./PasskeyList.vue";
 import SecretReferenceButton from "./SecretReferenceButton.vue";
+import ItemHistoryDialog from "./ItemHistoryDialog.vue";
 import SharedLinksList from "./SharedLinksList.vue";
 import StrengthMeter from "./StrengthMeter.vue";
 
 // vaultType is the vault's type: personal, shared or organization. Only a shared vault's items say "shared".
-defineProps<{ canEdit: boolean; vaultName: string; vaultType: string }>();
+const props = defineProps<{ canEdit: boolean; vaultName: string; vaultType: string }>();
 
 const shortcutModifier = isMacPlatform() ? "⌘" : "Ctrl+";
 const isPasswordRevealed = ref(false);
@@ -224,16 +225,22 @@ function toggleCustomReveal(index: number): void {
     : [...allRevealedCustomIndex.value, index];
 }
 
-// buildItemMenuActions lists what the ⋯ menu offers, as the item's right-click menu in the list does: Duplicate (not for an
-// SSH key, whose private key stays one), Move to… when another vault takes items, and Delete… last.
+// buildItemMenuActions lists what the ⋯ menu offers: History…, which a reader of the vault gets too, then, as the item's
+// right-click menu in the list does, Duplicate (not for an SSH key, whose private key stays one), Move to… when another
+// vault takes items, and Delete… last.
 function buildItemMenuActions(): ContextMenuAction[] {
   const item = store.selectedItem;
   if (!item) {
     return [];
   }
+  const history: ContextMenuAction = { id: "history", label: "History…", icon: "clock", opensDestination: true, run: () => (store.itemDetailDialog = "history") };
+  if (!props.canEdit) {
+    return [history];
+  }
   const vaultID = store.selectedVaultID;
   const hasMoveTarget = store.allVault.some((vault) => vault.id !== vaultID && vault.role !== "reader");
   const allAction: (ContextMenuAction | null)[] = [
+    history,
     item.category !== sshKeyCategory ? { id: "duplicate", label: "Duplicate", icon: "duplicate", opensDestination: true, run: () => duplicateItem(vaultID, item.id) } : null,
     hasMoveTarget ? { id: "move", label: "Move to…", icon: "move", opensDestination: true, run: () => (store.itemDetailDialog = "move") } : null,
     { id: "delete", label: "Delete…", icon: "trash", isDanger: true, opensDestination: true, run: () => (store.itemDetailDialog = "delete") },
@@ -362,21 +369,19 @@ function maskSecret(secret: string): string {
         <button v-if="isShareable" title="Share with anyone through an end-to-end encrypted link" data-testid="share-link" @click="openItemShareLinkDialog">
           <AppIcon name="link" /> Share link…
         </button>
-        <template v-if="canEdit">
-          <button @click="startEditingItem"><AppIcon name="edit" /> Edit</button>
-          <button
-            class="ghost icon-button"
-            aria-label="Item actions"
-            title="Item actions"
-            aria-haspopup="menu"
-            :aria-expanded="itemMenu !== null"
-            data-testid="item-actions"
-            @pointerdown.stop
-            @click="itemMenu ? (itemMenu = null) : openItemMenu($event)"
-          >
-            <AppIcon name="more" />
-          </button>
-        </template>
+        <button v-if="canEdit" @click="startEditingItem"><AppIcon name="edit" /> Edit</button>
+        <button
+          class="ghost icon-button"
+          aria-label="Item actions"
+          title="Item actions"
+          aria-haspopup="menu"
+          :aria-expanded="itemMenu !== null"
+          data-testid="item-actions"
+          @pointerdown.stop
+          @click="itemMenu ? (itemMenu = null) : openItemMenu($event)"
+        >
+          <AppIcon name="more" />
+        </button>
       </div>
     </header>
 
@@ -739,6 +744,7 @@ function maskSecret(secret: string): string {
       @close="itemMenu = null"
     />
     <MoveItemDialog v-if="store.itemDetailDialog === 'move'" :vault-i-d="store.selectedVaultID" :item-i-d="store.selectedItem.id" :title="store.selectedItem.title" @close="store.itemDetailDialog = null" />
+    <ItemHistoryDialog v-if="store.itemDetailDialog === 'history'" :vault-i-d="store.selectedVaultID" :item-i-d="store.selectedItem.id" :title="store.selectedItem.title" @close="store.itemDetailDialog = null" />
     <ConfirmDeleteDialog v-if="store.itemDetailDialog === 'delete'" :vault-i-d="store.selectedVaultID" :item-i-d="store.selectedItem.id" :title="store.selectedItem.title" @close="store.itemDetailDialog = null" />
   </article>
 </template>
