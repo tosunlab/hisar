@@ -10,6 +10,33 @@ How GitHub Actions tests pull requests, and how `server`, `cli`, `desktop`, `ext
 GitHub Actions runs CI on pull requests, on manual runs (Actions → CI → Run workflow) and on a release that asks for it, never
 on pushes to `main`: a merge was already tested as its pull request. A new push to a pull request cancels its running CI.
 
+## Nightly releases
+
+`.github/workflows/nightly.yml` runs at 00:00 UTC daily from `main` and can also be started manually from `main`. It runs
+exact-commit CI once, then creates dated prereleases for the server, CLI, desktop, browser extension and docs. The server
+and docs images are pushed with dated custom-version tags plus a moving `:nightly` tag; desktop and Firefox nightlies are
+unsigned/unpublished custom builds and do not replace app updates. These prereleases are not published as stable releases.
+
+The same run builds a signed iOS IPA, Android APK and `HisarKit.aar`, then attaches them to the `mobile-nightly-YYYYMMDD`
+prerelease. The iOS IPA uses Ad Hoc provisioning and can only be installed on devices listed in its profiles; builds are
+not uploaded to TestFlight or Google Play. Configure these repository Actions secrets before the first scheduled run:
+
+| Secret | Value |
+|---|---|
+| `IOS_DISTRIBUTION_CERTIFICATE` | Base64-encoded Apple Distribution `.p12` |
+| `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | The `.p12` password |
+| `IOS_HISAR_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for the Hisar app, named `Hisar App Store` |
+| `IOS_HISAR_AUTOFILL_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for AutoFill, named `HisarAutoFill App Store` |
+| `IOS_HISAR_NOTIFICATION_SERVICE_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for notifications, named `HisarNotificationService App Store` |
+| `ANDROID_NIGHTLY_KEYSTORE` | Base64-encoded Android signing keystore |
+| `ANDROID_NIGHTLY_KEY_ALIAS` | The Android keystore alias |
+| `ANDROID_NIGHTLY_KEYSTORE_PASSWORD` | The Android keystore password |
+| `ANDROID_NIGHTLY_KEY_PASSWORD` | The Android signing-key password |
+
+Each iOS profile must include the nightly test devices and match the production bundle IDs, app group, keychain group and
+push entitlements. The Android keystore must be the signing key for the installed package identity. The existing
+`RELEASE_DEPLOY_KEY` is also needed to create the dated tags under the repository tag ruleset.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` (Linux runners): gofmt, vet and all Go tests against Postgres (failing on any skipped test except the
@@ -140,7 +167,9 @@ refuses a working tree with changes, rebuilds HisarKit, archives, checks both ve
 `mobile/build/ios-release/X.Y.Z/Hisar.ipa`. Upload it with Transporter (or open the archive in Xcode's Organizer → Distribute
 App), then push the tag the script prints. An archive made from Xcode's Product → Archive fails on purpose: the Hisar target
 refuses an archive without the script's `HISAR_RELEASE_VERSIONED=YES`, so no build reaches App Store Connect with a number
-typed by hand.
+typed by hand. The nightly workflow uses `scripts/package-ios.sh nightly <YYYYMMDD>` to export a separately signed Ad Hoc IPA
+with the current iOS release version and that day's build number; it does not create an `ios-*` tag or upload to App Store
+Connect.
 
 A failed run continues with Re-run failed jobs; a new run refuses the tag it already pushed. Actions → Publish → Run workflow
 publishes an existing prerelease by hand, through the same approval and attestation verification. Old prereleases without

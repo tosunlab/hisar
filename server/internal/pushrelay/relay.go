@@ -23,8 +23,15 @@ var ErrUnregistered = errors.New("pushrelay: the push service no longer knows th
 
 const (
 	maximumBodyBytes = 8 << 10
-	// pushInterval is the least time between two pushes of one kind to one phone; more in that time say nothing new.
+	// pushInterval is the least time between two sharing or security pushes to one phone; more in that time say nothing
+	// new.
 	pushInterval = 30 * time.Second
+	// Each approval push is its own request (an SSH key use, a commit signature, a command), and they come in bursts: a
+	// git push asks for a fetch, a signature and a push within seconds. So approvals get a burst of their own and then
+	// one every approvalPushInterval, enough for the user's own work while still bounding what a sender can make a phone
+	// ring. Dropping them instead left the user with one notification for several waiting requests.
+	approvalPushInterval = 5 * time.Second
+	approvalPushBurst    = 10
 )
 
 // Sender delivers a push of a kind to one push service token, with payload, the details encrypted to the phone, when
@@ -34,26 +41,37 @@ type Sender interface {
 }
 
 type Relay struct {
-	sealer          *Sealer
-	allSender       map[apitypes.PushPlatform]Sender
-	pushLimiter     *ratelimit.Limiter
-	registerLimiter *ratelimit.Limiter
+	sealer              *Sealer
+	allSender           map[apitypes.PushPlatform]Sender
+	pushLimiter         *ratelimit.Limiter
+	approvalPushLimiter *ratelimit.Limiter
+	registerLimiter     *ratelimit.Limiter
 }
 
 // NewRelay serves the platforms it has a sender for; a phone of another platform cannot register.
 func NewRelay(sealer *Sealer, allSender map[apitypes.PushPlatform]Sender) *Relay {
 	return &Relay{
-		sealer:          sealer,
-		allSender:       allSender,
-		pushLimiter:     ratelimit.New(rate.Every(pushInterval), 1),
-		registerLimiter: ratelimit.New(rate.Every(2*time.Second), 30),
+		sealer:              sealer,
+		allSender:           allSender,
+		pushLimiter:         ratelimit.New(rate.Every(pushInterval), 1),
+		approvalPushLimiter: ratelimit.New(rate.Every(approvalPushInterval), approvalPushBurst),
+		registerLimiter:     ratelimit.New(rate.Every(2*time.Second), 30),
 	}
 }
 
 // Maintain lets the limiters forget keys that have been quiet; the command calls it every minute.
 func (relay *Relay) Maintain() {
 	relay.pushLimiter.Maintain()
+	relay.approvalPushLimiter.Maintain()
 	relay.registerLimiter.Maintain()
+}
+
+// getPushLimiter returns the limiter for a kind of push: approvals have their own, with a burst.
+func (relay *Relay) getPushLimiter(kind apitypes.PushKind) *ratelimit.Limiter {
+	if kind == apitypes.PushKindApproval {
+		return relay.approvalPushLimiter
+	}
+	return relay.pushLimiter
 }
 
 func (relay *Relay) Handler() http.Handler {
@@ -118,7 +136,7 @@ func (relay *Relay) handlePush(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	handleHash := sha256.Sum256([]byte(token))
-	if !relay.pushLimiter.Allow(hex.EncodeToString(handleHash[:16]) + "/" + string(body.Kind)) {
+	if !relay.getPushLimiter(body.Kind).Allow(hex.EncodeToString(handleHash[:16]) + "/" + string(body.Kind)) {
 		writer.WriteHeader(http.StatusAccepted)
 		return
 	}

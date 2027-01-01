@@ -8,8 +8,8 @@
 # HisarKit, core/, the server, the CLI or the Makefile does not run them (the Go job tests HisarKit, and a release runs every
 # job).
 
-releasePaths=(.github/workflows/release.yml .github/workflows/publish.yml scripts/release-evidence.py
-  scripts/check-release-files.sh scripts/check-build-images.py)
+releasePaths=(.github/workflows/release.yml .github/workflows/nightly.yml .github/workflows/publish.yml
+  scripts/plan-nightly-releases.sh scripts/release-evidence.py scripts/check-release-files.sh scripts/check-build-images.py)
 sharedGoPaths=(core/ go.work go.work.sum scripts/go-toolchain.sh)
 serverPaths=(server/ admin/ deploy/Dockerfile .dockerignore .github/workflows/release-server.yml "${releasePaths[@]}" "${sharedGoPaths[@]}")
 cliPaths=(cli/ scripts/package-cli-release.sh .github/workflows/release-cli.yml "${releasePaths[@]}" "${sharedGoPaths[@]}")
@@ -18,10 +18,11 @@ desktopPaths=(desktop/ cli/ omp/ scripts/download-sparkle.sh scripts/get-build-n
   scripts/desktop-keychain-entitlements.py scripts/test-desktop-keychain-entitlements.py scripts/test-emergency-kit-qr.swift
   scripts/sign-desktop-app.sh scripts/stage-omp-plugin.sh scripts/test-desktop-linux-package.sh scripts/test-download-sparkle.sh
   scripts/test-secret-clipboard.sh scripts/test-agent-sign-in-linux.sh
-  .github/workflows/release-desktop.yml "${releasePaths[@]}" "${sharedGoPaths[@]}")
+  .github/workflows/release-desktop.yml .github/workflows/macos.yml "${releasePaths[@]}" "${sharedGoPaths[@]}")
 # The phone UI tests' own scripts and helpers, which both phones' tests run.
 phoneTestPaths=(mobile/fast-test-kdf.sh mobile/cmd/ scripts/ui-test-partner.sh scripts/ui-test-parts.sh)
-mobilePaths=(mobile/ios/ mobile/build-framework.sh scripts/test-ios-ui.sh "${phoneTestPaths[@]}")
+mobilePaths=(mobile/ios/ mobile/build-framework.sh scripts/package-ios.sh scripts/test-ios-ui.sh .github/workflows/macos.yml
+  "${phoneTestPaths[@]}")
 androidPaths=(mobile/android/ mobile/build-android-aar.sh scripts/install-android-sdk.sh scripts/test-android-ui.sh
   "${phoneTestPaths[@]}")
 extensionPaths=(extension/ .github/workflows/release-extension.yml "${releasePaths[@]}")

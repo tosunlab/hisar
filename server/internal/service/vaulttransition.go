@@ -12,6 +12,8 @@ import (
 
 func convertTransitionError(err error) error {
 	switch {
+	case errors.Is(err, store.ErrAttachmentBudget):
+		return err
 	case store.IsResourceBudget(err):
 		return newError(KindInvalid, "the vault's encrypted history storage budget is full")
 	case errors.Is(err, store.ErrKeyGenerationMissing):

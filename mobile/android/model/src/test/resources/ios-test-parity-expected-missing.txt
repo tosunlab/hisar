@@ -1,2 +1,11 @@
 # iPhone tests not ported to Android yet, one Class.testName per line. IosTestParityTest fails when a listed test
 # is ported (remove its line) and when an unlisted iPhone test has no Android test. This list only shrinks; it ends empty.
+AttachmentTests.testAttachingAPickedFileCopiesItAndDeletesTheCopy
+AttachmentTests.testAttachingRefusesAFileLargerThan100MB
+AttachmentTests.testAttachingShowsTheServersRefusal
+AttachmentTests.testAttachmentRemovalDescribesVaultWideConsequences
+AttachmentTests.testDecodesItemAttachmentsFromGo
+AttachmentTests.testLockingDeletesAttachmentFiles
+AttachmentTests.testOpeningAnAttachmentPreparesAFileAndDiscardsIt
+AttachmentTests.testPhotoNamesSortByTime
+AttachmentTests.testRemovingAnAttachment

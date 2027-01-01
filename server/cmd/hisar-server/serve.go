@@ -65,6 +65,11 @@ func pruneOldRecords(ctx context.Context, database *store.Store, server *api.Ser
 		} else if pruned > 0 {
 			log.Printf("pruned %d history entries", pruned)
 		}
+		if pruned, err := database.PruneIncompleteAttachments(ctx, 24*time.Hour); err != nil {
+			log.Printf("prune incomplete attachments: %v", err)
+		} else if pruned > 0 {
+			log.Printf("pruned %d incomplete attachments", pruned)
+		}
 		if pruned, err := database.PruneAudit(ctx, retention.Audit.Duration()); err != nil {
 			log.Printf("prune audit log: %v", err)
 		} else if pruned > 0 {

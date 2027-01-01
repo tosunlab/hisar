@@ -30,6 +30,11 @@ type Request struct {
 	ShareLinkID    string           `json:"shareLinkID,omitempty"`
 	VaultDeletion  *VaultDeletion   `json:"vaultDeletion,omitempty"`
 	Export         *ExportChange    `json:"export,omitempty"`
+	// AttachmentID, Offset and Data are for the attachment requests: attachments.read reads from Offset, a multiple of
+	// 64 KiB; attachments.add attaches Data, named Name.
+	AttachmentID string `json:"attachmentID,omitempty"`
+	Offset       int64  `json:"offset,omitempty"`
+	Data         []byte `json:"data,omitempty"`
 
 	AgentName        string `json:"agentName,omitempty"`
 	AgentTitle       string `json:"agentTitle,omitempty"`

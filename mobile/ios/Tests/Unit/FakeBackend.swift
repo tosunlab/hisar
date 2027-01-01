@@ -29,6 +29,11 @@ class FakeBackend: VaultBackend {
     var peopleErrorMessage: String?
     var cancelShareInvitationErrorMessage: String?
     var deletePasskeyErrorMessage: String?
+    /// Refuses attachment uploads with this message, as the server does for a full vault.
+    var addAttachmentErrorMessage: String?
+    /// The content of each attachment, as the server would keep it.
+    var allAttachmentContentByID: [String: Data] = [:]
+    var attachmentProgressHandler: ((AttachmentProgress) -> Void)?
     var moveErrorMessage: String?
     var listItemErrorMessage: String?
     var isBiometricAvailable = true
@@ -751,6 +756,13 @@ class FakeBackend: VaultBackend {
         return String(repeating: isSymbolIncluded ? "!" : (isDigitIncluded ? "1" : "a"), count: length)
     }
 
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase {
+        record("generatePassphrase")
+        var allWord = Array(repeating: isCapitalized ? "Word" : "word", count: wordCount)
+        if isNumberIncluded { allWord[0] += "7" }
+        return GeneratedPassphrase(passphrase: allWord.joined(separator: separator == "digit" ? "4" : separator), entropyBits: Double(wordCount) * 12.925)
+    }
+
     func ratePassword(_ password: String) throws -> PasswordStrength {
         record("ratePassword")
         return rateMasterPassword(password).strength
@@ -886,6 +898,43 @@ extension FakeBackend {
         allPasskey.removeAll { $0.credentialID == credentialID }
         replaceItem(vaultID: vaultID, item: item)
         return item
+    }
+
+    func addAttachment(vaultID: String, itemID: String, fileURL: URL, name: String) throws -> ItemDetail {
+        record("addAttachment")
+        if let addAttachmentErrorMessage { throw BackendError(message: addAttachmentErrorMessage) }
+        var item = try getItem(vaultID: vaultID, itemID: itemID)
+        let content = try Data(contentsOf: fileURL)
+        let attachment = ItemAttachment(id: UUID().uuidString, name: name, size: Int64(content.count), createdAt: "2026-12-01T09:00:00Z")
+        attachmentProgressHandler?(AttachmentProgress(vaultID: vaultID, itemID: itemID, attachmentID: "", name: name, direction: "upload", done: attachment.size, total: attachment.size))
+        allAttachmentContentByID[attachment.id] = content
+        item.allAttachment.append(attachment)
+        replaceItem(vaultID: vaultID, item: item)
+        return item
+    }
+
+    func saveAttachment(vaultID: String, itemID: String, attachmentID: String, directory: URL) throws -> URL {
+        record("saveAttachment")
+        let item = try getItem(vaultID: vaultID, itemID: itemID)
+        guard let attachment = item.allAttachment.first(where: { $0.id == attachmentID }), let content = allAttachmentContentByID[attachmentID] else {
+            throw BackendError(message: "Attachment not found")
+        }
+        let fileURL = directory.appendingPathComponent(attachment.name)
+        try content.write(to: fileURL)
+        return fileURL
+    }
+
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String) throws -> ItemDetail {
+        record("removeAttachment")
+        var item = try getItem(vaultID: vaultID, itemID: itemID)
+        item.allAttachment.removeAll { $0.id == attachmentID }
+        allAttachmentContentByID[attachmentID] = nil
+        replaceItem(vaultID: vaultID, item: item)
+        return item
+    }
+
+    func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?) {
+        attachmentProgressHandler = handler
     }
 }
 

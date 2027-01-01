@@ -6,6 +6,8 @@ final class HisarKitBackend: VaultBackend {
     private let hisar: HisarkitHisar
     private let biometryName: String
     private let allRetainedAdapter: [AnyObject]
+    /// Kept while HisarKit holds it as its attachment progress listener.
+    private var attachmentProgressRelay: AttachmentProgressRelay?
     #if DEBUG
     private let browseFailureLock = NSLock()
     private var browseFailureCalls: [String: Int] = [:]
@@ -456,6 +458,10 @@ final class HisarKitBackend: VaultBackend {
         try callReturningText { hisar.generatePassword(length, isDigitIncluded: isDigitIncluded, isSymbolIncluded: isSymbolIncluded, error: $0) }
     }
 
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase {
+        try decode(GeneratedPassphrase.self, from: callReturningText { hisar.generatePassphrase(wordCount, separator: separator, isCapitalized: isCapitalized, isNumberIncluded: isNumberIncluded, error: $0) })
+    }
+
     func ratePassword(_ password: String) throws -> PasswordStrength {
         try decode(PasswordStrength.self, from: callReturningText { hisar.ratePassword(password, error: $0) })
     }
@@ -527,6 +533,30 @@ final class HisarKitBackend: VaultBackend {
 
     func deletePasskey(vaultID: String, itemID: String, credentialID: String) throws -> ItemDetail {
         try decode(ItemDetail.self, from: callReturningText { hisar.deletePasskey(vaultID, itemID: itemID, credentialID: credentialID, error: $0) })
+    }
+
+    func addAttachment(vaultID: String, itemID: String, fileURL: URL, name: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.addAttachment(fromFile: vaultID, itemID: itemID, path: fileURL.path, name: name, error: $0) })
+    }
+
+    func saveAttachment(vaultID: String, itemID: String, attachmentID: String, directory: URL) throws -> URL {
+        let path = try callReturningText { hisar.saveAttachment(toDirectory: vaultID, itemID: itemID, attachmentID: attachmentID, directory: directory.path, error: $0) }
+        return URL(fileURLWithPath: path)
+    }
+
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.removeAttachment(vaultID, itemID: itemID, attachmentID: attachmentID, error: $0) })
+    }
+
+    func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?) {
+        guard let handler else {
+            attachmentProgressRelay = nil
+            hisar.setAttachmentProgressListener(nil)
+            return
+        }
+        let relay = AttachmentProgressRelay(handler: handler)
+        attachmentProgressRelay = relay
+        hisar.setAttachmentProgressListener(relay)
     }
 
     func listAllPendingApproval() throws -> [PhoneApproval] {
@@ -678,5 +708,19 @@ final class HisarKitBackend: VaultBackend {
 
     func setTheme(_ theme: VaultTheme) throws -> VaultTheme {
         try decode(VaultTheme.self, from: callReturningText { hisar.setTheme(theme.appearance.rawValue, color: theme.color.rawValue, error: $0) })
+    }
+}
+
+/// Decodes HisarKit's attachment progress and hands it to the app model.
+final class AttachmentProgressRelay: NSObject, HisarkitAttachmentProgressListenerProtocol {
+    private let handler: (AttachmentProgress) -> Void
+
+    init(handler: @escaping (AttachmentProgress) -> Void) {
+        self.handler = handler
+    }
+
+    func onAttachmentProgress(_ progressJSON: String?) {
+        guard let progressJSON, let progress = try? JSONDecoder().decode(AttachmentProgress.self, from: Data(progressJSON.utf8)) else { return }
+        handler(progress)
     }
 }

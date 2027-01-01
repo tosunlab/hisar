@@ -145,6 +145,10 @@ final class HisarKitBackendTests: XCTestCase {
         let backend = try HisarKitBackend(stateDirectory: stateDirectory, secretKeyStore: KeychainSecretKeyStore(service: "com.tryhisar.hisar.tests.go", accessGroup: nil), biometric: nil, clipboard: nil, eventListener: nil)
         XCTAssertEqual(backend.getStatus().state, VaultStatus.stateSignedOut)
         XCTAssertEqual(try backend.generatePassword(length: 30, isDigitIncluded: true, isSymbolIncluded: false).count, 30)
+        let passphrase = try backend.generatePassphrase(wordCount: 6, separator: " ", isCapitalized: false, isNumberIncluded: false)
+        XCTAssertEqual(passphrase.passphrase.split(separator: " ").count, 6)
+        XCTAssertEqual(passphrase.entropyBits, 6 * log2(7776), accuracy: 0.000001)
+        XCTAssertThrowsError(try backend.generatePassphrase(wordCount: 2, separator: "-", isCapitalized: false, isNumberIncluded: false))
         XCTAssertThrowsError(try backend.listAllVault()) { error in
             XCTAssertFalse(describeError(error).isEmpty)
             XCTAssertEqual(describeError(error).first?.isUppercase, true)

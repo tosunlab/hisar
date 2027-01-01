@@ -222,6 +222,7 @@ Sign-out removes the active account's local data, not separately protected unfin
 | "No favorites yet" · "Star an item with ★ or ⌘D to keep it here, across all your vaults and devices. Only you see your favorites." (Mac) · "Star an item to keep it here, on all your devices. Only you see your favorites." (Android) · "No favorites yet. Add one with: hisar favorite \<item> [-v vault]" (CLI) | Shared favorites, favorites for the vault |
 | Search all items · Search Hisar · Find items in every vault. (iPhone empty-state description only) | Logins, keys and notes |
 | Offline. Showing items saved on this iPhone; changes need a connection. (iPhone) · Offline. Showing items saved on this device; changes need a connection. (Android) | Destination-specific offline wording |
+| Attachments (the item's section) · Attach a file… · Choose file… · Choose photo… (iPhone) · File attached (Mac) · File attached. (iPhone) · Attachment removed · Remove attachment · "Remove \<name>?" with the Delete item consequence sentences · "Files of up to 100 MB, encrypted like the rest of the item." · Show in Finder (Mac; Show in folder on Linux) | Documents, files (as the section name), Upload, Delete file |
 
 The one-time code setup and failure copy is shared across the apps.
 

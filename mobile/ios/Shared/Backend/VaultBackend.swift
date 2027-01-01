@@ -102,6 +102,7 @@ protocol VaultBackend: AnyObject {
     func getOneTimeCodeForService(vaultID: String, itemID: String, serviceIdentifier: String) throws -> OneTimeCode
     func copyField(vaultID: String, itemID: String, fieldName: String) throws
     func generatePassword(length: Int, isDigitIncluded: Bool, isSymbolIncluded: Bool) throws -> String
+    func generatePassphrase(wordCount: Int, separator: String, isCapitalized: Bool, isNumberIncluded: Bool) throws -> GeneratedPassphrase
     func ratePassword(_ password: String) throws -> PasswordStrength
     func checkMasterPassword(_ password: String) throws -> MasterPasswordFeedback
     func listAllLoginForService(serviceIdentifier: String) throws -> [LoginMatch]
@@ -113,6 +114,13 @@ protocol VaultBackend: AnyObject {
     func assertPasskey(relyingPartyID: String, credentialID: Data, clientDataHash: Data, userVerification: String) throws -> PasskeyAssertionResult
     func cancelPasskeyCeremonies()
     func deletePasskey(vaultID: String, itemID: String, credentialID: String) throws -> ItemDetail
+    /// Attaches the file at fileURL, a temporary copy the app made of what the user picked, named name.
+    func addAttachment(vaultID: String, itemID: String, fileURL: URL, name: String) throws -> ItemDetail
+    /// Downloads and verifies the attachment into directory, a temporary directory of the app's own, and returns the file.
+    func saveAttachment(vaultID: String, itemID: String, attachmentID: String, directory: URL) throws -> URL
+    func removeAttachment(vaultID: String, itemID: String, attachmentID: String) throws -> ItemDetail
+    /// Reports attachment uploads and downloads as they go, on the transfer's thread; nil stops reporting.
+    func setAttachmentProgressHandler(_ handler: ((AttachmentProgress) -> Void)?)
     func listAllPendingApproval() throws -> [PhoneApproval]
     func approveApproval(requestID: String, isRemembered: Bool) throws
     func approveApprovalWithPassword(requestID: String, password: String, isRemembered: Bool) throws

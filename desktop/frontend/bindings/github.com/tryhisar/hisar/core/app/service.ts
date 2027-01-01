@@ -16,6 +16,9 @@ import * as item$0 from "../item/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as session$0 from "../session/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as watchtower$0 from "../watchtower/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -54,6 +57,14 @@ export function AcknowledgePendingRecovery(operationID: string, password: string
  */
 export function AddAndroidApp(vaultID: string, itemID: string, packageName: string, certificateSHA256: string): $CancellablePromise<$models.ItemDetail> {
     return $Call.ByID(2124397642, vaultID, itemID, packageName, certificateSHA256);
+}
+
+/**
+ * AddAttachment asks for a file in a native dialog and attaches it to the item; the item is returned unchanged when the
+ * user cancels.
+ */
+export function AddAttachment(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(498154325, vaultID, itemID);
 }
 
 /**
@@ -305,8 +316,8 @@ export function DismissSignedOutReason(): $CancellablePromise<$models.Status> {
 }
 
 /**
- * DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys: one
- * passkey can't live in two items. An SSH key is not duplicated; a key is generated or imported.
+ * DuplicateItem saves a copy of an item in its vault, titled "<title> copy", with everything but its passkeys and
+ * attachments: one passkey can't live in two items, and an attachment's chunks are bound to its item. An SSH key is not duplicated; a key is generated or imported.
  */
 export function DuplicateItem(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
     return $Call.ByID(4159498617, vaultID, itemID);
@@ -348,6 +359,13 @@ export function ForgetAgentHost(path: string, teamID: string): $CancellablePromi
  */
 export function ForgetNewAccountSecretKey(): $CancellablePromise<void> {
     return $Call.ByID(727937916);
+}
+
+/**
+ * GeneratePassphrase returns a passphrase of random words from the EFF large wordlist and its entropy in bits.
+ */
+export function GeneratePassphrase(config: $models.PassphraseConfig): $CancellablePromise<$models.GeneratedPassphrase> {
+    return $Call.ByID(1126325954, config);
 }
 
 export function GeneratePassword(config: $models.PasswordConfig): $CancellablePromise<string> {
@@ -397,6 +415,15 @@ export function GetOneTimeCode(vaultID: string, itemID: string): $CancellablePro
  */
 export function GetOrganization(organizationID: string): $CancellablePromise<$models.Organization> {
     return $Call.ByID(3339834708, organizationID);
+}
+
+/**
+ * GetPasswordHealth reports the reused, weak and, when this device allows the check, breached passwords, and the
+ * expired or soon-expiring cards and API credentials, in every vault the user can open. It reads the items on the
+ * device; the report names items and never carries a password.
+ */
+export function GetPasswordHealth(): $CancellablePromise<watchtower$0.Report> {
+    return $Call.ByID(2496887864);
 }
 
 export function GetPushSettings(): $CancellablePromise<$models.PushSettings> {
@@ -472,6 +499,13 @@ export function InvitePerson(email: string): $CancellablePromise<void> {
  */
 export function InviteToOrganization(organizationID: string, email: string, role: string): $CancellablePromise<void> {
     return $Call.ByID(1200749882, organizationID, email, role);
+}
+
+/**
+ * IsBreachCheckEnabled reports whether Password health checks passwords against known breaches on this device.
+ */
+export function IsBreachCheckEnabled(): $CancellablePromise<boolean> {
+    return $Call.ByID(3549944069);
 }
 
 /**
@@ -711,6 +745,14 @@ export function RemoveAndroidApp(vaultID: string, itemID: string, packageName: s
 }
 
 /**
+ * RemoveAttachment saves the item without the attachment, then deletes the file from the server. A deletion that fails
+ * leaves the file on the server, unreachable, until the item is deleted.
+ */
+export function RemoveAttachment(vaultID: string, itemID: string, attachmentID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(1443488596, vaultID, itemID, attachmentID);
+}
+
+/**
  * RemoveOrganizationMember removes someone from the organization and its teams; they lose its vaults, which the
  * owners' apps then rotate.
  */
@@ -798,6 +840,14 @@ export function RevealNewAccountSecretKey(): $CancellablePromise<$models.Reveale
 }
 
 /**
+ * RevealSavedAttachment shows, in Finder or the file manager, a file SaveAttachment saved in this run of the app; any
+ * other path is refused, so the UI can't have the app open folders it names.
+ */
+export function RevealSavedAttachment(path: string): $CancellablePromise<void> {
+    return $Call.ByID(1031345570, path);
+}
+
+/**
  * RevealSecretKey verifies the current master password without writing an Emergency Kit.
  */
 export function RevealSecretKey(password: string): $CancellablePromise<$models.RevealedSecretKey> {
@@ -829,6 +879,13 @@ export function RevokeDevice(deviceID: string): $CancellablePromise<void> {
 
 export function RevokeShareLink(shareLinkID: string): $CancellablePromise<void> {
     return $Call.ByID(1741108974, shareLinkID);
+}
+
+/**
+ * SaveAttachment asks where to save the attachment in a native dialog and saves it there; "" when the user cancels.
+ */
+export function SaveAttachment(vaultID: string, itemID: string, attachmentID: string): $CancellablePromise<string> {
+    return $Call.ByID(3975825329, vaultID, itemID, attachmentID);
 }
 
 /**
@@ -882,6 +939,14 @@ export function SetAlwaysAgentAccessWhileLocked(isEnabled: boolean): $Cancellabl
  */
 export function SetAutoLock(seconds: number): $CancellablePromise<$models.Status> {
     return $Call.ByID(3070118267, seconds);
+}
+
+/**
+ * SetBreachCheckEnabled turns the breach check on or off for this device. When on, Password health sends the first
+ * five characters of each password's SHA-1 hash to haveibeenpwned.com; never a password or a whole hash.
+ */
+export function SetBreachCheckEnabled(isEnabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1369895067, isEnabled);
 }
 
 /**

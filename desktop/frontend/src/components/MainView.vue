@@ -98,6 +98,8 @@ import OrganizationBanner from "./OrganizationBanner.vue";
 import RemovedVaultBanner from "./RemovedVaultBanner.vue";
 import SharedLinksPanel from "./SharedLinksPanel.vue";
 import RecentlyDeletedPanel from "./RecentlyDeletedPanel.vue";
+import PasswordHealthPanel from "./PasswordHealthPanel.vue";
+import { openPasswordHealth, passwordHealth } from "../passwordHealth";
 import ShareLinkDialog from "./ShareLinkDialog.vue";
 import SSHKeyForm from "./SSHKeyForm.vue";
 import VaultDialog from "./VaultDialog.vue";
@@ -690,6 +692,12 @@ onBeforeUnmount(() => {
           <span v-if="store.allShareLink.length > 0" class="vault-count">{{ store.allShareLink.length }}</span>
         </button>
       </nav>
+      <nav aria-label="Password health" class="health-nav">
+        <button class="vault" :class="{ selected: passwordHealth.isOpen }" data-testid="open-password-health" @click="openPasswordHealth">
+          <AppIcon name="shield" />
+          <span class="vault-name">Password health</span>
+        </button>
+      </nav>
 
       </div>
       <div v-if="store.status.isOffline" class="offline" role="status" data-testid="offline-notice">
@@ -935,6 +943,7 @@ onBeforeUnmount(() => {
     <CommitSigningSetupDialog v-if="store.isCommitSigningSetupOpen" />
     <SharedLinksPanel v-if="store.isShareLinksOpen" />
     <RecentlyDeletedPanel v-if="store.recentlyDeletedVaultID" />
+    <PasswordHealthPanel v-if="passwordHealth.isOpen" />
     <VaultDialog v-if="store.vaultDialog" :key="`${store.vaultDialog.mode}-${store.vaultDialog.actions.vault.id}`" :dialog="store.vaultDialog" />
     <VaultMenu v-if="vaultMenu && vaultMenuVault" :vault="vaultMenuVault" :x="vaultMenu.x" :y="vaultMenu.y" :invoker="vaultMenu.invoker" @close="vaultMenu = null" />
     <ContextMenu
@@ -1041,6 +1050,10 @@ onBeforeUnmount(() => {
 .sharing-nav,
 .tags-nav {
   margin-top: 14px;
+}
+
+.health-nav {
+  margin-top: 2px;
 }
 
 .tag-filter {

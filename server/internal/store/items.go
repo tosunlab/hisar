@@ -253,6 +253,10 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 			return err
 		}
 
+		// The attachments go first, so the tombstone does not delete them.
+		if err := moveItemAttachments(ctx, transaction, move.SourceVaultID, move.TargetVaultID, []string{itemID}); err != nil {
+			return err
+		}
 		for _, write := range []struct {
 			vaultID string
 			item    *Item
@@ -289,6 +293,11 @@ func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, 
 	}
 	if err := transaction.QueryRow(ctx, `UPDATE vaults SET seq = seq + 1 WHERE id = $1 RETURNING seq`, vaultID).Scan(&item.Seq); err != nil {
 		return err
+	}
+	if item.Deleted {
+		if err := deleteItemAttachments(ctx, transaction, vaultID, item.ID); err != nil {
+			return err
+		}
 	}
 	err = transaction.QueryRow(ctx, `
 		INSERT INTO items (vault_id, id, revision, seq, deleted, overview, details, updated_by)

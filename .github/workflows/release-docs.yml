@@ -1,7 +1,8 @@
 name: Release docs image
 
-# Called by the Release workflow with a docs-<version> tag: builds and pushes the image as :<version> and :sha-<commit>.
-# The Release workflow creates the GitHub prerelease. Running it by hand on a branch pushes only :sha-<commit>.
+# Called by the Release workflow with a docs-<version> tag: builds and pushes the image as :<version> and :sha-<commit>,
+# and also :nightly for nightly versions. The Release workflow creates the GitHub prerelease. Running it by hand on a branch
+# pushes only :sha-<commit>.
 on:
   workflow_call:
     inputs:
@@ -60,12 +61,16 @@ jobs:
         run: |
           commit=$(git rev-parse HEAD)
           allImageTag="$DOCS_IMAGE:sha-$(git rev-parse --short=8 HEAD)"
-          if [ -n "$TAG" ]; then allImageTag="$allImageTag,$DOCS_IMAGE:${TAG#docs-}"; fi
+          if [ -n "$TAG" ]; then
+            version="${TAG#docs-}"
+            allImageTag="$allImageTag,$DOCS_IMAGE:$version"
+            case "$version" in *-nightly.*) allImageTag="$allImageTag,$DOCS_IMAGE:nightly" ;; esac
+          fi
           {
             echo "commit=$commit"
             echo "allImageTag=$allImageTag"
           } >> "$GITHUB_OUTPUT"
-      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -87,7 +92,7 @@ jobs:
             org.opencontainers.image.revision=${{ steps.imageTag.outputs.commit }}
             org.opencontainers.image.title=hisar-docs
       - name: Attest the multiarchitecture image index
-        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3.0.0
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.DOCS_IMAGE }}
           subject-digest: ${{ steps.build.outputs.digest }}
