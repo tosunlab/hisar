@@ -149,6 +149,9 @@ secrets from its environment, `hisar run` is better, because it writes nothing.
 Inside a coding agent, `hisar inject` follows the agent's reveal rules, as `hisar read` does: one reference per template, asked
 for unless a reveal grant covers it. The omp plugin blocks `hisar inject` without `-o`.
 
+Without the Hisar app (standalone), `hisar inject` asks for the master password like `hisar read`. When stdin is not a terminal,
+the password is its first line, so give the template with `-i` there.
+
 ## Discover objects before selecting them
 
 `hisar vaults` lists vault IDs, types, and your roles without revealing item values.

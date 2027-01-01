@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/tryhisar/hisar/core/cliprotocol"
+	"github.com/tryhisar/hisar/core/crypt"
+	"github.com/tryhisar/hisar/core/localstate"
 )
 
 const (
@@ -328,6 +331,53 @@ func TestInjectSecretsLeavesTheOutputAloneWhenResolvingFails(t *testing.T) {
 		t.Errorf("content %q", content)
 	}
 	if files := listFiles(t, directory); !slices.Equal(files, []string{"config.tmpl", "config.yml"}) {
+		t.Errorf("files %v", files)
+	}
+}
+
+// useStandaloneAccount signs hisar in standalone to a server that is not there, so a command gets as far as the master
+// password and the sign-in.
+func useStandaloneAccount(t *testing.T) {
+	t.Helper()
+	statePath := filepath.Join(t.TempDir(), "state.json")
+	t.Setenv("HISAR_STATE", statePath)
+	state, err := localstate.Load(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Server, state.Email, state.AccountID, state.Token = "http://127.0.0.1:1", "a@example.com", "ABC123", "token"
+	if err := state.Save(); err != nil {
+		t.Fatal(err)
+	}
+	secretKey, _ := crypt.GenerateSecretKey("ABC123")
+	t.Setenv("HISAR_SECRET_KEY", secretKey.Encode())
+}
+
+// TestStandaloneInjectNeedsTheTemplateInAFile: standalone, stdin carries the master password, so a template there leaves
+// none; hisar says so instead of failing on EOF, and writes nothing.
+func TestStandaloneInjectNeedsTheTemplateInAFile(t *testing.T) {
+	useStandaloneAccount(t)
+	outputPath := filepath.Join(t.TempDir(), ".env")
+	_, _, err := runCapturingOutput(t, true, "TOKEN={{ hisar://Personal/GitHub/API%20token }}\n", "inject", "-o", outputPath)
+	if err == nil || !strings.Contains(err.Error(), "give the template with -i") {
+		t.Errorf("stdin template standalone: %v", err)
+	}
+	if _, err := os.Stat(outputPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("wrote the output: %v", err)
+	}
+}
+
+// TestStandaloneInjectReadsThePasswordFromStdin: with -i, stdin's first line is the master password, as for hisar read;
+// the sign-in fails here, and nothing is written.
+func TestStandaloneInjectReadsThePasswordFromStdin(t *testing.T) {
+	useStandaloneAccount(t)
+	directory, templatePath := writeTemplate(t, "{{ hisar://Personal/GitHub/password }}")
+	outputPath := filepath.Join(directory, "config.yml")
+	_, stderr, err := runCapturingOutput(t, true, "master password\n", "inject", "-i", templatePath, "-o", outputPath)
+	if err == nil || errors.Is(err, io.EOF) || !strings.Contains(stderr, "Master password") {
+		t.Errorf("standalone: %v, %q", err, stderr)
+	}
+	if files := listFiles(t, directory); !slices.Equal(files, []string{"config.tmpl"}) {
 		t.Errorf("files %v", files)
 	}
 }

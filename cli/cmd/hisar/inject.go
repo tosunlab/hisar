@@ -222,6 +222,10 @@ func injectSecrets(ctx context.Context, option injectOption, resolve referenceRe
 			}
 		}
 		values, err := resolve(ctx, parsed.references, nil)
+		if option.inputPath == "" && errors.Is(err, io.EOF) {
+			// Standalone, the master password is read from stdin when it is not a terminal, and the template took all of it.
+			return errors.New("the template on stdin leaves no master password to read; without the Hisar app, give the template with -i and the password on stdin")
+		}
 		if err != nil {
 			return parsed.annotateLines(err)
 		}
