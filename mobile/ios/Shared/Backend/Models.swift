@@ -165,10 +165,10 @@ struct VaultSummary: Codable, Identifiable, Hashable {
 
     static func itemDeletionMessage(_ vault: VaultSummary?) -> String {
         if vault?.type == typePersonal {
-            return "It is removed from all your devices. It can't be undone."
+            return "It is removed from all your devices. You can restore it from Recently deleted for 30 days."
         }
         let name = vault.flatMap { $0.name.isEmpty ? nil : $0.name } ?? "this vault"
-        return "It is removed from \(name) for everyone with access to the vault. It can't be undone."
+        return "It is removed from \(name) for everyone with access to the vault. You can restore it from Recently deleted for 30 days."
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1588,6 +1588,26 @@ struct ShareAwaitingUnlock: Codable, Identifiable, Hashable {
     enum CodingKeys: String, CodingKey {
         case recipientName, recipientEmail, acceptedAt
         case invitationID = "invitationId"
+    }
+}
+
+/// A recently deleted item (core/app TrashedItem): the item as it was before the delete, without secrets, and when it was
+/// deleted and can no longer be restored (RFC 3339).
+struct TrashedItem: Codable, Hashable, Identifiable {
+    var item: ItemDetail
+    var deletedAt: String
+    var expiresAt: String
+
+    var id: String { item.id }
+    var deletedDate: Date? { ISO8601DateFormatter().date(from: deletedAt) }
+    var expiryDate: Date? { ISO8601DateFormatter().date(from: expiresAt) }
+
+    /// How much longer the item can be restored: "12 days left to restore", "1 day left to restore".
+    func restorableFor(now: Date = Date()) -> String {
+        guard let expiryDate else { return "" }
+        let dayCount = Int((expiryDate.timeIntervalSince(now) / 86_400).rounded(.up))
+        if dayCount <= 0 { return "Can no longer be restored" }
+        return dayCount == 1 ? "1 day left to restore" : "\(dayCount) days left to restore"
     }
 }
 

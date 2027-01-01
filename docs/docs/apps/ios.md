@@ -104,6 +104,23 @@ and **Choose photo…** (the photo picker); a file is copied into the app's own 
 original name, and the copy deleted. A file is at most 100 MB and an item has at most 64. Readers see and open
 attachments but cannot add or remove them. Design: [Design](../design.md) §4.6.
 
+## History
+
+The item view's **History** row lists the versions the server keeps of the item, newest first: when each was saved, by
+whom, and which fields changed (**Current** marks the item as it is now). A version sealed with a vault key this account
+doesn't have, and a deletion, are listed but don't open. Tapping a version shows its values, hidden, revealed and copied
+as on the item view. **Restore this version…** asks first, then saves the version as the item's current version on all
+devices with access; the version it replaces stays in the history, and the item keeps its current passkeys and
+attachments. Readers see versions but cannot restore them. Design: [Design](../design.md) §7.1.
+
+## Recently deleted
+
+A vault's **⋯** menu opens **Recently deleted** (`RecentlyDeletedView`): the items deleted from the vault in the last 30
+days, each with when it was deleted and how many days are left to restore it. Owners and editors tap **Restore** to
+bring an item back with its ID, so favorites and secret references find it again; readers see the list only. Deleting an
+item says "You can restore it from Recently deleted for 30 days." HisarKit's `ListAllTrashedItem` and `RestoreItem`
+carry the list and the restored item as JSON. Design: [Design](../design.md) §7.6.
+
 ## Account setup and the Emergency Kit
 
 `SignInView` shows **Welcome to Hisar** on a fresh installation. Create account (`SignUpForm`) checks the server's

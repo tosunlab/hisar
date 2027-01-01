@@ -24,6 +24,7 @@ import type {
   ImportPreview,
   ImportProgress,
   ItemDetail,
+  TrashedItem,
   LauncherApp,
   LoginItemStatus,
   MasterPasswordFeedback,
@@ -146,6 +147,9 @@ function createPreviewSSHKey(id: string, title: string, keyType: string, notes =
     notes,
   });
 }
+
+// allPreviewTrashedItemByVaultID is what the preview deleted, for Recently deleted.
+const allPreviewTrashedItemByVaultID: Record<string, TrashedItem[]> = {};
 
 const allPreviewItemByVaultID: Record<string, ItemDetail[]> = {
   personal: [
@@ -1783,8 +1787,24 @@ export const previewApi = {
     return resolveAfterDelay(structuredClone(vaultItem));
   },
   deleteItem: (vaultID: string, itemID: string) => {
+    const deleted = allPreviewItemByVaultID[vaultID].find((vaultItem) => vaultItem.id === itemID);
     allPreviewItemByVaultID[vaultID] = allPreviewItemByVaultID[vaultID].filter((vaultItem) => vaultItem.id !== itemID);
+    if (deleted) {
+      const deletedAt = new Date();
+      allPreviewTrashedItemByVaultID[vaultID] = [
+        { item: deleted, deletedAt: deletedAt.toISOString(), expiresAt: new Date(deletedAt.getTime() + 30 * 86400000).toISOString() },
+        ...(allPreviewTrashedItemByVaultID[vaultID] ?? []),
+      ];
+    }
     return resolveAfterDelay(undefined);
+  },
+  listAllTrashedItem: (vaultID: string) => resolveAfterDelay(structuredClone(allPreviewTrashedItemByVaultID[vaultID] ?? [])),
+  restoreItem: (vaultID: string, itemID: string) => {
+    const trashedItem = allPreviewTrashedItemByVaultID[vaultID]?.find((candidate) => candidate.item.id === itemID);
+    if (!trashedItem) return Promise.reject(new Error("this item is no longer in Recently deleted"));
+    allPreviewTrashedItemByVaultID[vaultID] = allPreviewTrashedItemByVaultID[vaultID].filter((candidate) => candidate.item.id !== itemID);
+    allPreviewItemByVaultID[vaultID] = [...allPreviewItemByVaultID[vaultID], trashedItem.item];
+    return resolveAfterDelay(structuredClone(trashedItem.item));
   },
   deleteUnreadableItem: (vaultID: string, itemID: string, revision: string) => {
     const record = allPreviewItemByVaultID[vaultID]?.find((item) => item.id === itemID && item.revision === revision && item.readIssue?.canDelete);

@@ -1508,6 +1508,14 @@ final class AppModel: ObservableObject {
 
     func saveItem(vaultID: String, item: ItemDetail) async -> ItemDetail? {
         guard let savedItem = await perform({ try $0.saveItem(vaultID: vaultID, item: item) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: savedItem)
+        await publishAllCredentialIdentity()
+        discardEditor()
+        return savedItem
+    }
+
+    /// Puts a saved item in its vault's list as a summary without secrets, as core/app lists items.
+    private func storeItemSummary(vaultID: String, item savedItem: ItemDetail) {
         var allItem = allItemByVaultID[vaultID] ?? []
         var summary = savedItem
         summary.password = ""
@@ -1562,9 +1570,26 @@ final class AppModel: ObservableObject {
             allItem.append(summary)
         }
         allItemByVaultID[vaultID] = allItem
+    }
+
+    /// The item's history, newest first, without values.
+    func loadItemVersions(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemVersionList? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllItemVersion(vaultID: vaultID, itemID: itemID) }
+    }
+
+    /// One version of the item with its values.
+    func loadItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.getItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }
+    }
+
+    /// Saves the version's values as the item's current version on all devices with access; the version it replaces stays
+    /// in the history.
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restoredItem = await perform(onFailure: onFailure, { try $0.restoreItemVersion(vaultID: vaultID, itemID: itemID, revision: revision) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: restoredItem)
         await publishAllCredentialIdentity()
-        discardEditor()
-        return savedItem
+        showNotice("Version restored.")
+        return restoredItem
     }
 
     @discardableResult
@@ -1574,6 +1599,25 @@ final class AppModel: ObservableObject {
         allPasskey.removeAll { $0.vaultID == vaultID && $0.itemID == itemID }
         await publishAllCredentialIdentity()
         return true
+    }
+
+    /// The vault's items deleted in the last 30 days, the most recently deleted first; nil when they could not be loaded.
+    func listAllTrashedItem(vaultID: String, onFailure: ((String) -> Void)? = nil) async -> [TrashedItem]? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllTrashedItem(vaultID: vaultID) }
+    }
+
+    /// Whether the user may restore the vault's recently deleted items: an owner or editor, as for adding items.
+    func canRestoreItem(vaultID: String) -> Bool {
+        guard let vault = findVault(vaultID: vaultID) else { return false }
+        return Self.isWritableVault(vault) && !vault.readIssues.contains { $0.kind == "vault-key" }
+    }
+
+    /// Brings a recently deleted item back into its vault with its ID, so favorites and secret references find it again.
+    func restoreItem(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restored = await perform(onFailure: onFailure, { try $0.restoreItem(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        await refreshAll()
+        showNotice("Restored \(restored.title).")
+        return restored
     }
 
     func moveDestinations(vaultID: String) -> [VaultSummary] {

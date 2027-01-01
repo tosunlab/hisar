@@ -16,7 +16,10 @@ commands:
   mcp                [--no-reveal]                       serve coding agents over MCP (stdio): they use secrets without seeing them, after you approve in the Hisar app
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
-  rm                 <item> [-v vault]                   delete an item
+  rm                 <item> [-v vault]                   delete an item; hisar restore brings it back for 30 days
+  history            <item> [-v vault] [--show n [--reveal] | --restore n] list an item's earlier versions, show one (secrets hidden unless --reveal) or restore one
+  trash              [-v vault]                          list a vault's recently deleted items
+  restore            <item> [-v vault]                   restore an item deleted in the last 30 days
   attach             <item> <file> [-v vault] [--name n] attach a file of at most 100 MiB to an item, encrypted
   attachments        <item> [-v vault]                   list an item's attachments
   attachment         get|rm <item> <file>                save an attachment to a new file, readable only by you, or remove it (get <item> <file> [-o path] [-v vault] | rm <item> <file> [-v vault])

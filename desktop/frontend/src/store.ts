@@ -32,6 +32,7 @@ import {
   type ShareAwaitingUnlock,
   type ShareInvitations,
   type ShareLink,
+  type TrashedItem,
   type ShareLinkField,
   type ShareLinkRequest,
   type ImportFormat,
@@ -40,6 +41,7 @@ import {
   type InviteLink,
   type ItemDetail,
   type ItemLocation,
+  type ItemVersionList,
   type MainWindowAction,
   type SSHAgentStatus,
   type SSHKeyType,
@@ -168,6 +170,8 @@ export const store = reactive({
   savedAttachment: null as { attachmentID: string; path: string } | null,
   // noticeKind is "error" for a failed copy, whose sentence shows where the copy was asked for.
   noticeKind: "done" as "done" | "error",
+  // noticeAction is the notice's one button, such as Undo after a delete; null when it has none.
+  noticeAction: null as { label: string; run: () => void } | null,
   isBusy: false,
   isSettingsOpen: false,
   sshAgentStatus: null as SSHAgentStatus | null,
@@ -202,9 +206,12 @@ export const store = reactive({
   isImportFileDeleted: false,
   allShareLink: [] as ShareLink[],
   isShareLinksOpen: false,
+  // recentlyDeletedVaultID is the vault whose Recently deleted panel is open, "" when none is.
+  recentlyDeletedVaultID: "",
+  allTrashedItem: [] as TrashedItem[],
   shareLinkDialog: null as ShareLinkDialog | null,
   vaultDialog: null as VaultDialog | null,
-  itemDetailDialog: null as "move" | "delete" | null,
+  itemDetailDialog: null as "move" | "delete" | "history" | null,
   allRemovedVaultNotice: [] as RemovedVaultNotice[],
   organizations: { organizations: [], invitations: [] } as Organizations,
   // organizationByID holds the organizations this window opened: in Settings, an organization vault's sharing panel and Where.
@@ -227,11 +234,26 @@ export function countPendingInvitations(sectionID: string): number {
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 let navigationVersion = 0;
 
-export function showNotice(message: string, kind: "done" | "error" = "done"): void {
+// showNotice shows a short sentence at the bottom of the window. A notice with an action, such as Undo, stays long
+// enough to reach its button.
+export function showNotice(message: string, kind: "done" | "error" = "done", action: { label: string; run: () => void } | null = null): void {
   store.noticeMessage = message;
   store.noticeKind = kind;
+  store.noticeAction = action;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => (store.noticeMessage = ""), kind === "error" ? 6000 : 2500);
+  noticeTimer = setTimeout(() => {
+    store.noticeMessage = "";
+    store.noticeAction = null;
+  }, kind === "error" || action ? 6000 : 2500);
+}
+
+// runNoticeAction runs the notice's button and dismisses the notice.
+export function runNoticeAction(): void {
+  const action = store.noticeAction;
+  clearTimeout(noticeTimer);
+  store.noticeMessage = "";
+  store.noticeAction = null;
+  action?.run();
 }
 
 export function clearError(): void {
@@ -312,6 +334,9 @@ function clearAllVaultData(): void {
   store.allDevice = [];
   store.allShareLink = [];
   store.isShareLinksOpen = false;
+  store.recentlyDeletedVaultID = "";
+  store.allTrashedItem = [];
+  store.noticeAction = null;
   store.shareLinkDialog = null;
   store.vaultDialog = null;
   store.itemDetailDialog = null;
@@ -1708,8 +1733,53 @@ export async function deleteItem(itemID: string, vaultID = store.selectedVaultID
     store.selectedItem = null;
     store.editorMode = "view";
   }
-  showNotice("Deleted");
+  showNotice("Deleted", "done", { label: "Undo", run: () => void undoDeletion(vaultID, itemID) });
   return true;
+}
+
+// undoDeletion restores an item the user just deleted; a refusal shows in the notice, where Undo was.
+async function undoDeletion(vaultID: string, itemID: string): Promise<void> {
+  if (!(await restoreItem(vaultID, itemID)) && store.errorMessage) {
+    showNotice(store.errorMessage, "error");
+    store.errorMessage = "";
+  }
+}
+
+// restoreItem brings a recently deleted item back into its vault with its ID.
+export async function restoreItem(vaultID: string, itemID: string): Promise<boolean> {
+  const restored = await runAction(() => api.restoreItem(vaultID, itemID));
+  if (!restored) {
+    return false;
+  }
+  store.allTrashedItem = store.allTrashedItem.filter((trashedItem) => trashedItem.item.id !== itemID);
+  const vault = store.allVault.find((candidate) => candidate.id === vaultID);
+  if (vault) {
+    vault.itemCount += 1;
+  }
+  if (vaultID === store.listVaultID && !store.isFavoritesSelected) {
+    await reloadSelectedVaultItems();
+  }
+  if (store.isAllItemsSelected) await loadAllItemReferences();
+  if (restored.isFavorite) await loadAllFavoriteQuietly();
+  showNotice(`Restored ${restored.title}`);
+  return true;
+}
+
+// openRecentlyDeleted lists the items deleted from a vault in the last 30 days, which can be restored.
+export async function openRecentlyDeleted(vaultID: string): Promise<void> {
+  store.errorMessage = "";
+  store.allTrashedItem = [];
+  store.recentlyDeletedVaultID = vaultID;
+  const allTrashedItem = await runAction(() => api.listAllTrashedItem(vaultID));
+  if (allTrashedItem && store.recentlyDeletedVaultID === vaultID) {
+    store.allTrashedItem = allTrashedItem;
+  }
+}
+
+export function closeRecentlyDeleted(): void {
+  store.recentlyDeletedVaultID = "";
+  store.allTrashedItem = [];
+  store.errorMessage = "";
 }
 
 // reloadSelectedVaultItems lists the vault on screen again, as summaries without secrets.
@@ -1723,6 +1793,35 @@ async function reloadSelectedVaultItems(): Promise<void> {
     store.allItem = sortAllItem(allItem);
     updateSelectedVaultSummary();
   }
+}
+
+// loadItemVersions lists an item's history, newest first; undefined after an error, which store.errorMessage shows.
+export function loadItemVersions(vaultID: string, itemID: string): Promise<ItemVersionList | undefined> {
+  return runAction(() => api.listItemVersions(vaultID, itemID));
+}
+
+// loadItemVersion returns one version of an item with its values.
+export function loadItemVersion(vaultID: string, itemID: string, revision: string): Promise<ItemDetail | undefined> {
+  return runAction(() => api.getItemVersion(vaultID, itemID, revision));
+}
+
+// restoreItemVersion saves a version as the item's current one, shows it, and lists the vault on screen again.
+export async function restoreItemVersion(vaultID: string, itemID: string, revision: string): Promise<boolean> {
+  const restored = await runAction(() => api.restoreItemVersion(vaultID, itemID, revision));
+  if (!restored) {
+    return false;
+  }
+  if (vaultID === store.listVaultID || store.isAllItemsSelected) {
+    await reloadSelectedVaultItems();
+  }
+  if (vaultID === store.selectedVaultID && store.selectedItem?.id === itemID) {
+    store.selectedItem = restored;
+  }
+  if (restored.isFavorite) {
+    await loadAllFavoriteQuietly();
+  }
+  showNotice("Version restored");
+  return true;
 }
 
 // retryReads reads every vault and the one on screen again, after a recovery action or when the user retries.

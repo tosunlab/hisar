@@ -234,7 +234,7 @@ func moveItems(ctx context.Context, transaction pgx.Tx, deletion VaultDeletion, 
 	}
 	for _, movedItem := range deletion.MovedItems {
 		item := &Item{ID: movedItem.ID, Revision: movedItem.Revision, Overview: movedItem.Overview, Details: movedItem.Details, UpdatedBy: deletion.AccountID}
-		if err := writeItemRevision(ctx, transaction, deletion.MoveToVaultID, item); err != nil {
+		if err := writeItemRevision(ctx, transaction, deletion.MoveToVaultID, item, false); err != nil {
 			return err
 		}
 	}

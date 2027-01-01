@@ -412,6 +412,13 @@ export function GetItem(vaultID: string, itemID: string): $CancellablePromise<$m
 }
 
 /**
+ * GetItemVersion returns one version of an item with its values, as GetItem returns the current one.
+ */
+export function GetItemVersion(vaultID: string, itemID: string, revision: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(133367704, vaultID, itemID, revision);
+}
+
+/**
  * GetOneTimeCode returns the item's current one-time code; the UI asks again once ExpiresAt passes.
  */
 export function GetOneTimeCode(vaultID: string, itemID: string): $CancellablePromise<$models.OneTimeCode> {
@@ -586,6 +593,15 @@ export function ListImportFormats(): $CancellablePromise<$models.ImportFormat[] 
 }
 
 /**
+ * ListItemVersions lists the versions of an item the server keeps, newest first, without their values: when each was
+ * saved, by whom, and which fields changed from the version before it. Every member of the vault can list them;
+ * CanRestore says whether this one may restore a version.
+ */
+export function ListItemVersions(vaultID: string, itemID: string): $CancellablePromise<$models.ItemVersionList> {
+    return $Call.ByID(712168355, vaultID, itemID);
+}
+
+/**
  * ListItems fetches the vault's items from the server and returns them without secrets in a stable order.
  */
 export function ListItems(vaultID: string): $CancellablePromise<$models.ItemDetail[] | null> {
@@ -639,6 +655,14 @@ export function ListShareLinks(): $CancellablePromise<$models.ShareLink[] | null
  */
 export function ListSharesAwaitingUnlock(): $CancellablePromise<$models.ShareAwaitingUnlock[] | null> {
     return $Call.ByID(4072556127);
+}
+
+/**
+ * ListTrash returns the vault's recently deleted items, the most recently deleted first. Every member sees them; only a
+ * member who can add items to the vault restores them.
+ */
+export function ListTrash(vaultID: string): $CancellablePromise<$models.TrashedItem[] | null> {
+    return $Call.ByID(1412752925, vaultID);
 }
 
 /**
@@ -824,6 +848,22 @@ export function ReplaceSecretKey(password: string): $CancellablePromise<$models.
  */
 export function ReportActivity(): $CancellablePromise<void> {
     return $Call.ByID(422149086);
+}
+
+/**
+ * RestoreItem brings a recently deleted item back into its vault with its ID, so favorites and references by ID find
+ * it again, and returns it.
+ */
+export function RestoreItem(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(4149337670, vaultID, itemID);
+}
+
+/**
+ * RestoreItemVersion saves a version's values as the item's new current version (session.RestoreItemVersion): an
+ * ordinary edit, so it syncs and the version it replaces stays in the history. Readers of the vault can't.
+ */
+export function RestoreItemVersion(vaultID: string, itemID: string, revision: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(3661723882, vaultID, itemID, revision);
 }
 
 export function ResumePendingRecovery(operationID: string, password: string): $CancellablePromise<$models.SignUpResult> {

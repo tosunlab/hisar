@@ -423,6 +423,14 @@ final class HisarKitBackend: VaultBackend {
         try decode(ItemDetail.self, from: callReturningText { hisar.moveItem(vaultID, itemID: itemID, targetVaultID: targetVaultID, error: $0) })
     }
 
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem] {
+        try decode([TrashedItem].self, from: callReturningText { hisar.listAllTrashedItem(vaultID, error: $0) })
+    }
+
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.restoreItem(vaultID, itemID: itemID, error: $0) })
+    }
+
     func deleteUnreadableItem(vaultID: String, itemID: String, revision: String) throws {
         try callReturningNothing { try hisar.deleteUnreadableItem(vaultID, itemID: itemID, revision: revision) }
     }
@@ -452,6 +460,18 @@ final class HisarKitBackend: VaultBackend {
 
     func convertToSecureNote(vaultID: String, itemID: String) throws -> ItemDetail {
         try decode(ItemDetail.self, from: callReturningText { hisar.convert(toSecureNote: vaultID, itemID: itemID, error: $0) })
+    }
+
+    func listAllItemVersion(vaultID: String, itemID: String) throws -> ItemVersionList {
+        try decode(ItemVersionList.self, from: callReturningText { hisar.listAllItemVersion(vaultID, itemID: itemID, error: $0) })
+    }
+
+    func getItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.getItemVersion(vaultID, itemID: itemID, revision: revision, error: $0) })
+    }
+
+    func restoreItemVersion(vaultID: String, itemID: String, revision: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.restoreItemVersion(vaultID, itemID: itemID, revision: revision, error: $0) })
     }
 
     func getOneTimeCode(vaultID: String, itemID: String) throws -> OneTimeCode {

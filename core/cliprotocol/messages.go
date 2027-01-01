@@ -18,6 +18,8 @@ type Request struct {
 	DeviceID     string `json:"deviceID,omitempty"`
 	InvitationID string `json:"invitationID,omitempty"`
 	ReviewToken  string `json:"reviewToken,omitempty"`
+	// Revision names a version in the item's history (items.history.get, items.history.restore).
+	Revision string `json:"revision,omitempty"`
 	// OrganizationID and TeamID name an organization and one of its teams by ID; hisar resolves names first.
 	OrganizationID string           `json:"organizationID,omitempty"`
 	TeamID         string           `json:"teamID,omitempty"`

@@ -406,7 +406,7 @@ describe("The detail header's actions menu", () => {
     const trigger = wrapper.get('[data-testid="item-actions"]');
     (trigger.element as HTMLButtonElement).focus();
     await trigger.trigger("click");
-    expect(document.activeElement).toBe(wrapper.get('[data-testid="context-menu-duplicate"]').element);
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="context-menu-history"]').element);
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushPromises();
     expect(wrapper.find('[data-testid="context-menu"]').exists()).toBe(false);
