@@ -107,6 +107,25 @@ type ItemResult struct {
 	Item Item `json:"item"`
 }
 
+// ItemVersionListResult is an item's history, newest first; CanRestore says whether this account may restore a version.
+type ItemVersionListResult struct {
+	Versions   []ItemVersion `json:"versions"`
+	CanRestore bool          `json:"canRestore"`
+}
+
+// ItemVersion is one version in an item's history, without its values. UpdatedAt is RFC 3339; UpdatedBy is "You",
+// another member's name or email, or empty.
+type ItemVersion struct {
+	Revision      string   `json:"revision"`
+	UpdatedAt     string   `json:"updatedAt"`
+	UpdatedBy     string   `json:"updatedBy,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	IsCurrent     bool     `json:"isCurrent,omitempty"`
+	IsDeleted     bool     `json:"isDeleted,omitempty"`
+	IsUnavailable bool     `json:"isUnavailable,omitempty"`
+	ChangedFields []string `json:"changedFields"`
+}
+
 // ItemChange holds what the CLI edits; the app keeps every other part of an existing item, the fields when Fields is nil
 // and the tags when Tags is nil.
 type ItemChange struct {

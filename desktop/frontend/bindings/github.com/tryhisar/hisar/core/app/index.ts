@@ -54,6 +54,8 @@ export type {
     ItemPasskey,
     ItemServer,
     ItemSoftwareLicense,
+    ItemVersion,
+    ItemVersionList,
     OneTimeCode,
     Organization,
     OrganizationInvitation,

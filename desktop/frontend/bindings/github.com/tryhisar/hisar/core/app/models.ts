@@ -659,6 +659,32 @@ export interface ItemSoftwareLicense {
 }
 
 /**
+ * ItemVersion is one version of an item in its history, without its values (GetItemVersion has them). UpdatedAt is
+ * RFC 3339; UpdatedBy is "You", another member's name or email, or empty when Hisar doesn't know them. ChangedFields
+ * names the fields that differ from the next older version this account can open, empty for the oldest one.
+ * IsUnavailable: the version is sealed with a vault key this account doesn't hold. IsDeleted: the version is a deletion.
+ */
+export interface ItemVersion {
+    "revision": string;
+    "updatedAt": string;
+    "updatedBy": string;
+    "title": string;
+    "isCurrent": boolean;
+    "isDeleted": boolean;
+    "isUnavailable": boolean;
+    "changedFields": string[] | null;
+}
+
+/**
+ * ItemVersionList is an item's history, newest first. CanRestore: this account may restore a version (an owner or
+ * editor of the vault); a reader only views them.
+ */
+export interface ItemVersionList {
+    "versions": ItemVersion[] | null;
+    "canRestore": boolean;
+}
+
+/**
  * OneTimeCode is the current code of an item's one-time password; ExpiresAt is RFC 3339.
  */
 export interface OneTimeCode {

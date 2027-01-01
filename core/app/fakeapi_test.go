@@ -68,6 +68,8 @@ type fakeAPIServer struct {
 	pushKeys *apitypes.DevicePushKeysResponse
 	// isSessionEnded answers every request 401, as the server does once it ended this device's session.
 	isSessionEnded bool
+	// historyByItemID keeps every revision an item write stored, as the server's item history does.
+	historyByItemID map[string][]apitypes.Item
 	// attachmentsByID keeps uploaded attachments, as the server does (fakeapi_attachments_test.go).
 	attachmentsByID map[string]*fakeAttachment
 }
@@ -238,9 +240,21 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 		}
 		server.seq++
 		items[itemID] = apitypes.Item{ID: itemID, Revision: putRequest.Revision, Seq: server.seq, Deleted: putRequest.Deleted, Overview: putRequest.Overview, Details: putRequest.Details}
+		if server.historyByItemID == nil {
+			server.historyByItemID = map[string][]apitypes.Item{}
+		}
+		stored := items[itemID]
+		stored.UpdatedAt, stored.UpdatedBy = time.Now(), server.accountID
+		server.historyByItemID[itemID] = append(server.historyByItemID[itemID], stored)
 		server.recordTrash(request.PathValue("vaultID"), items[itemID], current, exists)
 		writeJSON(writer, http.StatusOK, apitypes.PutItemResponse{Seq: server.seq})
 	}
+	mux.HandleFunc("GET /api/v1/vaults/{vaultID}/items/{itemID}/history", func(writer http.ResponseWriter, request *http.Request) {
+		server.mutex.Lock()
+		defer server.mutex.Unlock()
+		history := append([]apitypes.Item{}, server.historyByItemID[request.PathValue("itemID")]...)
+		writeJSON(writer, http.StatusOK, history)
+	})
 	mux.HandleFunc("PUT /api/v1/vaults/{vaultID}/items/{itemID}", putItem)
 	mux.HandleFunc("PUT /api/v1/vaults/{vaultID}/items/{itemID}/import", putItem)
 	mux.HandleFunc("POST /api/v1/vaults/{vaultID}/items/{itemID}/move", func(writer http.ResponseWriter, request *http.Request) {

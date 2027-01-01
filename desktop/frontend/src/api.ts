@@ -63,6 +63,8 @@ import type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  ItemVersion as BoundItemVersion,
+  ItemVersionList as BoundItemVersionList,
   TrashedItem as BoundTrashedItem,
   OneTimeCode,
   Organization as BoundOrganization,
@@ -243,6 +245,24 @@ function normalizeItem(boundItem: BoundItemDetail): ItemDetail {
     fields: boundItem.fields ?? [],
     passkeys: boundItem.passkeys ?? [],
     androidApps: boundItem.androidApps ?? [],
+  };
+}
+
+// ItemVersion is one version in an item's history, without its values; changedFields is never null.
+export interface ItemVersion extends Omit<BoundItemVersion, "changedFields"> {
+  changedFields: string[];
+}
+
+// ItemVersionList is an item's history, newest first; canRestore is false for a reader of the vault.
+export interface ItemVersionList {
+  versions: ItemVersion[];
+  canRestore: boolean;
+}
+
+function normalizeItemVersionList(boundList: BoundItemVersionList): ItemVersionList {
+  return {
+    canRestore: boundList.canRestore,
+    versions: (boundList.versions ?? []).map((version) => ({ ...version, changedFields: version.changedFields ?? [] })),
   };
 }
 
@@ -435,6 +455,12 @@ const wailsApi = {
   moveItem: async (vaultID: string, itemID: string, targetVaultID: string): Promise<ItemDetail> =>
     normalizeItem(await Service.MoveItem(vaultID, itemID, targetVaultID)),
   duplicateItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.DuplicateItem(vaultID, itemID)),
+  listItemVersions: async (vaultID: string, itemID: string): Promise<ItemVersionList> =>
+    normalizeItemVersionList(await Service.ListItemVersions(vaultID, itemID)),
+  getItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.GetItemVersion(vaultID, itemID, revision)),
+  restoreItemVersion: async (vaultID: string, itemID: string, revision: string): Promise<ItemDetail> =>
+    normalizeItem(await Service.RestoreItemVersion(vaultID, itemID, revision)),
   // The file is chosen, and saved, in native dialogs; the UI never names a path.
   addAttachment: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.AddAttachment(vaultID, itemID)),
   saveAttachment: async (vaultID: string, itemID: string, attachmentID: string): Promise<string> =>

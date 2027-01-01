@@ -46,6 +46,12 @@ type backend interface {
 	removeAttachment(ctx context.Context, vaultID, itemID, attachmentID string) error
 	// getOneTimeCode returns errNoOneTimeCode for an item without a one-time password.
 	getOneTimeCode(ctx context.Context, vaultID, itemID string) (string, error)
+	// listItemVersions lists the versions of an item the server keeps, newest first, without their values.
+	listItemVersions(ctx context.Context, vaultID, itemID string) (cliprotocol.ItemVersionListResult, error)
+	// getItemVersion returns one version of an item with its values.
+	getItemVersion(ctx context.Context, vaultID, itemID, revision string) (*item.Item, error)
+	// restoreItemVersion saves a version's values as the item's current version.
+	restoreItemVersion(ctx context.Context, vaultID, itemID, revision string) error
 	importItems(ctx context.Context, vaultID string, items []item.Item, scope ...string) (int, error)
 	// listFavorites returns the user's starred items in the vaults they can open.
 	listFavorites(ctx context.Context) ([]cliprotocol.Favorite, error)

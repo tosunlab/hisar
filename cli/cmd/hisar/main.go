@@ -51,6 +51,7 @@ var commands = []command{
 	{name: "add", argumentUsage: "[-v vault] [--type t]", summary: "add an item; --type is one of " + listItemTypeNames() + " (default login)", withBackend: runAdd},
 	{name: "edit", argumentUsage: "<item> [-v vault]", summary: "edit an item", withBackend: runEdit},
 	{name: "rm", argumentUsage: "<item> [-v vault]", summary: "delete an item; hisar restore brings it back for 30 days", withBackend: runRemove},
+	{name: "history", argumentUsage: "<item> [-v vault] [--show n [--reveal] | --restore n]", summary: "list an item's earlier versions, show one (secrets hidden unless --reveal) or restore one", withBackend: runHistory},
 	{name: "trash", argumentUsage: "[-v vault]", summary: "list a vault's recently deleted items", withBackend: runTrash},
 	{name: "restore", argumentUsage: "<item> [-v vault]", summary: "restore an item deleted in the last 30 days", withBackend: runRestore},
 	{name: "attach", argumentUsage: "<item> <file> [-v vault] [--name n]", summary: "attach a file of at most 100 MiB to an item, encrypted", withBackend: runAttach},

@@ -41,6 +41,7 @@ import {
   type InviteLink,
   type ItemDetail,
   type ItemLocation,
+  type ItemVersionList,
   type MainWindowAction,
   type SSHAgentStatus,
   type SSHKeyType,
@@ -210,7 +211,7 @@ export const store = reactive({
   allTrashedItem: [] as TrashedItem[],
   shareLinkDialog: null as ShareLinkDialog | null,
   vaultDialog: null as VaultDialog | null,
-  itemDetailDialog: null as "move" | "delete" | null,
+  itemDetailDialog: null as "move" | "delete" | "history" | null,
   allRemovedVaultNotice: [] as RemovedVaultNotice[],
   organizations: { organizations: [], invitations: [] } as Organizations,
   // organizationByID holds the organizations this window opened: in Settings, an organization vault's sharing panel and Where.
@@ -1792,6 +1793,35 @@ async function reloadSelectedVaultItems(): Promise<void> {
     store.allItem = sortAllItem(allItem);
     updateSelectedVaultSummary();
   }
+}
+
+// loadItemVersions lists an item's history, newest first; undefined after an error, which store.errorMessage shows.
+export function loadItemVersions(vaultID: string, itemID: string): Promise<ItemVersionList | undefined> {
+  return runAction(() => api.listItemVersions(vaultID, itemID));
+}
+
+// loadItemVersion returns one version of an item with its values.
+export function loadItemVersion(vaultID: string, itemID: string, revision: string): Promise<ItemDetail | undefined> {
+  return runAction(() => api.getItemVersion(vaultID, itemID, revision));
+}
+
+// restoreItemVersion saves a version as the item's current one, shows it, and lists the vault on screen again.
+export async function restoreItemVersion(vaultID: string, itemID: string, revision: string): Promise<boolean> {
+  const restored = await runAction(() => api.restoreItemVersion(vaultID, itemID, revision));
+  if (!restored) {
+    return false;
+  }
+  if (vaultID === store.listVaultID || store.isAllItemsSelected) {
+    await reloadSelectedVaultItems();
+  }
+  if (vaultID === store.selectedVaultID && store.selectedItem?.id === itemID) {
+    store.selectedItem = restored;
+  }
+  if (restored.isFavorite) {
+    await loadAllFavoriteQuietly();
+  }
+  showNotice("Version restored");
+  return true;
 }
 
 // retryReads reads every vault and the one on screen again, after a recovery action or when the user retries.

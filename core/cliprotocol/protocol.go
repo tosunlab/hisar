@@ -54,6 +54,9 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureItemHistory: items.history lists an item's versions, items.history.get returns one by Request.Revision and
+	// items.history.restore saves it as the current version.
+	FeatureItemHistory = "item-history"
 	// FeatureTrash: items.trash lists a vault's recently deleted items and items.restore brings one back.
 	FeatureTrash = "trash"
 	// FeatureAttachments: items.get returns Item.Attachments, and attachments.read, attachments.add and
@@ -71,6 +74,7 @@ func ListFeatures() []string {
 	features = append(features, FeatureReadIssues)
 	features = append(features, FeatureAttachments)
 	features = append(features, FeatureAudit)
+	features = append(features, FeatureItemHistory)
 	return append(features, ListLauncherRequestTypes()...)
 }
 
@@ -123,6 +127,11 @@ const (
 	TypeReadAttachment   = "attachments.read"
 	TypeAddAttachment    = "attachments.add"
 	TypeRemoveAttachment = "attachments.remove"
+
+	// The item history requests need FeatureItemHistory.
+	TypeListItemVersion    = "items.history"
+	TypeGetItemVersion     = "items.history.get"
+	TypeRestoreItemVersion = "items.history.restore"
 
 	TypeCreateShareLink = "shareLinks.create"
 	TypeListShareLink   = "shareLinks.list"
