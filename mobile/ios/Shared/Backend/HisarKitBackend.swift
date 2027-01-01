@@ -411,6 +411,14 @@ final class HisarKitBackend: VaultBackend {
         try decode(ItemDetail.self, from: callReturningText { hisar.moveItem(vaultID, itemID: itemID, targetVaultID: targetVaultID, error: $0) })
     }
 
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem] {
+        try decode([TrashedItem].self, from: callReturningText { hisar.listAllTrashedItem(vaultID, error: $0) })
+    }
+
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.restoreItem(vaultID, itemID: itemID, error: $0) })
+    }
+
     func deleteUnreadableItem(vaultID: String, itemID: String, revision: String) throws {
         try callReturningNothing { try hisar.deleteUnreadableItem(vaultID, itemID: itemID, revision: revision) }
     }

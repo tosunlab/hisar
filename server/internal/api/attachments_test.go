@@ -86,7 +86,8 @@ func TestAttachmentsRoundTripAndPermissions(t *testing.T) {
 		t.Errorf("download for another item: %v", err)
 	}
 
-	// Moving the item takes the attachment along; deleting it deletes the attachment.
+	// Moving the item takes the attachment along; deleting it keeps the attachment in Recently deleted, and a restore
+	// brings it back.
 	personal := findPersonalVault(t, alice)
 	if _, err := alice.MoveItem(ctx, work, personal, server1); err != nil {
 		t.Fatal(err)
@@ -98,7 +99,20 @@ func TestAttachmentsRoundTripAndPermissions(t *testing.T) {
 	if _, err := alice.DeleteItem(ctx, personal, server1); err != nil {
 		t.Fatal(err)
 	}
-	expectStatus(t, "after delete", ignoreValue(alice.Client.GetAttachment(ctx, personal.ID, attachment.ID)), http.StatusNotFound)
+	if _, err := alice.Client.GetAttachment(ctx, personal.ID, attachment.ID); err != nil {
+		t.Fatalf("attachment of a recently deleted item: %v", err)
+	}
+	expectStatus(t, "upload to a deleted item", ignoreValue(alice.Client.CreateAttachment(ctx, personal.ID, uuid.NewString(), &apitypes.CreateAttachmentRequest{ItemID: server1.ID, Size: 1})), http.StatusNotFound)
+	trash := requireValue[[]session.TrashedItem](t)(alice.ListTrash(ctx, personal))
+	if len(trash) != 1 || len(trash[0].Item.Details.Attachments) != 1 {
+		t.Fatalf("trash: %+v", trash)
+	}
+	if _, _, err := alice.RestoreItem(ctx, personal, &trash[0]); err != nil {
+		t.Fatal(err)
+	}
+	if downloaded, err := downloadTestAttachment(t, alice, personal, server1.ID, *attachment); err != nil || !bytes.Equal(downloaded, content) {
+		t.Fatalf("download after restore: %v", err)
+	}
 }
 
 func TestRemoveAttachment(t *testing.T) {

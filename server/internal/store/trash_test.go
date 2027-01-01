@@ -222,3 +222,57 @@ func TestPruneKeepsRecentlyDeletedItems(t *testing.T) {
 		t.Errorf("remaining history: %+v", histories)
 	}
 }
+
+func TestTrashKeepsAttachmentsUntilThePurge(t *testing.T) {
+	database := createTestStore(t)
+	ctx := context.Background()
+	createTestAccount(t, database, "AAAAAA", "a@example.com")
+	vaultID := createTestVault(t, database, "AAAAAA")
+	itemID, otherID := uuid.NewString(), uuid.NewString()
+	revisionByID := map[string]string{
+		itemID:  putTestItems(t, database, vaultID, itemID, []byte("first"))[0],
+		otherID: putTestItems(t, database, vaultID, otherID, []byte("other"))[0],
+	}
+	attachmentIDs := map[string]string{itemID: uuid.NewString(), otherID: uuid.NewString()}
+	for ownerID, attachmentID := range attachmentIDs {
+		if err := database.CreateAttachment(ctx, "AAAAAA", &Attachment{ID: attachmentID, VaultID: vaultID, ItemID: ownerID, Size: 1}, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isKept := func(attachmentID string) bool {
+		t.Helper()
+		_, err := database.GetAttachment(ctx, vaultID, "AAAAAA", attachmentID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}
+
+	// Deleting the items puts them in the trash with their attachments; the prune keeps both while they can be restored.
+	for id, revision := range revisionByID {
+		tombstone := &Item{ID: id, Revision: uuid.NewString(), Deleted: true, Overview: []byte("t"), Details: []byte("t"), UpdatedBy: "AAAAAA"}
+		if _, err := database.PutItem(ctx, vaultID, revision, 0, tombstone); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.PruneTrash(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !isKept(attachmentIDs[itemID]) || !isKept(attachmentIDs[otherID]) {
+		t.Fatal("a recently deleted item's attachment is gone")
+	}
+
+	// Once the deletion is 30 days old, the purge deletes the attachment with the trash entry.
+	if _, err := database.pool.Exec(ctx, `UPDATE item_trash SET deleted_at = now() - interval '30 days 1 minute' WHERE id = $1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+	if pruned, err := database.PruneTrash(ctx); err != nil || pruned != 1 {
+		t.Fatalf("pruned %d trash entries, %v", pruned, err)
+	}
+	if isKept(attachmentIDs[itemID]) {
+		t.Error("the purged item's attachment is still kept")
+	}
+	if !isKept(attachmentIDs[otherID]) {
+		t.Error("the purge deleted another recently deleted item's attachment")
+	}
+}

@@ -7,6 +7,7 @@ struct ItemListView: View {
     @State private var searchText = ""
     @State private var newItemCategory: String?
     @State private var isSharingShown = false
+    @State private var isRecentlyDeletedShown = false
     @State private var vaultActions: VaultActions?
     @State private var deletionActions: VaultActions?
     @State private var isRenameShown = false
@@ -141,7 +142,8 @@ struct ItemListView: View {
                         },
                         delete: { deletionActions = $0 },
                         leave: { isLeaveConfirmationShown = true },
-                        showBlockedReason: { blockedReason = $0 }
+                        showBlockedReason: { blockedReason = $0 },
+                        showRecentlyDeleted: { isRecentlyDeletedShown = true }
                     )
                 }
             }
@@ -205,6 +207,10 @@ struct ItemListView: View {
         }
         .sheet(isPresented: Binding(get: { newItemCategory != nil }, set: { if !$0 { newItemCategory = nil } })) {
             ItemEditorView(vaultID: vaultID, originalItem: nil, newCategory: newItemCategory ?? ItemDetail.categoryLogin) { _, _ in }
+                .environmentObject(model)
+        }
+        .sheet(isPresented: $isRecentlyDeletedShown) {
+            RecentlyDeletedView(vaultID: vaultID)
                 .environmentObject(model)
         }
         .sheet(isPresented: $isSharingShown) {

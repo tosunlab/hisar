@@ -139,13 +139,19 @@ func putItem(ctx context.Context, transaction pgx.Tx, vaultID, baseRevision stri
 		return nil, ErrConflict
 	}
 
-	if err := writeItemRevision(ctx, transaction, vaultID, item); err != nil {
+	// A delete of a live item puts it in the trash, which keeps its attachments until it is restored or purged.
+	isTrashing := item.Deleted && len(existingItems) == 1 && !existingItems[0].Deleted
+	if err := writeItemRevision(ctx, transaction, vaultID, item, isTrashing); err != nil {
 		return nil, err
 	}
-	if item.Deleted && len(existingItems) == 1 && !existingItems[0].Deleted {
-		return nil, insertTrashEntry(ctx, transaction, vaultID, item, existingItems[0].Revision)
+	if !isTrashing {
+		return nil, nil
 	}
-	return nil, nil
+	isInTrash, err := insertTrashEntry(ctx, transaction, vaultID, item, existingItems[0].Revision)
+	if err != nil || isInTrash {
+		return nil, err
+	}
+	return nil, deleteItemAttachments(ctx, transaction, vaultID, item.ID)
 }
 
 func (s *Store) GetItemHistory(ctx context.Context, vaultID, itemID string) ([]Item, error) {
@@ -262,7 +268,7 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 			item    *Item
 		}{{move.SourceVaultID, &move.Tombstone}, {move.TargetVaultID, &move.Moved}} {
 			write.item.ID, write.item.UpdatedBy = itemID, move.AccountID
-			if err := writeItemRevision(ctx, transaction, write.vaultID, write.item); err != nil {
+			if err := writeItemRevision(ctx, transaction, write.vaultID, write.item, false); err != nil {
 				return err
 			}
 		}
@@ -273,8 +279,9 @@ func (s *Store) MoveItem(ctx context.Context, move *ItemMove) (*Item, error) {
 
 // writeItemRevision stores item as the vault's next change, replacing any earlier row with its ID, and records it in the
 // item's history. The caller holds the vault's row lock, so nothing else changes its history meanwhile: the usage after
-// the write is the usage before it plus the one history row it adds, and the vault's history is summed only once.
-func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item) error {
+// the write is the usage before it plus the one history row it adds, and the vault's history is summed only once. A
+// tombstone deletes the item's attachments unless keepsAttachments, for an item going into the trash.
+func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, item *Item, keepsAttachments bool) error {
 	before, err := HistoryUsage(ctx, transaction, vaultID)
 	if err != nil {
 		return err
@@ -294,7 +301,7 @@ func writeItemRevision(ctx context.Context, transaction pgx.Tx, vaultID string, 
 	if err := transaction.QueryRow(ctx, `UPDATE vaults SET seq = seq + 1 WHERE id = $1 RETURNING seq`, vaultID).Scan(&item.Seq); err != nil {
 		return err
 	}
-	if item.Deleted {
+	if item.Deleted && !keepsAttachments {
 		if err := deleteItemAttachments(ctx, transaction, vaultID, item.ID); err != nil {
 			return err
 		}

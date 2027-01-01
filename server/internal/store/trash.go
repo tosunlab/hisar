@@ -17,15 +17,15 @@ var ErrNotInTrash = errors.New("store: the item is not in the trash")
 const isKeptForTrash = `EXISTS(SELECT 1 FROM item_trash t WHERE t.vault_id=h.vault_id AND t.id=h.id AND t.restore_revision=h.revision
 	AND t.deleted_at>now()-make_interval(days=>$2::int))`
 
-// insertTrashEntry records that tombstone, just written, deleted the live revision restoreRevision. A revision with no
-// history row (data older than the history table) leaves the item unrestorable, as before.
-func insertTrashEntry(ctx context.Context, transaction pgx.Tx, vaultID string, tombstone *Item, restoreRevision string) error {
-	_, err := transaction.Exec(ctx, `
+// insertTrashEntry records that tombstone, just written, deleted the live revision restoreRevision, and reports whether
+// it did. A revision with no history row (data older than the history table) leaves the item unrestorable, as before.
+func insertTrashEntry(ctx context.Context, transaction pgx.Tx, vaultID string, tombstone *Item, restoreRevision string) (bool, error) {
+	commandTag, err := transaction.Exec(ctx, `
 		INSERT INTO item_trash (vault_id, id, revision, restore_revision, deleted_at, deleted_by)
 		SELECT h.vault_id, h.id, $3, h.revision, $5, $6 FROM item_history h
 		WHERE h.vault_id=$1 AND h.id=$2 AND h.revision=$4 AND NOT h.deleted`,
 		vaultID, tombstone.ID, tombstone.Revision, restoreRevision, tombstone.UpdatedAt, tombstone.UpdatedBy)
-	return err
+	return commandTag.RowsAffected() == 1, err
 }
 
 // RestoreItem writes item, a new live revision sealed by the caller's app, over the tombstone baseRevision of an item
@@ -76,15 +76,23 @@ func (s *Store) RestoreItem(ctx context.Context, vaultID, baseRevision string, k
 			return ErrNotInTrash
 		}
 		item.Deleted = false
-		return writeItemRevision(ctx, transaction, vaultID, item)
+		return writeItemRevision(ctx, transaction, vaultID, item, false)
 	})
 	return current, err
 }
 
-// PruneTrash forgets items deleted more than TrashRetentionDays ago. Their last versions are then ordinary history,
-// which PruneHistory removes by the history retention.
+// PruneTrash forgets items deleted more than TrashRetentionDays ago and deletes their attachments. Their last versions
+// are then ordinary history, which PruneHistory removes by the history retention. It also deletes the attachments of
+// any other deleted item no longer in the trash, such as one whose trash row went with a key rotation.
 func (s *Store) PruneTrash(ctx context.Context) (int64, error) {
 	commandTag, err := s.pool.Exec(ctx, `DELETE FROM item_trash WHERE deleted_at<=now()-make_interval(days=>$1::int)`, apitypes.TrashRetentionDays)
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.pool.Exec(ctx, `
+		DELETE FROM attachments a USING items i WHERE i.vault_id=a.vault_id AND i.id=a.item_id AND i.deleted
+		AND NOT EXISTS(SELECT 1 FROM item_trash t WHERE t.vault_id=i.vault_id AND t.id=i.id AND t.revision=i.revision
+			AND t.deleted_at>now()-make_interval(days=>$1::int))`, apitypes.TrashRetentionDays)
 	return commandTag.RowsAffected(), err
 }
 
