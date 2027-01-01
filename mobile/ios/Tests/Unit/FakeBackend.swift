@@ -35,6 +35,10 @@ class FakeBackend: VaultBackend {
     var allAttachmentContentByID: [String: Data] = [:]
     var attachmentProgressHandler: ((AttachmentProgress) -> Void)?
     var moveErrorMessage: String?
+    /// What deleteItem kept for Recently deleted, by vault, the most recently deleted first; restoreItem puts it back.
+    var allTrashedItemByVaultID: [String: [TrashedItem]] = [:]
+    /// Refuses listing Recently deleted with this message, as an old server does.
+    var listTrashErrorMessage: String?
     var listItemErrorMessage: String?
     var isBiometricAvailable = true
     var isBiometricSucceeding = true
@@ -678,8 +682,40 @@ class FakeBackend: VaultBackend {
     func deleteItem(vaultID: String, itemID: String) throws {
         record("deleteItem")
         try requireUnlocked()
+        if var deleted = allItemByVaultID[vaultID]?.first(where: { $0.id == itemID }) {
+            // As core/app's Recently deleted: the item without its secrets.
+            deleted.password = ""
+            deleted.notes = ""
+            deleted.allField = []
+            deleted.oneTimePassword = ""
+            let now = Date()
+            let trashed = TrashedItem(item: deleted, deletedAt: ISO8601DateFormatter().string(from: now),
+                                      expiresAt: ISO8601DateFormatter().string(from: now.addingTimeInterval(30 * 86_400)))
+            allTrashedItemByVaultID[vaultID, default: []].insert(trashed, at: 0)
+        }
         allItemByVaultID[vaultID]?.removeAll { $0.id == itemID }
         allPasskey.removeAll { $0.vaultID == vaultID && $0.itemID == itemID }
+    }
+
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem] {
+        record("listAllTrashedItem")
+        try requireUnlocked()
+        if let listTrashErrorMessage { throw BackendError(message: listTrashErrorMessage) }
+        return allTrashedItemByVaultID[vaultID] ?? []
+    }
+
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail {
+        record("restoreItem")
+        try requireUnlocked()
+        guard let vault = allVault.first(where: { $0.id == vaultID }), vault.role != "reader" else {
+            throw BackendError(message: "Only owners and editors can change items in this vault.")
+        }
+        guard let trashed = allTrashedItemByVaultID[vaultID]?.first(where: { $0.id == itemID }) else {
+            throw BackendError(message: "this item is no longer in Recently deleted")
+        }
+        allTrashedItemByVaultID[vaultID]?.removeAll { $0.id == itemID }
+        allItemByVaultID[vaultID, default: []].append(trashed.item)
+        return trashed.item
     }
 
     func moveItem(vaultID: String, itemID: String, targetVaultID: String) throws -> ItemDetail {

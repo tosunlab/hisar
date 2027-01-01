@@ -91,6 +91,10 @@ protocol VaultBackend: AnyObject {
     func saveItem(vaultID: String, item: ItemDetail) throws -> ItemDetail
     func deleteItem(vaultID: String, itemID: String) throws
     func moveItem(vaultID: String, itemID: String, targetVaultID: String) throws -> ItemDetail
+    /// The vault's items deleted in the last 30 days, the most recently deleted first.
+    func listAllTrashedItem(vaultID: String) throws -> [TrashedItem]
+    /// Brings a recently deleted item back into its vault with its ID; an owner or editor only.
+    func restoreItem(vaultID: String, itemID: String) throws -> ItemDetail
     func listAllFavoriteItem() throws -> [FavoriteItem]
     func setItemFavorite(vaultID: String, itemID: String, isFavorite: Bool) throws
     func convertToSecureNote(vaultID: String, itemID: String) throws -> ItemDetail

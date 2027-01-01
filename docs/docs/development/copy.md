@@ -212,7 +212,8 @@ Sign-out removes the active account's local data, not separately protected unfin
 | Discard changes to “X”? · Keep editing · Discard (Esc on a changed Mac draft) | Losing an unsaved draft without asking |
 | Item actions (the ⋯ button in the Mac's item header) | Unlabelled ⋯ |
 | Secret (a field hidden until revealed) | Concealed, Hidden |
-| Delete item · "It is removed from all your devices. It can't be undone." for Personal · "It is removed from \<vault name> for everyone with access to the vault. It can't be undone." for shared and organization vaults | A device-only deletion, or "all your devices" for an unresolved vault |
+| Delete item · "It is removed from all your devices. You can restore it from Recently deleted for 30 days." for Personal · "It is removed from \<vault name> for everyone with access to the vault. You can restore it from Recently deleted for 30 days." for shared and organization vaults (Mac and iPhone; Android still says "It can't be undone." until it shows Recently deleted) | A device-only deletion, or "all your devices" for an unresolved vault |
+| Recently deleted (Recently deleted… in the Mac's vault menu) · "Items deleted in the last 30 days." · Restore · "Restored \<title>." (iPhone notice) · "Deleted \<date> · 12 days left to restore" · "1 day left to restore" · "No recently deleted items" · "Readers can't restore items. Ask an owner or editor of the vault." | Trash, Bin, Recover, Undelete |
 | secret reference | secret URI, reference link |
 | "Copied \<reference>." (secret-reference copy notices on all three apps) | "Secret reference copied.", repeated command-line instructions |
 | "\<Field> copied. It clears in 90 seconds." (Mac and iPhone copy notices) | "\<Field> copied, clears in 90 seconds" |

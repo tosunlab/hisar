@@ -633,6 +633,14 @@ export function ListSharesAwaitingUnlock(): $CancellablePromise<$models.ShareAwa
 }
 
 /**
+ * ListTrash returns the vault's recently deleted items, the most recently deleted first. Every member sees them; only a
+ * member who can add items to the vault restores them.
+ */
+export function ListTrash(vaultID: string): $CancellablePromise<$models.TrashedItem[] | null> {
+    return $Call.ByID(1412752925, vaultID);
+}
+
+/**
  * ListVaultMembers returns who has access to a vault, owners first.
  */
 export function ListVaultMembers(vaultID: string): $CancellablePromise<$models.VaultMember[] | null> {
@@ -806,6 +814,14 @@ export function ReplaceSecretKey(password: string): $CancellablePromise<$models.
  */
 export function ReportActivity(): $CancellablePromise<void> {
     return $Call.ByID(422149086);
+}
+
+/**
+ * RestoreItem brings a recently deleted item back into its vault with its ID, so favorites and references by ID find
+ * it again, and returns it.
+ */
+export function RestoreItem(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(4149337670, vaultID, itemID);
 }
 
 export function ResumePendingRecovery(operationID: string, password: string): $CancellablePromise<$models.SignUpResult> {

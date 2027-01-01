@@ -36,6 +36,9 @@ type backend interface {
 	// checkTags refuses when the backend lists items without their tags, so ls --tag would quietly match nothing.
 	checkTags() error
 	deleteItem(ctx context.Context, vaultID, itemID string) error
+	// listTrash returns the vault's recently deleted items, the most recently deleted first.
+	listTrash(ctx context.Context, vaultID string) ([]cliprotocol.TrashedItem, error)
+	restoreItem(ctx context.Context, vaultID, itemID string) error
 	// addAttachment uploads size bytes of content as a file of the item, named name, and saves the item with it.
 	addAttachment(ctx context.Context, vaultID, itemID, name string, size int64, content io.Reader) error
 	// readAttachment writes the attachment's verified plaintext to destination.

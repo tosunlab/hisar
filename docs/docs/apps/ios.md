@@ -104,6 +104,14 @@ and **Choose photo…** (the photo picker); a file is copied into the app's own 
 original name, and the copy deleted. A file is at most 100 MB and an item has at most 64. Readers see and open
 attachments but cannot add or remove them. Design: [Design](../design.md) §4.6.
 
+## Recently deleted
+
+A vault's **⋯** menu opens **Recently deleted** (`RecentlyDeletedView`): the items deleted from the vault in the last 30
+days, each with when it was deleted and how many days are left to restore it. Owners and editors tap **Restore** to
+bring an item back with its ID, so favorites and secret references find it again; readers see the list only. Deleting an
+item says "You can restore it from Recently deleted for 30 days." HisarKit's `ListAllTrashedItem` and `RestoreItem`
+carry the list and the restored item as JSON. Design: [Design](../design.md) §7.6.
+
 ## Account setup and the Emergency Kit
 
 `SignInView` shows **Welcome to Hisar** on a fresh installation. Create account (`SignUpForm`) checks the server's

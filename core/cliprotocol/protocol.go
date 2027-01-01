@@ -54,6 +54,8 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
+	// FeatureTrash: items.trash lists a vault's recently deleted items and items.restore brings one back.
+	FeatureTrash = "trash"
 	// FeatureAttachments: items.get returns Item.Attachments, and attachments.read, attachments.add and
 	// attachments.remove read, add and remove an item's files.
 	FeatureAttachments = "attachments"
@@ -64,7 +66,7 @@ const (
 // ListFeatures returns the features this build of the app announces in hello, then every launcher request type, so a
 // launcher checks the exact request it is about to send.
 func ListFeatures() []string {
-	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn}
+	features := []string{FeatureSecureNotes, FeatureCreditCards, FeatureIdentities, FeatureFavorites, FeatureAPICredentials, FeatureTags, FeatureAddresses, FeatureSoftwareLicenses, FeatureServers, FeatureDatabases, FeatureOrganizations, FeatureAgentRunInputs, FeatureSignedSharing, FeatureImportScope, FeatureAgentSignIn, FeatureTrash}
 	features = append(features, FeatureExportProvenance)
 	features = append(features, FeatureReadIssues)
 	features = append(features, FeatureAttachments)
@@ -92,18 +94,21 @@ const (
 )
 
 const (
-	TypeHello         = "hello"
-	TypeAccount       = "account"
-	TypeListVault     = "vaults.list"
-	TypeCreateVault   = "vaults.create"
-	TypeReadVault     = "vaults.read"
-	TypeReadItem      = "items.read"
-	TypeListItem      = "items.list"
-	TypeGetItem       = "items.get"
-	TypeGetCode       = "items.code"
-	TypeSaveItem      = "items.save"
-	TypeDeleteItem    = "items.delete"
-	TypeImportItem    = "items.import"
+	TypeHello       = "hello"
+	TypeAccount     = "account"
+	TypeListVault   = "vaults.list"
+	TypeCreateVault = "vaults.create"
+	TypeReadVault   = "vaults.read"
+	TypeReadItem    = "items.read"
+	TypeListItem    = "items.list"
+	TypeGetItem     = "items.get"
+	TypeGetCode     = "items.code"
+	TypeSaveItem    = "items.save"
+	TypeDeleteItem  = "items.delete"
+	TypeImportItem  = "items.import"
+	// TypeListTrash and TypeRestoreItem need FeatureTrash.
+	TypeListTrash     = "items.trash"
+	TypeRestoreItem   = "items.restore"
 	TypeListPeople    = "people.list"
 	TypeShareVault    = "vaults.share"
 	TypeUnshareVault  = "vaults.unshare"

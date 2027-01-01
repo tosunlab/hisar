@@ -63,6 +63,7 @@ import type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  TrashedItem as BoundTrashedItem,
   OneTimeCode,
   Organization as BoundOrganization,
   OrganizationInvitation,
@@ -245,6 +246,12 @@ function normalizeItem(boundItem: BoundItemDetail): ItemDetail {
   };
 }
 
+// TrashedItem is a recently deleted item, as it was before the delete and without secrets, with when it was deleted
+// and when it can no longer be restored (RFC 3339).
+export interface TrashedItem extends Omit<BoundTrashedItem, "item"> {
+  item: ItemDetail;
+}
+
 // FavoriteItem is one of the user's starred items with the vault it is in; item has no secrets.
 export interface FavoriteItem extends Omit<BoundFavoriteItem, "item"> {
   item: ItemDetail;
@@ -419,6 +426,9 @@ const wailsApi = {
   saveItem: async (vaultID: string, detail: ItemDetail): Promise<ItemDetail> =>
     normalizeItem(await Service.SaveItem(vaultID, detail)),
   deleteItem: (vaultID: string, itemID: string): Promise<void> => Service.DeleteItem(vaultID, itemID),
+  listAllTrashedItem: async (vaultID: string): Promise<TrashedItem[]> =>
+    ((await Service.ListTrash(vaultID)) ?? []).map((trashedItem) => ({ ...trashedItem, item: normalizeItem(trashedItem.item) })),
+  restoreItem: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.RestoreItem(vaultID, itemID)),
   deleteUnreadableItem: (vaultID: string, itemID: string, revision: string): Promise<void> => Service.DeleteUnreadableItem(vaultID, itemID, revision),
   deleteUnreadableVault: (vaultID: string, revision: string): Promise<void> => Service.DeleteUnreadableVault(vaultID, revision),
   repairVaultName: (vaultID: string, revision: string, name: string): Promise<VaultSummary> => Service.RepairVaultName(vaultID, revision, name),

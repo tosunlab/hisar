@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tryhisar/hisar/core/apiclient"
 	"github.com/tryhisar/hisar/core/apitypes"
@@ -52,6 +53,10 @@ type fakeAPIServer struct {
 	isSuspended bool
 	// historyFullMessage, when set, refuses item writes with it as the server's 507 for a vault whose history is full.
 	historyFullMessage string
+	// trashByVaultID holds the recently deleted items: what a delete replaced, keyed by item ID. A server without the
+	// trash answers isTrashUnsupported.
+	trashByVaultID     map[string]map[string]apitypes.TrashedItem
+	isTrashUnsupported bool
 	// pushRelayURL is the relay the fake server names in /push/config; isPushUnsupported answers it 404, as an older
 	// server does, and acceptsPayloadKey says it takes an iPhone's payload key. pushRegistration is the last PUT
 	// /devices/current/push, nil after a DELETE.
@@ -87,6 +92,22 @@ func writeJSON(writer http.ResponseWriter, status int, value any) {
 	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(status)
 	json.NewEncoder(writer).Encode(value)
+}
+
+// recordTrash keeps what a delete replaced, as the server's trash does, and forgets it on any other write.
+func (server *fakeAPIServer) recordTrash(vaultID string, written, previous apitypes.Item, hadPrevious bool) {
+	if server.trashByVaultID == nil {
+		server.trashByVaultID = map[string]map[string]apitypes.TrashedItem{}
+	}
+	if server.trashByVaultID[vaultID] == nil {
+		server.trashByVaultID[vaultID] = map[string]apitypes.TrashedItem{}
+	}
+	delete(server.trashByVaultID[vaultID], written.ID)
+	if written.Deleted && hadPrevious && !previous.Deleted {
+		server.trashByVaultID[vaultID][written.ID] = apitypes.TrashedItem{
+			ID: written.ID, Revision: written.Revision, DeletedAt: time.Now().UTC(), DeletedBy: server.accountID, Item: previous,
+		}
+	}
 }
 
 // refusesKeyGeneration plays the server refusing items sealed with a key generation other than the vault's current one:
@@ -217,6 +238,7 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 		}
 		server.seq++
 		items[itemID] = apitypes.Item{ID: itemID, Revision: putRequest.Revision, Seq: server.seq, Deleted: putRequest.Deleted, Overview: putRequest.Overview, Details: putRequest.Details}
+		server.recordTrash(request.PathValue("vaultID"), items[itemID], current, exists)
 		writeJSON(writer, http.StatusOK, apitypes.PutItemResponse{Seq: server.seq})
 	}
 	mux.HandleFunc("PUT /api/v1/vaults/{vaultID}/items/{itemID}", putItem)
@@ -254,6 +276,47 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 		server.seq++
 		targetItems[itemID] = apitypes.Item{ID: itemID, Revision: moveRequest.Moved.Revision, Seq: server.seq, Overview: moveRequest.Moved.Overview, Details: moveRequest.Moved.Details}
 		writeJSON(writer, http.StatusOK, apitypes.MoveItemResponse{SourceSeq: server.seq - 1, TargetSeq: server.seq})
+	})
+	mux.HandleFunc("GET /api/v1/vaults/{vaultID}/trash", func(writer http.ResponseWriter, request *http.Request) {
+		server.mutex.Lock()
+		defer server.mutex.Unlock()
+		if server.isTrashUnsupported {
+			writeJSON(writer, http.StatusNotFound, apitypes.Error{Error: "Cannot GET " + request.URL.Path})
+			return
+		}
+		trashedItems := []apitypes.TrashedItem{}
+		for _, trashedItem := range server.trashByVaultID[request.PathValue("vaultID")] {
+			trashedItems = append(trashedItems, trashedItem)
+		}
+		writeJSON(writer, http.StatusOK, trashedItems)
+	})
+	mux.HandleFunc("POST /api/v1/vaults/{vaultID}/items/{itemID}/restore", func(writer http.ResponseWriter, request *http.Request) {
+		var restoreRequest apitypes.RestoreItemRequest
+		if err := json.NewDecoder(request.Body).Decode(&restoreRequest); err != nil {
+			writeJSON(writer, http.StatusBadRequest, apitypes.Error{Error: err.Error()})
+			return
+		}
+		server.mutex.Lock()
+		defer server.mutex.Unlock()
+		vaultID, itemID := request.PathValue("vaultID"), request.PathValue("itemID")
+		items := server.itemsByVaultID[vaultID]
+		current, exists := items[itemID]
+		if !exists {
+			writeJSON(writer, http.StatusNotFound, apitypes.Error{Error: apitypes.NotInTrashMessage})
+			return
+		}
+		if !current.Deleted || current.Revision != restoreRequest.BaseRevision {
+			writeJSON(writer, http.StatusConflict, apitypes.ConflictResponse{Current: &current})
+			return
+		}
+		if _, isTrashed := server.trashByVaultID[vaultID][itemID]; !isTrashed {
+			writeJSON(writer, http.StatusNotFound, apitypes.Error{Error: apitypes.NotInTrashMessage})
+			return
+		}
+		server.seq++
+		items[itemID] = apitypes.Item{ID: itemID, Revision: restoreRequest.Revision, Seq: server.seq, Overview: restoreRequest.Overview, Details: restoreRequest.Details}
+		delete(server.trashByVaultID[vaultID], itemID)
+		writeJSON(writer, http.StatusOK, apitypes.PutItemResponse{Seq: server.seq})
 	})
 	mux.HandleFunc("GET /api/v1/events", func(writer http.ResponseWriter, request *http.Request) {
 		if server.refusesSuspended(writer) {

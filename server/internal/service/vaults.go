@@ -389,6 +389,48 @@ func (s *Service) MoveItem(ctx context.Context, actor Actor, vaultID, itemID str
 	return apitypes.MoveItemResponse{SourceSeq: move.Tombstone.Seq, TargetSeq: move.Moved.Seq}, nil
 }
 
+// RestoreItem brings back a recently deleted item, sealed again by the caller's app, with its ID. Only a member who
+// may write the vault can restore; the refusals are PutItem's, and 404 "This item is no longer in Recently deleted."
+// when the item was not deleted there in the last apitypes.TrashRetentionDays days.
+func (s *Service) RestoreItem(ctx context.Context, actor Actor, vaultID, itemID string, request *apitypes.RestoreItemRequest) (int64, error) {
+	if err := s.CheckItemWrite(ctx, actor, vaultID); err != nil {
+		return 0, err
+	}
+	if !IsValidUUID(itemID) || !IsValidUUID(request.Revision) || !IsValidUUID(request.BaseRevision) || request.Revision == request.BaseRevision ||
+		len(request.Overview) == 0 || len(request.Overview) > maxOverview ||
+		len(request.Details) == 0 || len(request.Details) > maxDetails || request.KeyGeneration < 0 {
+		return 0, newError(KindInvalid, "invalid item")
+	}
+	storeItem := &store.Item{ID: itemID, Revision: request.Revision, Overview: request.Overview, Details: request.Details, UpdatedBy: actor.AccountID}
+	currentStoreItem, err := s.store.RestoreItem(ctx, vaultID, request.BaseRevision, request.KeyGeneration, storeItem)
+	switch {
+	case errors.Is(err, store.ErrNotInTrash):
+		return 0, ErrNotInTrash
+	case errors.Is(err, store.ErrNotFound):
+		return 0, ErrNotFound
+	case errors.Is(err, store.ErrReadOnly):
+		return 0, errReadOnly
+	case errors.Is(err, store.ErrStaleKeyGeneration):
+		return 0, ErrKeyChanged
+	case errors.Is(err, store.ErrKeyGenerationMissing):
+		return 0, errUpdateForOrganizationVaults
+	case errors.Is(err, store.ErrRotationPending):
+		return 0, convertTransitionError(err)
+	case errors.Is(err, store.ErrConflict):
+		conflict := &ItemConflictError{}
+		if currentStoreItem != nil {
+			currentItem := convertToProtoItem(currentStoreItem)
+			conflict.Current = &currentItem
+		}
+		return 0, conflict
+	case err != nil:
+		return 0, err
+	}
+	s.recordAudit(ctx, actor, auditItemRestored, map[string]string{"vault": vaultID, "item": itemID})
+	s.publishVaultChanged(ctx, vaultID, storeItem.Seq)
+	return storeItem.Seq, nil
+}
+
 func (s *Service) GetItemHistory(ctx context.Context, actor Actor, vaultID, itemID string) ([]apitypes.Item, error) {
 	if _, err := s.GetVaultRole(ctx, actor, vaultID); err != nil {
 		return nil, err

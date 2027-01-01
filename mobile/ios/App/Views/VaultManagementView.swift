@@ -125,9 +125,15 @@ struct VaultActionsMenu: View {
     var delete: (VaultActions) -> Void
     var leave: () -> Void
     var showBlockedReason: (String) -> Void
+    /// Opens the vault's Recently deleted; nil leaves it off the menu.
+    var showRecentlyDeleted: (() -> Void)?
 
     var body: some View {
         Menu {
+            if let showRecentlyDeleted {
+                Button("Recently deleted", systemImage: "trash.slash", action: showRecentlyDeleted)
+                    .accessibilityIdentifier("recently-deleted")
+            }
             if let actions {
                 if actions.canRename {
                     Button("Rename…", systemImage: "pencil", action: rename)

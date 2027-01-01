@@ -1544,6 +1544,25 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// The vault's items deleted in the last 30 days, the most recently deleted first; nil when they could not be loaded.
+    func listAllTrashedItem(vaultID: String, onFailure: ((String) -> Void)? = nil) async -> [TrashedItem]? {
+        await perform(isBusyShown: false, onFailure: onFailure) { try $0.listAllTrashedItem(vaultID: vaultID) }
+    }
+
+    /// Whether the user may restore the vault's recently deleted items: an owner or editor, as for adding items.
+    func canRestoreItem(vaultID: String) -> Bool {
+        guard let vault = findVault(vaultID: vaultID) else { return false }
+        return Self.isWritableVault(vault) && !vault.readIssues.contains { $0.kind == "vault-key" }
+    }
+
+    /// Brings a recently deleted item back into its vault with its ID, so favorites and secret references find it again.
+    func restoreItem(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let restored = await perform(onFailure: onFailure, { try $0.restoreItem(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        await refreshAll()
+        showNotice("Restored \(restored.title).")
+        return restored
+    }
+
     func moveDestinations(vaultID: String) -> [VaultSummary] {
         guard let source = findVault(vaultID: vaultID), Self.isWritableVault(source) else { return [] }
         return allVault.filter { $0.id != vaultID && Self.isWritableVault($0) }
