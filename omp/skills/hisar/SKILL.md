@@ -7,7 +7,7 @@ description: Pass Hisar secret references to approved commands, or ask Hisar to 
 
 Hisar keeps the user's secrets. This plugin connects omp to Hisar's MCP server, whose tools omp names `mcp__hisar_list_vaults`, `mcp__hisar_search_items`, `mcp__hisar_run_with_secrets` and `mcp__hisar_sign_in`. omp may offer them as tool devices instead. Write the JSON arguments to `xd://mcp__hisar_run_with_secrets` and so on. List and search return metadata and references, not secret values. A command receives the real values in its environment or on its standard input. Hisar masks recognized exact values in output, but values shorter than 4 bytes, transformed output and other disclosure channels are not protected. Each use asks the user in Hisar unless a grant covers it.
 
-Never print a secret. The plugin blocks `hisar read`, `hisar get`, `hisar export` and `hisar run --no-masking`.
+Never print a secret. The plugin blocks `hisar read`, `hisar get`, `hisar export`, `hisar run --no-masking` and `hisar inject` without `-o`.
 
 Masking is not containment. Run only the intended command, and never use output, a file or a network request to reveal a granted secret. `--no-reveal` removes direct value-returning MCP tools, not the command's ability to disclose values. The [command runner](../../../cli/mcpserver/run.go) and [masker](../../../cli/internal/masking/masking.go) define these limits.
 

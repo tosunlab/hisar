@@ -171,6 +171,25 @@ function hasNoMasking(runArguments: string[]): boolean {
   return false;
 }
 
+// printsInjectedSecrets tells whether `hisar inject` prints its result: with --stdout, or with no -o file (which hisar
+// refuses anyway). Writing an -o file is what inject is for, so it passes; the app's reveal approval still asks for it.
+function printsInjectedSecrets(injectArguments: string[]): boolean {
+  let hasOutputFile = false;
+  for (let index = 0; index < injectArguments.length; index++) {
+    const word = injectArguments[index];
+    if (/^--?stdout(=(1|t|T|true|TRUE|True))?$/.test(word)) return true;
+    if (word === "-o" || word === "--o") {
+      hasOutputFile = true;
+      index++;
+    } else if (word === "-i" || word === "--i") {
+      index++;
+    } else if (/^--?o=./.test(word)) {
+      hasOutputFile = true;
+    }
+  }
+  return !hasOutputFile;
+}
+
 function classifyInvocation(hisarArguments: string[]): BashVerdict {
   let start = 0;
   while (hisarArguments[start] === "--standalone" || hisarArguments[start] === "-standalone") start++;
@@ -179,6 +198,12 @@ function classifyInvocation(hisarArguments: string[]): BashVerdict {
   if (Object.hasOwn(revealingSubcommands, subcommand)) {
     const reason = `${revealingSubcommands[subcommand]} Give the secret to the command that needs it instead: ${runForm}`;
     return { block: true, reason };
+  }
+  if (subcommand === "inject" && printsInjectedSecrets(words.slice(1))) {
+    return {
+      block: true,
+      reason: `\`hisar inject\` without -o prints the filled template, secrets and all, into the transcript. Write it to a file with -o, or give the secrets to the command that needs them: ${runForm}`,
+    };
   }
   if (subcommand === "run" && hasNoMasking(words.slice(1))) {
     return {

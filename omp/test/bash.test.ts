@@ -22,6 +22,13 @@ const blocked = [
   "TOKEN=hisar://Agents/Deploy%20token/password hisar run --env-file .env --no-masking -- ./deploy.sh",
   "hisar run -no-masking=true -- env",
   "sh -c 'hisar run --no-masking -- env'",
+  "hisar inject -i config.tmpl --stdout",
+  "hisar inject -i config.tmpl -stdout=true | cat",
+  "hisar inject -i config.tmpl",
+  "hisar inject < config.tmpl",
+  "hisar inject -i config.tmpl -o config.yml --stdout",
+  "hisar inject -i -o --stdout",
+  "sh -c 'hisar inject -i config.tmpl --stdout'",
 ];
 
 const allowed = [
@@ -38,6 +45,10 @@ const allowed = [
   "echo hisar read # hisar read",
   "go test ./cmd/hisar -run TestRead",
   "ls ~/hisar-read",
+  "hisar inject -i config.tmpl -o config.yml",
+  "hisar inject -o=.env < .env.tmpl",
+  "hisar inject --force -i config.tmpl --o config.yml",
+  "hisar inject -i config.tmpl -o config.yml --stdout=false",
 ];
 
 describe("classifyBashCommand", () => {

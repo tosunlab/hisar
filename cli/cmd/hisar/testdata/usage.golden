@@ -13,6 +13,7 @@ commands:
   get                <item> [-f field] [-v vault]        show an item, or one field of it (e.g. -f password, -f code)
   read               <hisar://vault/item/field> [--no-newline] print one secret, for scripts
   run                [--env-file f]... [--no-masking] -- <cmd> run a command with the secrets its hisar:// references name, masked in its output
+  inject             [-i template] -o file [--force]     fill a template's {{ hisar://vault/item/field }} references with their secrets into a new file (0600); --stdout prints it instead
   mcp                [--no-reveal]                       serve coding agents over MCP (stdio): they use secrets without seeing them, after you approve in the Hisar app
   add                [-v vault] [--type t]               add an item; --type is one of login, secure-note, credit-card, identity, api-credential, address, software-license, server, database (default login)
   edit               <item> [-v vault]                   edit an item
