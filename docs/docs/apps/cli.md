@@ -22,7 +22,7 @@ for it, and otherwise says "Hisar isn't running. Open the Hisar app and try agai
 **With Homebrew** (macOS or Linux, arm64 and x86_64), install the standalone `hisar` and `hisar-ssh-sign` from Hisar's tap:
 
 ```sh
-brew install tosunlab/hisar/hisar
+brew install tosunlab/tap/hisar
 hisar login                                       # its own sign-in: server, email, Secret Key, master password
 ```
 
