@@ -107,6 +107,8 @@ struct HisarApp: App {
             VaultManagementPreviewView(mode: vaultManagementMode)
         } else if let serviceAccountsMode = ServiceAccountsPreviewView.readMode() {
             ServiceAccountsPreviewView(mode: serviceAccountsMode)
+        } else if let sshCertificatesMode = SSHCertificatesPreviewView.readMode() {
+            SSHCertificatesPreviewView(mode: sshCertificatesMode)
         } else if PendingApprovalPreviewView.isRequested() {
             PendingApprovalPreviewView()
         } else if let liveActivityKind = ApprovalActivityPreviewView.readKind() {
@@ -132,6 +134,7 @@ struct HisarApp: App {
     private func startModel(isRetry: Bool = false) {
         #if DEBUG
         guard AutoFillPreviewView.readMode() == nil, PhoneApprovalPreviewView.readApproval() == nil, VaultManagementPreviewView.readMode() == nil, ServiceAccountsPreviewView.readMode() == nil,
+              SSHCertificatesPreviewView.readMode() == nil,
               !PendingApprovalPreviewView.isRequested(), ApprovalActivityPreviewView.readKind() == nil, !UpdateRequiredPreview.isRequested() else { return }
         #endif
         guard model.screen == .starting else { return }
