@@ -271,6 +271,8 @@ func (s *Service) buildStatus() Status {
 	status.SecurityKeyCount = len(s.state.SecurityKeys)
 	status.SecurityKeyReady = status.State == StateLocked && s.isSecurityKeyReady()
 	status.SecurityKeyApprovalReady = s.isSecurityKeyApprovalReady()
+	status.SecurityKeySSHAvailable = s.IsSecurityKeySSHAvailable()
+	status.SecurityKeySSHAvailable = s.IsSecurityKeySSHAvailable()
 	status.BiometricOfferAvailable = status.State == StateUnlocked && s.kitGrant != nil && len(s.kitGrant.unlockKey) > 0 && s.isBiometricOfferPossible()
 	status.AutoLockSeconds = int(s.getAutoLockAfter() / time.Second)
 	status.UpdateRequired = s.getUpdateRequirement()

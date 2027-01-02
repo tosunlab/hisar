@@ -14,20 +14,22 @@ import (
 
 func (approver *Approver) buildApprovalEvent(requestID string, request sshagent.ApprovalRequest) ApprovalEvent {
 	event := ApprovalEvent{
-		RequestID:              requestID,
-		Kind:                   ApprovalKindSSHKey,
-		AppName:                request.ClientName,
-		ClientName:             request.ClientName,
-		ClientPath:             request.ClientPath,
-		KeyTitle:               request.KeyTitle,
-		Fingerprint:            request.Fingerprint,
-		DestinationHost:        request.DestinationHost,
-		DestinationFingerprint: request.DestinationFingerprint,
-		ChainProcesses:         []ChainProcess{},
-		IsForwarded:            request.IsForwarded,
-		IsRememberable:         request.IsRememberable,
-		IsTouchIDApproval:      approver.IsTouchIDApproval(),
-		TimeoutAt:              approver.config.Now().Add(approver.config.Timeout).UTC().Format(time.RFC3339),
+		RequestID:                requestID,
+		Kind:                     ApprovalKindSSHKey,
+		AppName:                  request.ClientName,
+		ClientName:               request.ClientName,
+		ClientPath:               request.ClientPath,
+		KeyTitle:                 request.KeyTitle,
+		Fingerprint:              request.Fingerprint,
+		DestinationHost:          request.DestinationHost,
+		DestinationFingerprint:   request.DestinationFingerprint,
+		ChainProcesses:           []ChainProcess{},
+		IsForwarded:              request.IsForwarded,
+		IsRememberable:           request.IsRememberable,
+		IsTouchIDApproval:        approver.IsTouchIDApproval(),
+		TimeoutAt:                approver.config.Now().Add(approver.config.Timeout).UTC().Format(time.RFC3339),
+		IsSecurityKeySSHKey:      request.IsSecurityKey,
+		IsSecurityKeyPINRequired: request.IsSecurityKeyPINRequired,
 	}
 	if request.DestinationPort != 0 && request.DestinationHost != "" {
 		event.DestinationHost = net.JoinHostPort(request.DestinationHost, fmt.Sprint(request.DestinationPort))

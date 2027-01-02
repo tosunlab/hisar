@@ -50,6 +50,8 @@ type Status struct {
 	SecurityKeyReady     bool `json:"securityKeyReady"`
 	// SecurityKeyApprovalReady: an added security key can approve requests now (§5.4, Approving with a security key).
 	SecurityKeyApprovalReady bool `json:"securityKeyApprovalReady"`
+	// SecurityKeySSHAvailable: this device makes security key SSH keys and signs with them (a Mac or Linux computer).
+	SecurityKeySSHAvailable bool `json:"securityKeySSHAvailable"`
 }
 
 // EmergencyKitStatus is the Emergency Kit this device still owes for the installed account: the account's own sign-up or
@@ -405,6 +407,9 @@ type ItemDetail struct {
 	PublicKey   string             `json:"publicKey"`
 	Fingerprint string             `json:"fingerprint"`
 	KeyType     string             `json:"keyType"`
+	// SSHSecurityKey describes a security key SSH key (KeyType sk-…), which signs only with its security key plugged
+	// into a computer.
+	SSHSecurityKey *ItemSSHSecurityKey `json:"sshSecurityKey,omitempty"`
 	// OneTimePassword is the otpauth:// URI; summaries leave it empty and set HasOneTimePassword instead.
 	OneTimePassword    string `json:"oneTimePassword"`
 	HasOneTimePassword bool   `json:"hasOneTimePassword"`

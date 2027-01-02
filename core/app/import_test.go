@@ -351,7 +351,7 @@ func TestImportPausesWhileOffline(t *testing.T) {
 func TestListAllImportFormat(t *testing.T) {
 	test := createUnlockedTestService(t)
 	formats := test.service.ListImportFormats()
-	if len(formats) != 12 || formats[0].ID != FormatHisarExport || formats[1].ID != "1pux" || formats[6].ID != "lastpass-csv" || formats[7].ID != "keepass" || formats[11].ID != "csv" {
+	if len(formats) != 13 || formats[0].ID != FormatHisarExport || formats[1].ID != "1pux" || formats[6].ID != "lastpass-csv" || formats[7].ID != "keepass" || formats[11].ID != "csv" || formats[12].ID != "ssh-private-key" {
 		t.Errorf("formats = %+v", formats)
 	}
 }

@@ -252,6 +252,12 @@ invitation succeeds. The UI test checks that the success message and chosen role
 Removing a member returns to the members through the sheet's own navigation path. Once a reload drops that member,
 the member page's dismiss action can belong to a replaced view and close the whole sheet.
 
+**Security key SSH keys.** An SSH key made on a security key (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256`, Design §9.6)
+shows its type as Ed25519-SK or ECDSA-SK, **On your security key** with what signing takes, and that the iPhone does not
+sign with it: only a Mac or Linux computer with the key plugged in does. Its public key and fingerprint copy as for any key.
+The iPhone makes and imports no SSH keys. `VaultLogicTests.testSecurityKeySSHKeyDecodesAndSaysWhereItSigns` checks the
+decoding and the sentence.
+
 **Approving the Mac's requests.** The approval sheet (a Mac's SSH or command-line request, an app such as Raycast
 asking to use Hisar until it locks, or that app creating one share link, approved with Face ID or the master password,
 or denied) is driven through a debug-only preview with a made-up request: launch with `-HisarApprovalPreview ssh` (or

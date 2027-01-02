@@ -598,24 +598,8 @@ struct ItemDetailView: View {
         self.item = convertedItem
     }
 
-    @ViewBuilder
     private func buildSSHKeySection(item: ItemDetail) -> some View {
-        Section {
-            LabeledContent("Key type", value: item.keyType)
-            SecretFieldRow(
-                label: "Fingerprint", value: item.fingerprint, isConcealed: false, isRevealed: true, toggleReveal: nil,
-                copy: { copy(fieldName: "fingerprint", label: "Fingerprint") },
-                copyReference: { copyReference(fieldName: "fingerprint") }
-            )
-            SecretFieldRow(
-                label: "Public key", value: item.publicKey, isConcealed: false, isRevealed: true, toggleReveal: nil,
-                copy: { copy(fieldName: "public key", label: "Public key") },
-                copyReference: { copyReference(fieldName: "public key") }
-            )
-        } header: {
-            Text("SSH key")
-                .foregroundStyle(.themeSecondary)
-        }
+        SSHKeySection(item: item, copy: { copy(fieldName: $0, label: $1) }, copyReference: { copyReference(fieldName: $0) })
     }
 
     private func buildAndroidAppRow(_ androidApp: ItemAndroidApp) -> some View {
@@ -699,6 +683,44 @@ struct ItemDetailView: View {
     private func copyReference(fieldName: String) {
         Task {
             await model.copySecretReference(vaultID: vaultID, itemID: itemID, fieldName: fieldName, onFailure: { actionErrorMessage = "Could not copy the secret reference. \($0)" })
+        }
+    }
+}
+
+/// An SSH key's type, fingerprint and public key; a security key SSH key also says it is on the key and that the iPhone
+/// does not sign with it (design §9.6).
+struct SSHKeySection: View {
+    var item: ItemDetail
+    var copy: (_ fieldName: String, _ label: String) -> Void
+    var copyReference: (_ fieldName: String) -> Void
+
+    var body: some View {
+        Section {
+            LabeledContent("Key type", value: item.keyTypeLabel)
+                .accessibilityIdentifier("ssh-key-type")
+            if item.isSecurityKeySSHKey {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("On your security key", systemImage: "key.horizontal")
+                    Text((item.sshSecurityKey ?? ItemSSHSecurityKey()).signingNote)
+                        .font(.footnote)
+                        .foregroundStyle(.themeSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("ssh-security-key")
+            }
+            SecretFieldRow(
+                label: "Fingerprint", value: item.fingerprint, isConcealed: false, isRevealed: true, toggleReveal: nil,
+                copy: { copy("fingerprint", "Fingerprint") },
+                copyReference: { copyReference("fingerprint") }
+            )
+            SecretFieldRow(
+                label: "Public key", value: item.publicKey, isConcealed: false, isRevealed: true, toggleReveal: nil,
+                copy: { copy("public key", "Public key") },
+                copyReference: { copyReference("public key") }
+            )
+        } header: {
+            Text("SSH key")
+                .foregroundStyle(.themeSecondary)
         }
     }
 }

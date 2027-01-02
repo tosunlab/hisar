@@ -65,12 +65,21 @@ func (fakePeerResolver) ResolvePeer(net.Conn) (sshagent.Peer, error) { return ss
 // startHisarAgent serves Hisar's SSH agent with keys on a socket HISAR_SSH_AGENT_SOCKET names for the test.
 func startHisarAgent(t *testing.T, materials ...*sshkey.KeyMaterial) *recordingApprover {
 	t.Helper()
+	return startHisarAgentSigning(t, nil, materials...)
+}
+
+// startHisarAgentSigning also lets security key SSH keys sign with signer.
+func startHisarAgentSigning(t *testing.T, signer sshagent.SecurityKeySigner, materials ...*sshkey.KeyMaterial) *recordingApprover {
+	t.Helper()
 	var keys []sshagent.Key
 	for index, material := range materials {
 		keys = append(keys, sshagent.Key{ID: "key-" + string(rune('a'+index)), VaultID: "personal", Title: "Signing", PrivateKeyPEM: material.PrivateKeyPEM})
 	}
 	approver := &recordingApprover{isApproving: true}
 	server := sshagent.NewServer(&fakeKeySource{keys: keys}, approver, fakePeerResolver{})
+	if signer != nil {
+		server.SetSecurityKeySigner(signer)
+	}
 	socketPath := filepath.Join(createShortTempDirectory(t), "agent.sock")
 	listener, err := localsocket.ListenUnixSocket(socketPath)
 	if err != nil {

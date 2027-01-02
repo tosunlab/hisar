@@ -30,6 +30,8 @@ var (
 	ErrInvalidBinding  = errors.New("sshagent: invalid session binding")
 	// ErrLocked from a KeySource makes the agent ask the approver to unlock instead of failing.
 	ErrLocked = errors.New("sshagent: Hisar is locked")
+	// ErrSecurityKeyUnavailable refuses a security key SSH key where no security key can sign (no SecurityKeySigner).
+	ErrSecurityKeyUnavailable = errors.New("sshagent: security key SSH keys cannot sign here")
 )
 
 // GitSignatureNamespace is the SSHSIG namespace git uses for commit and tag signatures.
@@ -44,6 +46,21 @@ type Key struct {
 
 type KeySource interface {
 	ListKeys(ctx context.Context) ([]Key, error)
+}
+
+// SecurityKeySigner signs with a security key SSH key (design §9.6): it asks a connected security key for an assertion
+// over the data (OpenSSH's PROTOCOL.u2f), which waits for the touch and, for a verify-required key, the key's PIN, and
+// returns the sk- signature. It runs only after the approval allowed the signature; the agent checks what it returns.
+type SecurityKeySigner interface {
+	SignWithSecurityKey(ctx context.Context, request SecurityKeySignRequest) (*ssh.Signature, error)
+}
+
+// SecurityKeySignRequest is one signature by a security key SSH key: the key, the data to sign and the approved
+// request, whose requester and purpose the "Touch your security key" notice names.
+type SecurityKeySignRequest struct {
+	Key      *sshkey.SecurityKey
+	Data     []byte
+	Approval ApprovalRequest
 }
 
 // ApprovalRequest describes one request; with IsUnlockRequired the key fields are empty until a signature names a key.
@@ -72,6 +89,10 @@ type ApprovalRequest struct {
 	AgentSession *agentharness.LiveSession
 	// IsNeverRemembered marks a client that no remembered approval covers (Peer).
 	IsNeverRemembered bool
+	// IsSecurityKey marks a security key SSH key: after the approval, the security key must be touched to sign, and
+	// IsSecurityKeyPINRequired (verify-required) that it also asks for its PIN.
+	IsSecurityKey            bool
+	IsSecurityKeyPINRequired bool
 }
 
 type ApprovalResult struct {
@@ -111,16 +132,17 @@ func (cacheKey approvalCacheKey) isAgentSession() bool {
 }
 
 type Server struct {
-	keySource        KeySource
-	approver         Approver
-	peerResolver     PeerResolver
-	mutex            sync.Mutex
-	approvedAt       map[approvalCacheKey]time.Time
-	approvalLifetime time.Duration
-	getNow           func() time.Time
-	approvalEpoch    uint64
-	alwaysAskKeyIDs  map[string]bool
-	knownHostsPaths  []string
+	keySource         KeySource
+	securityKeySigner SecurityKeySigner
+	approver          Approver
+	peerResolver      PeerResolver
+	mutex             sync.Mutex
+	approvedAt        map[approvalCacheKey]time.Time
+	approvalLifetime  time.Duration
+	getNow            func() time.Time
+	approvalEpoch     uint64
+	alwaysAskKeyIDs   map[string]bool
+	knownHostsPaths   []string
 	// agentSessions holds the live agent sessions this agent saw a connection from, by ID, until they end.
 	agentSessions           map[uint64]*agentSessionState
 	notifyNoAgentKey        func(session agentharness.Session)
@@ -138,6 +160,19 @@ func NewServer(keySource KeySource, approver Approver, peerResolver PeerResolver
 		alwaysAskKeyIDs:  map[string]bool{},
 		agentSessions:    map[uint64]*agentSessionState{},
 	}
+}
+
+// SetSecurityKeySigner lets security key SSH keys sign; without one the agent lists them but refuses to sign.
+func (s *Server) SetSecurityKeySigner(signer SecurityKeySigner) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	s.securityKeySigner = signer
+}
+
+func (s *Server) getSecurityKeySigner() SecurityKeySigner {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.securityKeySigner
 }
 
 func (s *Server) SetAlwaysAskKeyIDs(keyIDs []string) {
@@ -303,9 +338,33 @@ type grantedUnlock struct {
 	hasSigned    bool
 }
 
+// resolvedKey is a key with its public key and either the signer of its private key or, for a security key SSH key,
+// what the security key needs to sign.
 type resolvedKey struct {
-	key    Key
-	signer ssh.Signer
+	key         Key
+	publicKey   ssh.PublicKey
+	signer      ssh.Signer
+	securityKey *sshkey.SecurityKey
+}
+
+// resolveKey reads a stored key; a key this version cannot read is skipped, as a newer app's key type would be.
+func resolveKey(key Key) (resolvedKey, bool) {
+	if sshkey.IsSecurityKeyFile(key.PrivateKeyPEM) {
+		securityKey, err := sshkey.ParseSecurityKey(key.PrivateKeyPEM)
+		if err != nil {
+			return resolvedKey{}, false
+		}
+		publicKey, err := securityKey.PublicKey()
+		if err != nil {
+			return resolvedKey{}, false
+		}
+		return resolvedKey{key: key, publicKey: publicKey, securityKey: securityKey}, true
+	}
+	signer, err := sshkey.ParseKeyMaterial(key.PrivateKeyPEM)
+	if err != nil {
+		return resolvedKey{}, false
+	}
+	return resolvedKey{key: key, publicKey: signer.PublicKey(), signer: signer}, true
 }
 
 // listResolvedKeys lists the keys the key source offers this connection; an agent session that gets none is told once
@@ -317,11 +376,9 @@ func (connection *connectionAgent) listResolvedKeys() ([]resolvedKey, error) {
 	}
 	resolvedKeys := make([]resolvedKey, 0, len(keys))
 	for _, key := range keys {
-		signer, err := sshkey.ParseKeyMaterial(key.PrivateKeyPEM)
-		if err != nil {
-			continue
+		if resolved, isResolved := resolveKey(key); isResolved {
+			resolvedKeys = append(resolvedKeys, resolved)
 		}
-		resolvedKeys = append(resolvedKeys, resolvedKey{key: key, signer: signer})
 	}
 	if connection.peer.AgentSession != nil {
 		connection.server.updateAgentKeyState(connection.peer.AgentSession, len(resolvedKeys) == 0)
@@ -393,7 +450,7 @@ func (connection *connectionAgent) List() ([]*agent.Key, error) {
 	}
 	agentKeys := make([]*agent.Key, 0, len(resolvedKeys))
 	for _, resolved := range resolvedKeys {
-		publicKey := resolved.signer.PublicKey()
+		publicKey := resolved.publicKey
 		agentKeys = append(agentKeys, &agent.Key{
 			Format:  publicKey.Type(),
 			Blob:    publicKey.Marshal(),
@@ -422,7 +479,7 @@ func (connection *connectionAgent) SignWithFlags(publicKey ssh.PublicKey, data [
 	wantedBlob := publicKey.Marshal()
 	var match *resolvedKey
 	for index := range resolvedKeys {
-		if bytes.Equal(resolvedKeys[index].signer.PublicKey().Marshal(), wantedBlob) {
+		if bytes.Equal(resolvedKeys[index].publicKey.Marshal(), wantedBlob) {
 			match = &resolvedKeys[index]
 			break
 		}
@@ -431,6 +488,13 @@ func (connection *connectionAgent) SignWithFlags(publicKey ssh.PublicKey, data [
 		return nil, ErrKeyNotFound
 	}
 	request.KeyID, request.KeyTitle = match.key.ID, match.key.Title
+	if match.securityKey != nil {
+		request.IsSecurityKey, request.IsSecurityKeyPINRequired = true, match.securityKey.IsUserVerificationRequired()
+		// Ask nobody about a key that cannot sign here.
+		if connection.server.getSecurityKeySigner() == nil {
+			return nil, ErrSecurityKeyUnavailable
+		}
+	}
 	var unlockApproval grantedUnlock
 	isUnlocked := false
 	if !connection.server.isAlwaysAsk(request.KeyID) {
@@ -453,7 +517,27 @@ func (connection *connectionAgent) SignWithFlags(publicKey ssh.PublicKey, data [
 	if live := connection.peer.AgentSession; live != nil && !live.IsRunning() {
 		return nil, ErrDenied
 	}
+	if match.securityKey != nil {
+		return connection.signWithSecurityKey(*match, data, request)
+	}
 	return signWithFlags(match.signer, data, flags)
+}
+
+// signWithSecurityKey asks the security key, after the approval, and returns its signature only if it verifies: a key
+// that signed for another application, or without the touch its flags require, gives the client nothing.
+func (connection *connectionAgent) signWithSecurityKey(match resolvedKey, data []byte, request ApprovalRequest) (*ssh.Signature, error) {
+	signer := connection.server.getSecurityKeySigner()
+	if signer == nil {
+		return nil, ErrSecurityKeyUnavailable
+	}
+	signature, err := signer.SignWithSecurityKey(connection.ctx, SecurityKeySignRequest{Key: match.securityKey, Data: data, Approval: request})
+	if err != nil {
+		return nil, fmt.Errorf("sshagent: security key: %w", err)
+	}
+	if signature == nil || signature.Format != match.securityKey.Type || match.publicKey.Verify(data, signature) != nil {
+		return nil, errors.New("sshagent: the security key's signature does not verify")
+	}
+	return signature, nil
 }
 
 // parseSignatureNamespace reads the namespace of SSHSIG data, which ssh-keygen -Y sign asks the agent to sign.

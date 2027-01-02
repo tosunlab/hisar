@@ -45,6 +45,8 @@ import {
   type MainWindowAction,
   type SSHAgentStatus,
   type SSHKeyType,
+  type SecurityKeySSHKeyType,
+  type CreateSecurityKeySSHKeyRequest,
   type SignUpResult,
   type Status,
   type UpdateRequirement,
@@ -69,9 +71,12 @@ export type EditorMode = "view" | "edit" | "create" | "create-secure-note" | "cr
 export type ImportStep = "choose" | "passphrase" | "preview" | "saving" | "done";
 
 export interface SSHCreationDraft {
-  mode: "generate" | "import";
+  mode: "generate" | "import" | "security-key";
   title: string;
   keyType: SSHKeyType;
+  securityKeyType?: SecurityKeySSHKeyType;
+  isSecurityKeyResident?: boolean;
+  isSecurityKeyPINRequired?: boolean;
   privateKeyText: string;
   passphrase: string;
 }
@@ -1673,6 +1678,23 @@ export async function generateSSHKey(title: string, keyType: SSHKeyType): Promis
   await showCreatedItem(created);
   showNotice("SSH key generated");
   return true;
+}
+
+// createSecurityKeySSHKey makes an sk- key on the connected security key and shows it; it returns the error for the
+// form instead of showing it, so the form can ask for the key's PIN (isSecurityKeyPINRequest) or say what went wrong.
+export async function createSecurityKeySSHKey(request: Omit<CreateSecurityKeySSHKeyRequest, "vaultID">): Promise<string> {
+  store.isBusy = true;
+  try {
+    const created = await api.createSecurityKeySSHKey({ ...request, vaultID: store.selectedVaultID });
+    store.isBusy = false;
+    await showCreatedItem(created);
+    showNotice("Security key SSH key created");
+    return "";
+  } catch (error) {
+    return getErrorMessage(error);
+  } finally {
+    store.isBusy = false;
+  }
 }
 
 export async function importSSHKey(title: string, privateKeyText: string, passphrase: string): Promise<boolean> {

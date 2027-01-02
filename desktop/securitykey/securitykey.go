@@ -37,6 +37,11 @@ func (keys *Keys) GetRelyingPartyID() string { return RelyingPartyID }
 
 // openAuthenticators opens every connected FIDO2 key; close closes them.
 func (keys *Keys) openAuthenticators() ([]*authenticator, func(), error) {
+	return keys.openAuthenticatorsNotifying(keys.onTouchNeeded)
+}
+
+// openAuthenticatorsNotifying runs onTouchNeeded when a key waits for a touch.
+func (keys *Keys) openAuthenticatorsNotifying(onTouchNeeded func()) ([]*authenticator, func(), error) {
 	devices, err := keys.openDevices()
 	if err != nil {
 		return nil, nil, err
@@ -52,7 +57,7 @@ func (keys *Keys) openAuthenticators() ([]*authenticator, func(), error) {
 		if err != nil {
 			continue
 		}
-		key.channel.onUserPresenceNeeded = keys.onTouchNeeded
+		key.channel.onUserPresenceNeeded = onTouchNeeded
 		authenticators = append(authenticators, key)
 	}
 	if len(authenticators) == 0 {

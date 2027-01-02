@@ -66,6 +66,7 @@ var formats = []FormatInfo{
 	{FormatProtonPass, "Proton Pass export (.zip or .json)"},
 	{FormatDashlaneCSV, "Dashlane CSV export (.zip or .csv)"},
 	{FormatCSV, "CSV (Chrome, Firefox, Safari, Edge and others)"},
+	{FormatSSHPrivateKey, "SSH private key (ssh-keygen's, security key sk- keys too)"},
 }
 
 // Formats lists the formats Parse reads, in the order to offer them.
@@ -220,6 +221,8 @@ func ParseWithSecrets(fileName string, content []byte, format string, secrets Se
 		result, err = parseProtonPass(content)
 	case FormatDashlaneCSV:
 		result, err = parseDashlane(content)
+	case FormatSSHPrivateKey:
+		result, err = parseSSHPrivateKeyFile(fileName, content, secrets.Password)
 	default:
 		result, err = parseCSV(content, format)
 	}
@@ -249,6 +252,9 @@ func DetectFormat(fileName string, content []byte) (string, error) {
 	trimmed := bytes.TrimSpace(content)
 	if len(trimmed) == 0 {
 		return "", ErrEmptyFile
+	}
+	if isSSHPrivateKeyFile(trimmed) {
+		return FormatSSHPrivateKey, nil
 	}
 	if bytes.HasPrefix(trimmed, []byte("-----BEGIN PGP MESSAGE-----")) {
 		return "", ErrProtonPassEncrypted

@@ -201,6 +201,12 @@ For MCP, call `list_vaults`, then `search_items` with the intended vault ID; an 
 Use the returned item IDs and ready-made field references rather than constructing a reference from ambiguous names.
 These discovery tools return metadata, not secret values.
 
+`hisar import ~/.ssh/id_ed25519_sk` imports one SSH private key file, including a security key's `sk-` key as
+`ssh-keygen -t ed25519-sk` writes it: it asks for the key's passphrase when it has one, stores the key without it and takes the
+file's comment as the title. A security key SSH key signs only through the Hisar app's SSH agent on a computer the key is
+plugged into, after the approval and a touch; `hisar-ssh-sign` signs commits with it like any other key. Making one on a
+connected key is in the app (**+** → **SSH key** → **Security key**).
+
 For file imports, run `hisar import <file> --dry-run` to review source groups and destination access.
 Unmapped groups default to Personal. Map a shared group explicitly with
 `--map '<source-group-ID>=<destination-vault-ID>'`, repeated for each group you want to redirect.

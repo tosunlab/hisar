@@ -62,6 +62,13 @@ func ImportPrivateKey(pemBytes []byte, passphrase []byte, comment string) (*KeyM
 	if block == nil {
 		return nil, ErrInvalidKey
 	}
+	if IsSecurityKeyFile(pemBytes) {
+		key, _, err := ParseSecurityKeyWithPassphrase(pemBytes, passphrase)
+		if err != nil {
+			return nil, err
+		}
+		return BuildSecurityKeyMaterial(key, comment)
+	}
 	var privateKey any
 	var err error
 	if block.Type == "ENCRYPTED PRIVATE KEY" {

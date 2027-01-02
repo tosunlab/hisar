@@ -7,6 +7,8 @@ import {
   formatShareLinkViews,
   formatViewLimit,
   formatKeyType,
+  describeSSHSecurityKey,
+  isSecurityKeySSHKeyType,
   formatLastSeen,
   formatPlatform,
   formatRole,
@@ -84,7 +86,20 @@ describe("formatKeyType", () => {
     expect(formatKeyType("ssh-ed25519")).toBe("Ed25519");
     expect(formatKeyType("ssh-rsa")).toBe("RSA");
     expect(formatKeyType("ecdsa-sha2-nistp256")).toBe("ECDSA P-256");
-    expect(formatKeyType("sk-ssh-ed25519@openssh.com")).toBe("sk-ssh-ed25519@openssh.com");
+    expect(formatKeyType("sk-ssh-ed25519@openssh.com")).toBe("Ed25519-SK");
+    expect(formatKeyType("sk-ecdsa-sha2-nistp256@openssh.com")).toBe("ECDSA-SK");
+    expect(formatKeyType("ssh-dss")).toBe("ssh-dss");
+  });
+
+  it("says what a security key SSH key needs to sign", () => {
+    expect(isSecurityKeySSHKeyType("sk-ssh-ed25519@openssh.com")).toBe(true);
+    expect(isSecurityKeySSHKeyType("ssh-ed25519")).toBe(false);
+    expect(describeSSHSecurityKey({ application: "ssh:", isTouchRequired: true, isPINRequired: false, isResident: false })).toBe(
+      "Signs after a touch. It must be plugged into this computer.",
+    );
+    expect(describeSSHSecurityKey({ application: "ssh:work", isTouchRequired: true, isPINRequired: true, isResident: true })).toBe(
+      "Signs after its PIN and a touch, stored on the key, for ssh:work. It must be plugged into this computer.",
+    );
   });
 });
 

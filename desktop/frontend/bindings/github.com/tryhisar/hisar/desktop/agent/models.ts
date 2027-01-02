@@ -43,6 +43,15 @@ export interface ApprovalEvent {
      */
     "isSecurityKeyApproval": boolean;
     "isSecurityKeyOffered": boolean;
+
+    /**
+     * IsSecurityKeySSHKey: the request is for a security key SSH key, which the key must sign after the approval, and
+     * IsSecurityKeyPINRequired that it asks for its PIN too (design §9.6). A notice of Kind ApprovalKindSecurityKeySSH
+     * then shows SecurityKeyStep: "pin" asks for the key's PIN, "touch" to touch the key, "connect" to plug it in.
+     */
+    "isSecurityKeySSHKey"?: boolean;
+    "isSecurityKeyPINRequired"?: boolean;
+    "securityKeyStep"?: string;
     "timeoutAt": string;
     "timeoutMilliseconds": number;
     "terminalName": string;

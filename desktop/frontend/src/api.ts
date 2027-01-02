@@ -114,9 +114,11 @@ import type {
   CreatedServiceAccount as BoundCreatedServiceAccount,
   PhoneApprovalRequest,
   SecurityKeySummary,
+  CreateSecurityKeySSHKeyRequest,
+  ItemSSHSecurityKey,
 } from "../bindings/github.com/tryhisar/hisar/core/app";
 
-export type { SecurityKeySummary, ServiceAccountVault, ServiceAccountRevocation };
+export type { SecurityKeySummary, CreateSecurityKeySSHKeyRequest, ItemSSHSecurityKey, ServiceAccountVault, ServiceAccountRevocation };
 
 // ServiceAccount is a service account the user created (§5.12), with its vaults always an array.
 export type ServiceAccount = Omit<BoundServiceAccount, "vaults"> & { vaults: ServiceAccountVault[] };
@@ -225,6 +227,7 @@ export type {
 };
 
 export type SSHKeyType = "ed25519" | "rsa";
+export type SecurityKeySSHKeyType = "ed25519" | "ecdsa";
 export type VaultRole = "owner" | "editor" | "reader";
 export type OrganizationRole = "admin" | "member";
 // MainWindowAction is what a Settings action leads to in the main window, which owns the vaults, the sharing panel and
@@ -537,6 +540,10 @@ const wailsApi = {
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),
   importSSHKey: async (vaultID: string, title: string, privateKeyText: string, passphrase: string): Promise<ItemDetail> =>
     normalizeItem(await Service.ImportSSHKey(vaultID, title, privateKeyText, passphrase)),
+  // createSecurityKeySSHKey makes an sk- key on the connected security key (design §9.6); it fails with "enter your
+  // security key's PIN" until request.pin carries the PIN, and cancelSecurityKey ends its wait for the touch.
+  createSecurityKeySSHKey: async (request: CreateSecurityKeySSHKeyRequest): Promise<ItemDetail> =>
+    normalizeItem(await Service.CreateSecurityKeySSHKey(request)),
   listAllPerson: async (): Promise<Person[]> => (await Service.ListPeople()) ?? [],
   listAllVaultMember: async (vaultID: string): Promise<VaultMember[]> => (await Service.ListVaultMembers(vaultID)) ?? [],
   shareVault: (vaultID: string, email: string, role: VaultRole): Promise<void> => Service.ShareVault(vaultID, email, role),
