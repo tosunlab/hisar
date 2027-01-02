@@ -53,6 +53,22 @@ type ApprovalRequest struct {
 	ShareLink       *ShareLinkDescription
 	Export          *ExportDescription
 	ServiceAccount  *ServiceAccountDescription
+	SSHCertificate  *SSHCertificateDescription
+}
+
+// SSHCertificateDescription is a certificate about to be signed with a certificate authority (§9.6.1), as it will be
+// signed: for a user certificate the key, principals, validity and restrictions; for a host certificate the host names
+// and the host key's fingerprint.
+type SSHCertificateDescription struct {
+	IsHost          bool
+	AuthorityTitle  string
+	KeyTitle        string
+	HostFingerprint string
+	Principals      []string
+	Validity        time.Duration
+	Extensions      []string
+	ForceCommand    string
+	SourceAddresses []string
 }
 
 // ServiceAccountDescription is a service account being created, or given a vault (§5.12): what its token will read

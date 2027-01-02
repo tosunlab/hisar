@@ -203,6 +203,7 @@ func (source *SSHKeySource) ListKeys(ctx context.Context) ([]sshagent.Key, error
 				VaultID:       vault.ID,
 				Title:         vaultItem.Overview.Title,
 				PrivateKeyPEM: []byte(vaultItem.Details.PrivateKey),
+				Certificates:  item.ListSSHCertificates(&vaultItem),
 			})
 		}
 	}

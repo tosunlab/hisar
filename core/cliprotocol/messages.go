@@ -66,6 +66,11 @@ type Request struct {
 	LifetimeDays     int    `json:"lifetimeDays,omitempty"`
 	// IsApprovalRequired makes service-accounts.create create a service account whose sign-ins wait for approval.
 	IsApprovalRequired bool `json:"isApprovalRequired,omitempty"`
+
+	// SSHAuthority is the policy of ssh.authorities.create and .set; SSHCertificate is what ssh.certificates.issue and
+	// ssh.host-certificates.issue ask for (FeatureSSHCertificates).
+	SSHAuthority   *SSHAuthorityChange   `json:"sshAuthority,omitempty"`
+	SSHCertificate *SSHCertificateChange `json:"sshCertificate,omitempty"`
 }
 
 type Response struct {

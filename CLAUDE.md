@@ -51,6 +51,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 | `localsocket` | Unix sockets only the user can reach, and the process on the other end |
 | `sshagent` | The read-only SSH agent with approvals and session binding |
 | `sshkey` | SSH key generation, import and parsing |
+| `sshcert` | SSH certificate authorities (§9.6.1): the CA policy in an SSH key item's named fields, issuing user and host certificates with x/crypto/ssh, the certificates kept on a key item, the `TrustedUserCAKeys` and `@cert-authority` lines. Golden certificates in `testdata` (`go test ./sshcert -run TestGolden -update`) |
 | `passkey` | The WebAuthn authenticator |
 | `approval` | Phone approval requests and signed answers |
 | `sharelink` | Building, sealing and opening share links |
@@ -67,7 +68,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 `invitations.go`, `sharelink.go`, `browser.go` (extension pairing), `logins.go` (login matching, for pages and Android apps), `androidapps.go` (linking logins to Android apps), `passkey*.go`,
 `platformpasskey.go` (iOS), `commandline*.go`, `codingagent.go` and `launcher.go` (the CLI socket handler), `agentgrants.go` (what
 agent harnesses may do without asking, sealed into `state.json` with a head that `desktop/granthead` keeps), `agentsignin.go` (Website sign-in for agents), `approvals.go`,
-`phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `history.go` (an item's versions and restoring one; `core/session/history.go` opens them), `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
+`phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `sshcertificate.go` (SSH certificate authorities and issuing; `commandline_sshcertificates.go` answers `hisar ssh` and describes issuance for its approval), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `history.go` (an item's versions and restoring one; `core/session/history.go` opens them), `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
 `browseritems.go` (the extension popup's vault: items, vaults, new items), `browserunlock.go` (the popup's master password unlock),
 `attachments.go` (item attachments: upload, download, remove, through native dialogs on the Mac), `trash.go` (recently deleted items, §7.6), `organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `watchtower.go` (Password health and its breach check setting), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server), `liveactivity.go` (the iPhone's Live Activity tokens for waiting approvals: package functions, so the desktop UI cannot call them).
 `emergencykit.go` owns the installed account's memory-only kit grant, export-bound delivery recording, postponement and reminders.

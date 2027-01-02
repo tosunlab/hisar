@@ -1608,6 +1608,10 @@ It then dials the socket and sends `hello` every 200 ms for up to 10 s. Once the
 | `shareLinks.create` | `vault` (name or ID), `query` (item title or ID, matched as by `hisar get`), `shareLink` (`fields`, `expiresInSeconds`, `maxViews`, `passphrase`; or `text` and `title`) | `shareLink` `{id, url, title, fieldLabels, expiresAt, maxViews}`; always asks first (§5.9) |
 | `shareLinks.list` | — | `shareLinks`: `[{id, title, fieldLabels, isText, createdAt, expiresAt, maxViews, viewCount, hasPassphrase}]` |
 | `shareLinks.revoke` | `shareLinkID` | `{}` |
+| `ssh.authorities.list` | — | `authorities`: `[{vaultID, vaultName, itemID, title, fingerprint, keyType, policy, policyError, canIssue, trustedUserCAKeysLine, knownHostsLine}]` (§9.6.1; all `ssh.*` need the `ssh-certificates` feature) |
+| `ssh.authorities.create`, `ssh.authorities.set`, `ssh.authorities.remove` | create: `vaultID`, `name`, `sshAuthority` (`keyType`, `policy`); set: `vaultID`, `itemID`, `sshAuthority`; remove: `vaultID`, `itemID` | the authority, or `{}` for remove |
+| `ssh.certificates.issue`, `ssh.host-certificates.issue` | `sshCertificate` (`authorityVaultID`, `authorityItemID`; a user certificate's `keyVaultID`, `keyItemID`, `principals`, `validitySeconds`, `extensions`, `forceCommand`, `sourceAddresses`; a host certificate's `hostPublicKey`, `hostNames`, `validitySeconds`) | the certificate `{text, type, keyID, serial, principals, validAfter, validBefore, extensions, …, isSaved}`; always asks first, showing the certificate as the policy resolves it |
+| `ssh.certificates.list` | — | `certificates`: every SSH key's current certificates, with the key's vault and title |
 | `devices.list` | — | `devices` |
 | `devices.revoke` | `deviceID` | `{}` |
 | `secrets.resolve` | `references` (at most 500 `hisar://` references), `commandLine` (the command `hisar run` starts, as its arguments; empty for `hisar read`) | `values`, in the order of `references`; fails as a whole with `not-found` or `invalid-request` and a message that names every reference that failed and why (§9.4.1) |
@@ -2042,6 +2046,7 @@ Like 1Password, the desktop app is an SSH agent for keys stored in vaults, so pr
 - Implements the OpenSSH agent protocol with `golang.org/x/crypto/ssh/agent`, including the `session-bind@openssh.com` extension (OpenSSH 8.9 and later, `PROTOCOL.agent`): `string hostkey, string session_id, string signature, bool is_forwarding`. As `ssh-agent` does, the agent verifies the signature of the session ID with the host key (any algorithm the key allows), keeps at most 16 bindings per connection, accepts the same binding again but refuses one for the same session with a different host key or flag, and refuses any binding after one for user authentication (`is_forwarding` false). A user authentication request (`publickey`, or `publickey-hostbound-v00@openssh.com` with its host key) on a connection whose last binding is for authentication must carry that binding's session ID and host key. Clients that never send it (older OpenSSH, other SSH libraries, `ssh-keygen`) get the behaviour without it: no verified destination, and the request counts as local.
 - Listens on `~/.hisar/agent.sock` (directory 0700, socket 0600; `HISAR_SSH_AGENT_SOCKET` overrides the path). It starts with the app and stops when the app quits; the app opens at login and keeps running without a window (§9.1.2), because an SSH client cannot start it. If the socket cannot be created (for example another agent is listening there), Settings shows the error.
 - Offers the SSH keys of every vault the user can access while Hisar is unlocked; personal vault keys come first. A request from inside an agent harness (§9.4.4) gets only the keys of the vaults open to coding agents (§9.4.2), and a signature with another key fails as one the agent does not hold (see Agent sessions). Locked, a request for keys or a signature opens the approval dialog, which unlocks Hisar (see Approval); signed out, it offers no keys. It is read-only: requests to add or remove keys, and the agent's lock/unlock requests, are refused.
+- A key with current certificates (§9.6.1) is listed once per certificate, as its own identity (`ssh-ed25519-cert-v01@openssh.com` and so on, commented "\<title> (certificate)"), newest first and before the plain key, as OpenSSH's `ssh-agent` lists a key added with its certificate; a server that trusts the authority then accepts the first try, and `MaxAuthTries` is not spent on the plain key. A certificate is current when the agent's clock is within its validity; an expired one is no longer listed, and a signature request naming it fails as a key the agent does not hold. Signing with a certificate signs with its key, so the approval, its remembered scope and "ask every time" are those of the key (its fingerprint), not of the certificate.
 - Settings → SSH & Git shows the status and, only when the user clicks "Use Hisar for SSH", adds this section to the top of `~/.ssh/config` after copying the file to `~/.ssh/config.hisar-backup-<timestamp>` (the file is created with mode 0600 and `~/.ssh` with 0700 if missing):
 
   ```
@@ -2105,6 +2110,60 @@ Every use of a key asks, unless an approval for the same key and app is remember
 - `session-bind@openssh.com` is tested with fixtures recorded from a real OpenSSH client and `sshd` (`core/sshagent/testdata/openssh`: a direct login, a forwarded agent with a second hop, and `ssh-keygen -Y sign -n git`), which `HISAR_RECORD_OPENSSH_FIXTURE=1 go test -run TestRecordOpenSSHFixture ./sshagent/` records again where `ssh`, `ssh-keygen` and `sshd` are installed, and with hand-built messages for the error cases.
 - The end-to-end test generates a key in a vault, serves it with the agent on a Unix socket and logs in to an in-process `x/crypto/ssh` server with a real SSH client; after Lock the agent lists no keys.
 - Linux uses the same Unix socket; Windows (named pipe `\\.\pipe\openssh-ssh-agent`) comes later. The CLI gets `hisar ssh-key generate|import|list|public-key`.
+
+### 9.6.1 SSH certificates
+
+Hisar is a small SSH certificate authority: servers trust one CA key (`TrustedUserCAKeys` in `sshd_config`) instead of each person's public key, and each person's access is a short-lived certificate for one of their own SSH keys. The CA's private key is an SSH key item like any other, end-to-end encrypted in a vault, and it signs only inside Hisar. `core/sshcert` holds the policy, the issuing and the certificates kept on keys, on top of `golang.org/x/crypto/ssh`'s `Certificate` (no other library).
+
+**The certificate authority**
+
+- A CA is an `ssh-key` item with the named custom field `Certificate authority` = `yes` (§4.5, like a card's named fields). Its policy is in further named fields, so an app older than this section keeps them as custom fields when it edits the key (editing an SSH key keeps its fields, §9.6), and nothing in the item format changes:
+
+  | Field | Value | Default |
+  |---|---|---|
+  | `CA default principals` | comma-separated principals a certificate names when the request names none | — |
+  | `CA allowed principals` | further principals a request may ask for | — |
+  | `CA default validity` | `30m`, `8h`, `7d`, `2w` or a Go duration | 8 hours |
+  | `CA maximum validity` | the longest a request may ask for, at most 31 days | 24 hours |
+  | `CA extensions` | the extensions certificates get, a subset of `permit-pty`, `permit-port-forwarding`, `permit-agent-forwarding`, `permit-X11-forwarding`, `permit-user-rc` | `permit-pty, permit-port-forwarding, permit-user-rc` |
+  | `CA force command` | the `force-command` critical option every certificate carries | none |
+  | `CA source addresses` | the `source-address` critical option every certificate carries (IP addresses and CIDR ranges) | none |
+
+  A policy needs at least one principal. A principal has no spaces, commas or control characters; a certificate without principals, which OpenSSH would accept for any user, is never issued. Agent and X11 forwarding are off by default: they give the server a way back to this computer (the docs already prefer `ProxyJump` over `ssh -A`).
+- Any SSH key the user may edit can become a CA (the Mac's key page, `hisar ssh ca create|set`), generated in Hisar (Ed25519 by default, RSA 4096) or imported. A CA in a shared or organization vault is the team's CA: everyone in that vault shares it.
+- **Who may issue.** Only members who may edit the CA's vault (owner or editor, `apitypes.CanWriteItems`) can issue certificates or change the policy; the apps refuse readers. This is a client rule, not a cryptographic one: a reader of the vault can decrypt the CA's private key like any other item in it, and a modified client could sign with it. **Anyone who can read a CA's vault can, in the end, mint certificates for any principal the servers accept.** Put a CA in a vault whose readers you would trust with the servers, as you would the servers' own SSH keys. The policy, likewise, binds Hisar's apps and not a reader with a modified client; the servers' own `AuthorizedPrincipalsFile` and `sshd_config` stay the last word on what a principal may do.
+
+**Issuing a user certificate**
+
+- For one of the user's SSH key items, with a CA: `ResolveUserRequest` applies the policy (the default principals when the request names none, each requested principal must be allowed, the default validity when none is asked for and never more than the maximum, only extensions the policy grants, the policy's forced command and source addresses, which a request may not replace or widen; a request may add a forced command or source addresses where the policy has none), then `IssueUserCertificate` signs:
+  - key ID `<account email> (<key title>)`, which `sshd` logs on every sign-in;
+  - a random 64-bit serial;
+  - valid from 5 minutes before issuing (a server whose clock is slightly behind accepts it at once) until issuing plus the validity;
+  - the extensions and critical options above;
+  - signed with the CA's own algorithm: `ssh-ed25519`, `ecdsa-sha2-*`, or `rsa-sha2-512` for an RSA CA (never SHA-1).
+  Host certificates (below) are signed the same way.
+- The certificate is saved on the key item as a custom field `SSH certificate` (one per certificate, the `authorized_keys` format of `id_ed25519-cert.pub`), when the user may edit the key's vault; issuing drops the key's expired certificates and keeps at most 8. The key then syncs to the user's other devices with its certificates, and the agent offers them (§9.6). When the key's vault is read-only to the user, the certificate is returned but not saved. Certificates are public material: they are in the item because the agent reads keys from items, not because they are secret.
+- The Mac shows a key's current certificates (principals, authority, expiry, extensions, Copy) and issues from the key's page. The CLI issues with `hisar ssh cert issue` and can also write the certificate to a file (`-o ~/.ssh/id_ed25519-cert.pub`) for tools that read one.
+- The Mac and `hisar` both print the lines the authority is trusted with: the `TrustedUserCAKeys` line (the CA's public key, commented with its title) and the `known_hosts` line `@cert-authority <hosts> <public key>`.
+
+**Host certificates** (command line only). `hisar ssh host-cert issue <host key .pub> --ca <CA> --host <name>...` signs a server's host public key for the names clients reach it by (valid 365 days by default, at most 5 years; the key ID is the first name). Any CA may sign host certificates; its policy applies to user certificates only. Nothing is saved: the admin puts the certificate beside the host key with `HostCertificate` in `sshd_config`, and clients trust it with the `@cert-authority` line from `hisar ssh ca trust-line <CA> --hosts '*.example.com'`.
+
+**Approval**
+
+- `ssh.certificates.issue` and `ssh.host-certificates.issue` (cliprotocol, feature `ssh-certificates`) always ask, even in an approved terminal (`requireAlways`, like share links, exports and service accounts), and are never remembered: each certificate is a separate decision. Before the dialog, `clisocket` asks the handler to resolve the request with the CA's policy (`SSHCertificateDescriber`) and pins the resolved principals, validity, extensions and restrictions into the request, so the dialog shows exactly the certificate that is then signed. A request the policy refuses, or one for a CA the user may not issue with, is refused before any dialog with the policy's sentence. A request inside an agent harness is refused like any other item change (§9.4.4).
+- The dialog, the Touch ID reason and the phone (§9.9) say: "hisar in Terminal wants to issue a certificate for “laptop” as alper and deploy, valid for 8 hours, signed by “Prod CA”"; the detail line "Allows terminal, port forwarding, ~/.ssh/rc · Only from 10.0.0.0/8 · Runs only /usr/bin/backup"; and the warning "This key can then sign in as alper and deploy on every server that trusts “Prod CA”, until the certificate expires; it can't be taken back sooner." A host certificate: "issue a host certificate for build.example.com, valid for 365 days, signed by “Prod CA”", "Host key SHA256:…", "Computers that trust “Prod CA” will accept this host key as build.example.com until the certificate expires." They travel in the phone request's existing `purpose`, `commandLine` and `appWarning` of the `cli` kind, so every phone, older ones included, shows them; no new request kind or field.
+- Issuing in the Mac app (the key's **Issue certificate**) is the user's own action in the unlocked app, like editing an item, and asks nothing more. Using the certificate asks as using the key does (§9.6).
+
+**Revocation and audit**
+
+- Short validity is the revocation: 8 hours by default, 24 at most unless the policy allows up to 31 days. Removing a CA (**Stop being a certificate authority**, `hisar ssh ca remove`) only stops Hisar issuing with it; certificates already issued stay valid until they expire, and servers trust the key until it leaves `TrustedUserCAKeys`. To cut a CA off at once, remove it there (and rotate to a new CA). An OpenSSH KRL of issued serials (`RevokedKeys`) is a follow-up.
+- There is no issuance log this round. The certificates on a key item, with their key ID and serial, are a record of what was issued for that key, and the item history (§7.1) keeps earlier versions, for 90 days; `sshd` logs the key ID and serial of each sign-in. An end-to-end encrypted issuance log item in the CA's vault is a follow-up.
+
+**What the server learns.** Nothing new. The CA, its policy and the certificates are item contents, sealed like any item (§4.5); issuing is local to the device, and saving a certificate is an ordinary item update, whose size and time the server sees (§2.3). There are no new endpoints.
+
+**Threat model.** A stolen copy of a CA's vault (a member's account and device, or a reader turned hostile) can mint certificates for any principal the servers accept, until the CA leaves `TrustedUserCAKeys`; that is the same as today's stolen SSH key, spread over every server that trusts the CA, so a CA belongs in a small vault. Within Hisar, issuing needs the user's approval for each certificate from the command line, the certificates are short-lived, and the approval states the principals, validity and restrictions. A stolen certificate without its private key is useless: the private key never leaves Hisar, and the agent signs only after its own approval.
+
+**Follow-ups.** Issuing on demand when `ssh` connects to a host a CA's policy covers (the agent would need the destination before the key is chosen, which the current approval flow does not have); iPhone and Android screens for CAs and certificates (their phone approvals already work); a KRL; an issuance log.
 
 ### 9.7 Import from other password managers
 

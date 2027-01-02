@@ -63,6 +63,12 @@ import type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  ItemSSHCertificate,
+  ItemSSHCertificateAuthority,
+  IssuedSSHCertificate as BoundIssuedSSHCertificate,
+  SSHCertificateAuthoritySummary,
+  SSHCertificateIssue,
+  SSHCertificatePolicy,
   ItemVersion as BoundItemVersion,
   ItemVersionList as BoundItemVersionList,
   TrashedItem as BoundTrashedItem,
@@ -191,6 +197,11 @@ export type {
   ItemServer,
   ItemDatabase,
   ItemSoftwareLicense,
+  ItemSSHCertificate,
+  ItemSSHCertificateAuthority,
+  SSHCertificateAuthoritySummary,
+  SSHCertificateIssue,
+  SSHCertificatePolicy,
   LoginItemStatus,
   OneTimeCode,
   OrganizationInvitation,
@@ -290,6 +301,12 @@ function normalizeItem(boundItem: BoundItemDetail): ItemDetail {
     passkeys: boundItem.passkeys ?? [],
     androidApps: boundItem.androidApps ?? [],
   };
+}
+
+// IssuedSSHCertificate is a new certificate and its key; isSaved is false when the key's vault is one the user may not
+// edit, so only this answer holds the certificate.
+export interface IssuedSSHCertificate extends Omit<BoundIssuedSSHCertificate, "key"> {
+  key: ItemDetail;
 }
 
 // ItemVersion is one version in an item's history, without its values; changedFields is never null.
@@ -532,6 +549,14 @@ const wailsApi = {
   generatePassword: (config: PasswordConfig): Promise<string> => Service.GeneratePassword(config),
   generatePassphrase: (config: PassphraseConfig): Promise<GeneratedPassphrase> => Service.GeneratePassphrase(config),
   ratePassword: (password: string): Promise<PasswordStrength> => Service.RatePassword(password),
+  listAllSSHCertificateAuthority: async (): Promise<SSHCertificateAuthoritySummary[]> => (await Service.ListSSHCertificateAuthority()) ?? [],
+  setSSHCertificateAuthority: async (vaultID: string, itemID: string, policy: SSHCertificatePolicy): Promise<ItemDetail> =>
+    normalizeItem(await Service.SetSSHCertificateAuthority(vaultID, itemID, policy)),
+  removeSSHCertificateAuthority: async (vaultID: string, itemID: string): Promise<ItemDetail> => normalizeItem(await Service.RemoveSSHCertificateAuthority(vaultID, itemID)),
+  issueSSHCertificate: async (issue: SSHCertificateIssue): Promise<IssuedSSHCertificate> => {
+    const issued = await Service.IssueSSHCertificate(issue);
+    return { ...issued, key: normalizeItem(issued.key) };
+  },
   generateSSHKey: async (vaultID: string, title: string, keyType: SSHKeyType): Promise<ItemDetail> =>
     normalizeItem(await Service.GenerateSSHKey(vaultID, title, keyType)),
   importSSHKey: async (vaultID: string, title: string, privateKeyText: string, passphrase: string): Promise<ItemDetail> =>
