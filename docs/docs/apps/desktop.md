@@ -377,7 +377,8 @@ expires on its own (design: [Design](../design.md) §9.6.1).
    could sign certificates), open it and choose **Use as certificate authority**. Set the principals (the user names on your
    servers), how long certificates last (8 hours by default, at most 24), what they allow (terminal, port forwarding and
    `~/.ssh/rc` by default) and, optionally, the only command they may run and the addresses they may come from. Everyone
-   who may edit the vault can issue certificates with it.
+   who may edit the vault can issue certificates with it. Hisar's SSH agent no longer offers the authority's key, so it
+   signs only the certificates Hisar issues under its policy.
 2. **Trust it on your servers.** Copy the line under "On servers, in the file `TrustedUserCAKeys` names" into that file,
    for example `/etc/ssh/trusted_user_ca_keys`, and add `TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys` to
    `sshd_config`; reload `sshd`. The servers' users must exist, and a principal is a user the certificate may sign in as.

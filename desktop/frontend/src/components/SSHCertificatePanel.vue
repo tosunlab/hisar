@@ -71,7 +71,7 @@ async function confirmRemove(): Promise<void> {
     <div v-else-if="canEdit" class="row heading-row">
       <div class="heading-text">
         <strong>Certificate authority</strong>
-        <p class="muted">Sign short-lived certificates with this key, so servers trust one key instead of everyone's.</p>
+        <p class="muted">Sign short-lived certificates with this key, so servers trust one key instead of everyone's. Hisar's SSH agent then stops offering it.</p>
       </div>
       <button data-testid="ssh-use-as-authority" @click="openDialog = 'policy'"><AppIcon name="shield" /> Use as certificate authority</button>
     </div>

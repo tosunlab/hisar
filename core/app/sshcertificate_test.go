@@ -222,3 +222,47 @@ func TestCommandLineSSHCertificatesThroughTheApp(t *testing.T) {
 		t.Errorf("host certificate %+v: %v", host, err)
 	}
 }
+
+// A certificate authority's key is never offered by the SSH agent: through the agent, `ssh-keygen -s` could sign any
+// certificate, past the policy and the issue dialog. It is offered again once it stops being an authority.
+func TestSSHAgentDoesNotOfferCertificateAuthorityKeys(t *testing.T) {
+	test := createUnlockedTestService(t)
+	service := test.service
+	authorityKey, err := service.GenerateSSHKey(test.familyID, "Prod CA", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	laptop, err := service.GenerateSSHKey(test.personalID, "laptop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listAgentKeyIDs := func() []string {
+		t.Helper()
+		keys, err := NewSSHKeySource(service).ListKeys(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, 0, len(keys))
+		for _, key := range keys {
+			ids = append(ids, key.ID)
+		}
+		return ids
+	}
+	if ids := listAgentKeyIDs(); !slices.Contains(ids, authorityKey.ID) || !slices.Contains(ids, laptop.ID) {
+		t.Fatalf("before it is an authority, the agent offers %q", ids)
+	}
+
+	if _, err := service.SetSSHCertificateAuthority(test.familyID, authorityKey.ID, SSHCertificatePolicy{DefaultPrincipals: []string{"alper"}}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := listAgentKeyIDs(); slices.Contains(ids, authorityKey.ID) || !slices.Contains(ids, laptop.ID) {
+		t.Errorf("the agent offers %q while %q is an authority", ids, authorityKey.ID)
+	}
+
+	if _, err := service.RemoveSSHCertificateAuthority(test.familyID, authorityKey.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ids := listAgentKeyIDs(); !slices.Contains(ids, authorityKey.ID) {
+		t.Errorf("after it stops being an authority, the agent offers %q", ids)
+	}
+}
