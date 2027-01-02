@@ -925,7 +925,7 @@ func TestDeleteAccountInOrganizations(t *testing.T) {
 	if _, isListed := findListedVault(t, carol, production.ID); isListed {
 		t.Error("the vault Alice owned alone outlived her")
 	}
-	// Alice held the keys of Staging and Family, so their remaining owners' apps rotate them (§5.7.1, §5.11).
+	// Alice held the keys of Staging and Family, so their remaining owners' apps rotate them (docs/docs/security/accounts.md#deleting-an-account, docs/docs/security/organizations.md).
 	if listedStaging, isListed := findListedVault(t, carol, staging.ID); !isListed || !listedStaging.NeedsRotation {
 		t.Errorf("the organization vault Alice had a key to: listed %v, needs rotation %v", isListed, listedStaging.NeedsRotation)
 	}

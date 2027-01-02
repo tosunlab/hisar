@@ -158,6 +158,11 @@ func (s *Service) registerPush() error {
 	server, sessionToken, accountID := s.state.Server, s.state.Token, s.state.AccountID
 	platform, token, payloadKey, webPush := s.pushPlatform, s.pushToken, s.pushPayloadKey, s.webPush
 	allEnabledKind := s.listEnabledPushKinds()
+	// The server starts approval Live Activities only while this phone wants approval pushes and shows them.
+	liveActivityToken := s.liveActivityToken
+	if s.state.IsLiveActivityDisabled || !slices.Contains(allEnabledKind, string(apitypes.PushKindApproval)) {
+		liveActivityToken = ""
+	}
 	registration := s.state.Push
 	signedKey, keySignature := s.signPushKey()
 	s.mutex.Unlock()
@@ -209,10 +214,14 @@ func (s *Service) registerPush() error {
 		}
 		registration = localstate.PushRegistration{RelayURL: config.RelayURL, TokenHash: tokenHash, Handle: handle}
 	}
+	liveActivityHandle, err := s.findLiveActivityHandle(ctx, config, &registration, platform, liveActivityToken)
+	if err != nil {
+		return s.recordPushError(fmt.Errorf("Hisar could not reach the notification service: %w", err))
+	}
 	if !config.AcceptsPayloadKey {
 		payloadKey, keySignature = nil, ""
 	}
-	if err := client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: registration.Handle, PayloadKey: payloadKey, KeySignature: keySignature, AllKind: allKind}); err != nil {
+	if err := client.SetDevicePush(ctx, apitypes.PushRegistration{Handle: registration.Handle, PayloadKey: payloadKey, KeySignature: keySignature, AllKind: allKind, LiveActivityHandle: liveActivityHandle}); err != nil {
 		return s.recordServerPushError(fmt.Errorf("Hisar could not set up notifications on the server: %w", err))
 	}
 	s.recordSignedPushKey(signedKey)

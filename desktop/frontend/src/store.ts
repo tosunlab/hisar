@@ -45,6 +45,10 @@ import {
   type MainWindowAction,
   type SSHAgentStatus,
   type SSHKeyType,
+  type IssuedSSHCertificate,
+  type SSHCertificateAuthoritySummary,
+  type SSHCertificateIssue,
+  type SSHCertificatePolicy,
   type SignUpResult,
   type Status,
   type UpdateRequirement,
@@ -1683,6 +1687,55 @@ export async function importSSHKey(title: string, privateKeyText: string, passph
   await showCreatedItem(created);
   showNotice("SSH key imported");
   return true;
+}
+
+// replaceSelectedSSHKey shows an SSH key the backend changed (its authority policy or certificates), if it is still selected.
+function replaceSelectedSSHKey(detail: ItemDetail): void {
+  if (store.selectedItem?.id === detail.id) {
+    store.selectedItem = detail;
+  }
+  store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === detail.id ? { ...vaultItem, revision: detail.revision, certificateAuthority: detail.certificateAuthority } : vaultItem));
+}
+
+// setSSHCertificateAuthority makes the selected SSH key a certificate authority with policy, or changes its policy (docs/docs/security/ssh-agent.md#ssh-certificates).
+export async function setSSHCertificateAuthority(policy: SSHCertificatePolicy): Promise<boolean> {
+  const itemID = store.selectedItem?.id ?? "";
+  const saved = await runAction(() => api.setSSHCertificateAuthority(store.selectedVaultID, itemID, policy));
+  if (!saved) {
+    return false;
+  }
+  const wasAuthority = !!store.selectedItem?.certificateAuthority;
+  replaceSelectedSSHKey(saved);
+  showNotice(wasAuthority ? "Policy saved" : "This key is now a certificate authority");
+  return true;
+}
+
+export async function removeSSHCertificateAuthority(): Promise<boolean> {
+  const itemID = store.selectedItem?.id ?? "";
+  const saved = await runAction(() => api.removeSSHCertificateAuthority(store.selectedVaultID, itemID));
+  if (!saved) {
+    return false;
+  }
+  replaceSelectedSSHKey(saved);
+  showNotice("This key is no longer a certificate authority");
+  return true;
+}
+
+// loadSSHCertificateAuthorities lists the authorities the user can see, those they may issue with first.
+export async function loadSSHCertificateAuthorities(): Promise<SSHCertificateAuthoritySummary[]> {
+  return (await runAction(() => api.listAllSSHCertificateAuthority())) ?? [];
+}
+
+// issueSSHCertificate signs a certificate for the selected SSH key; the key then shows it, and the agent offers it.
+export async function issueSSHCertificate(issue: Omit<SSHCertificateIssue, "keyVaultId" | "keyItemId">): Promise<IssuedSSHCertificate | undefined> {
+  const keyItemID = store.selectedItem?.id ?? "";
+  const issued = await runAction(() => api.issueSSHCertificate({ ...issue, keyVaultId: store.selectedVaultID, keyItemId: keyItemID }));
+  if (!issued) {
+    return undefined;
+  }
+  replaceSelectedSSHKey(issued.key);
+  showNotice("Certificate issued");
+  return issued;
 }
 
 export function startEditingItem(): void {

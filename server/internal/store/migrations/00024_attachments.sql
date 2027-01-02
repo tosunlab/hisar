@@ -1,5 +1,5 @@
 -- +goose Up
--- Attachments (§4.6): the server keeps each file as chunks sealed with a key only the item's sealed details hold. size is
+-- Attachments (docs/docs/security/items.md#attachments): the server keeps each file as chunks sealed with a key only the item's sealed details hold. size is
 -- the plaintext size the uploading app declared; it fixes the number of chunks and the exact size of each sealed chunk.
 -- An attachment belongs to one item and goes with it: a tombstone deletes it, and a move takes it to the new vault. The
 -- reference to the item is checked at commit, so a move can take the attachments along before it writes the item.

@@ -32,7 +32,23 @@ const (
 	// ring. Dropping them instead left the user with one notification for several waiting requests.
 	approvalPushInterval = 5 * time.Second
 	approvalPushBurst    = 10
+	// Live Activity pushes must not be dropped: a start missed leaves the user without the activity, and an end missed
+	// leaves a finished request on the Lock Screen until its stale date. A server sends at most one start per open
+	// request to a phone's push-to-start token (an account has at most 16 Mac requests and a few service-account
+	// sign-ins open) and one end to each activity's own token, so the burst covers every request an account can have
+	// open at once, and the limit only bounds a misbehaving server.
+	liveActivityInterval = time.Second
+	liveActivityBurst    = 40
+	// liveActivityMaximumLifetime bounds how far ahead a start's expiry may lie: an approval lasts at most 3 minutes,
+	// and a little more covers clock skew.
+	liveActivityMaximumLifetime = 4 * time.Minute
 )
+
+// LiveActivitySender delivers an approval Live Activity push to one ActivityKit token: a push-to-start token for a
+// start, an activity's own token for an end.
+type LiveActivitySender interface {
+	SendLiveActivity(ctx context.Context, platform apitypes.PushPlatform, token string, push apitypes.RelayLiveActivityRequest) error
+}
 
 // Sender delivers a push of a kind to one push service token, with payload, the details encrypted to the phone, when
 // the server sent them.
@@ -45,7 +61,9 @@ type Relay struct {
 	allSender           map[apitypes.PushPlatform]Sender
 	pushLimiter         *ratelimit.Limiter
 	approvalPushLimiter *ratelimit.Limiter
+	liveActivityLimiter *ratelimit.Limiter
 	registerLimiter     *ratelimit.Limiter
+	now                 func() time.Time
 }
 
 // NewRelay serves the platforms it has a sender for; a phone of another platform cannot register.
@@ -55,7 +73,9 @@ func NewRelay(sealer *Sealer, allSender map[apitypes.PushPlatform]Sender) *Relay
 		allSender:           allSender,
 		pushLimiter:         ratelimit.New(rate.Every(pushInterval), 1),
 		approvalPushLimiter: ratelimit.New(rate.Every(approvalPushInterval), approvalPushBurst),
+		liveActivityLimiter: ratelimit.New(rate.Every(liveActivityInterval), liveActivityBurst),
 		registerLimiter:     ratelimit.New(rate.Every(2*time.Second), 30),
+		now:                 time.Now,
 	}
 }
 
@@ -63,6 +83,7 @@ func NewRelay(sealer *Sealer, allSender map[apitypes.PushPlatform]Sender) *Relay
 func (relay *Relay) Maintain() {
 	relay.pushLimiter.Maintain()
 	relay.approvalPushLimiter.Maintain()
+	relay.liveActivityLimiter.Maintain()
 	relay.registerLimiter.Maintain()
 }
 
@@ -78,6 +99,7 @@ func (relay *Relay) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/register", relay.handleRegister)
 	mux.HandleFunc("POST /v1/push", relay.handlePush)
+	mux.HandleFunc("POST /v1/live-activity", relay.handleLiveActivity)
 	mux.HandleFunc("GET /healthz", func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNoContent) })
 	return mux
 }
@@ -146,6 +168,61 @@ func (relay *Relay) handlePush(writer http.ResponseWriter, request *http.Request
 	case err != nil:
 		// The log names the platform and kind only: never the token or the handle.
 		log.Printf("push relay: %s %s: %v", platform, body.Kind, err)
+		http.Error(writer, "the push service did not take the push", http.StatusBadGateway)
+	default:
+		writer.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// isValidRequestID is an approval request's ID: 32 lower-case hex digits.
+func isValidRequestID(requestID string) bool {
+	decoded, err := hex.DecodeString(requestID)
+	return err == nil && len(decoded) == 16 && hex.EncodeToString(decoded) == requestID
+}
+
+func (relay *Relay) isValidLiveActivity(push apitypes.RelayLiveActivityRequest) bool {
+	if !isValidRequestID(push.RequestID) || push.ExpiresAt.IsZero() {
+		return false
+	}
+	switch push.Event {
+	case apitypes.LiveActivityStart:
+		now := relay.now()
+		return push.ExpiresAt.After(now) && !push.ExpiresAt.After(now.Add(liveActivityMaximumLifetime))
+	case apitypes.LiveActivityEnd:
+		return true
+	}
+	return false
+}
+
+// handleLiveActivity starts or ends an approval's Live Activity. The relay writes the ActivityKit payload from the
+// request ID and expiry alone, so what a server sends can never put its own words on a Lock Screen.
+func (relay *Relay) handleLiveActivity(writer http.ResponseWriter, request *http.Request) {
+	var body apitypes.RelayLiveActivityRequest
+	if err := readJSON(request, &body); err != nil || !relay.isValidLiveActivity(body) {
+		http.Error(writer, "invalid request", http.StatusBadRequest)
+		return
+	}
+	platform, token, err := relay.sealer.Open(body.Handle)
+	if err != nil {
+		http.Error(writer, "invalid handle", http.StatusBadRequest)
+		return
+	}
+	sender, ok := relay.allSender[platform].(LiveActivitySender)
+	if !ok {
+		http.Error(writer, "this relay does not serve that platform", http.StatusGone)
+		return
+	}
+	tokenHash := sha256.Sum256([]byte(token))
+	if !relay.liveActivityLimiter.Allow(hex.EncodeToString(tokenHash[:16])) {
+		writer.WriteHeader(http.StatusAccepted)
+		return
+	}
+	switch err := sender.SendLiveActivity(request.Context(), platform, token, body); {
+	case errors.Is(err, ErrUnregistered):
+		http.Error(writer, "unregistered", http.StatusGone)
+	case err != nil:
+		// The log names the platform and event only: never the token, the handle or the request.
+		log.Printf("push relay: %s live activity %s: %v", platform, body.Event, err)
 		http.Error(writer, "the push service did not take the push", http.StatusBadGateway)
 	default:
 		writer.WriteHeader(http.StatusNoContent)

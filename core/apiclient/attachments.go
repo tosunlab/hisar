@@ -16,7 +16,7 @@ func attachmentChunkPath(vaultID, attachmentID string, index int64) string {
 	return attachmentPath(vaultID, attachmentID) + "/chunks/" + strconv.FormatInt(index, 10)
 }
 
-// CreateAttachment records an attachment of a live item before its chunks are uploaded (§4.6).
+// CreateAttachment records an attachment of a live item before its chunks are uploaded (docs/docs/security/items.md#attachments).
 func (c *Client) CreateAttachment(ctx context.Context, vaultID, attachmentID string, request *apitypes.CreateAttachmentRequest) (*apitypes.Attachment, error) {
 	var attachment apitypes.Attachment
 	return &attachment, c.sendRequest(ctx, "PUT", attachmentPath(vaultID, attachmentID), nil, request, &attachment, nil)

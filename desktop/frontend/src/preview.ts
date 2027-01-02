@@ -27,6 +27,10 @@ import type {
   ImportPreview,
   ImportProgress,
   ItemDetail,
+  ItemSSHCertificate,
+  SSHCertificateAuthoritySummary,
+  SSHCertificateIssue,
+  SSHCertificatePolicy,
   TrashedItem,
   LauncherApp,
   LoginItemStatus,
@@ -152,6 +156,41 @@ function createPreviewSSHKey(id: string, title: string, keyType: string, notes =
   });
 }
 
+const previewCertificatePolicy = {
+  defaultPrincipals: ["alper"],
+  allowedPrincipals: ["deploy"],
+  defaultValiditySeconds: 8 * 3600,
+  maximumValiditySeconds: 24 * 3600,
+  extensions: ["permit-pty", "permit-port-forwarding", "permit-user-rc"],
+  forceCommand: "",
+  sourceAddresses: ["10.0.0.0/8"],
+};
+
+// createPreviewCertificateAuthority is "Prod CA" in the Team vault, the authority the preview issues certificates with.
+function createPreviewCertificateAuthority(): ItemDetail {
+  const authority = createPreviewSSHKey("prod-ca", "Prod CA", "ssh-ed25519", "Servers in prod trust this key in TrustedUserCAKeys.");
+  const trustedUserCAKeysLine = authority.publicKey;
+  return { ...authority, certificateAuthority: { policy: previewCertificatePolicy, trustedUserCAKeysLine, knownHostsLine: `@cert-authority * ${trustedUserCAKeysLine}` } };
+}
+
+// createPreviewCertificate is a user certificate the preview's authority issued at issuedAt.
+function createPreviewCertificate(keyTitle: string, principals: string[], validitySeconds: number, issuedAt = Date.now() - 45 * 60_000): ItemSSHCertificate {
+  return {
+    text: `ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29t${createRandomText(300)} alper@tryhisar.com (${keyTitle})`,
+    type: "user",
+    keyId: `alper@tryhisar.com (${keyTitle})`,
+    serial: String(Math.floor(Math.random() * 1e15)),
+    principals,
+    validAfter: new Date(issuedAt - 5 * 60_000).toISOString(),
+    validBefore: new Date(issuedAt + validitySeconds * 1000).toISOString(),
+    extensions: ["permit-port-forwarding", "permit-pty", "permit-user-rc"],
+    sourceAddresses: ["10.0.0.0/8"],
+    keyFingerprint: "",
+    authorityFingerprint: "SHA256:prodCA",
+    authorityTitle: "Prod CA",
+  };
+}
+
 // allPreviewTrashedItemByVaultID is what the preview deleted, for Recently deleted.
 const allPreviewTrashedItemByVaultID: Record<string, TrashedItem[]> = {};
 
@@ -174,7 +213,7 @@ const allPreviewItemByVaultID: Record<string, ItemDetail[]> = {
     createPreviewItem("aws", "AWS Console", "root@tryhisar.com", "https://console.aws.amazon.com", "Hj4!pQ8&zW2^nB6*Ty1%"),
     createPreviewItem("figma", "Figma", "alper@tryhisar.com", "https://figma.com", "password1"),
     createPreviewItem("linear", "Linear", "alper@tryhisar.com", "https://linear.app", "Mx9$Lp2!Qw7@"),
-    createPreviewSSHKey("github-ssh", "GitHub SSH key", "ssh-ed25519", "Also used for commit signing."),
+    { ...createPreviewSSHKey("github-ssh", "GitHub SSH key", "ssh-ed25519", "Also used for commit signing."), sshCertificates: [createPreviewCertificate("GitHub SSH key", ["alper"], 8 * 3600)] },
     createPreviewSSHKey("raspberry", "Raspberry Pi", "ssh-rsa"),
     createPreviewItem("recovery-codes", "GitHub recovery codes", "", "", "", {
       category: "secure-note",
@@ -230,6 +269,7 @@ const allPreviewItemByVaultID: Record<string, ItemDetail[]> = {
     }),
   ],
   team: [
+    createPreviewCertificateAuthority(),
     createPreviewItem("sentry", "Sentry", "team@example.com", "https://sentry.io", "sentry-team-pass", { notes: "Shared team account" }),
     createPreviewItem("wifi", "Office Wi-Fi", "", "", "wifi-password-123", { fields: [{ name: "Network", value: "Hisar-Office", concealed: false }] }),
     createPreviewItem("staging-database", "Staging database", "deploy", "", "Tg5!kP9#vL2@", {
@@ -624,7 +664,7 @@ function listAllPreviewPerson(): Person[] {
   return allPreviewPerson.filter((person) => person.isCurrentUser || allSharedAccountID.has(person.accountId));
 }
 
-// Sample service accounts (§5.12): one that requires approval and waits on a sign-in, one that does not.
+// Sample service accounts (docs/docs/security/service-accounts.md): one that requires approval and waits on a sign-in, one that does not.
 let allPreviewServiceAccount: ServiceAccount[] = [
   {
     id: "sa-deploy",
@@ -688,6 +728,32 @@ function listAllPreviewVaultMember(vaultID: string): VaultMember[] {
 
 function findPreviewAccess(vaultID: string, accountID: string) {
   return (allPreviewAccessByVaultID[vaultID] ?? []).find((access) => access.accountId === accountID);
+}
+
+function findPreviewSSHKey(vaultID: string, itemID: string): ItemDetail {
+  const key = allPreviewItemByVaultID[vaultID]?.find((vaultItem) => vaultItem.id === itemID);
+  if (!key) throw new Error("item not found");
+  return key;
+}
+
+// listAllPreviewCertificateAuthority lists the preview's SSH keys that are certificate authorities.
+function listAllPreviewCertificateAuthority(): SSHCertificateAuthoritySummary[] {
+  return allPreviewVault.flatMap((vault) =>
+    (allPreviewItemByVaultID[vault.id] ?? [])
+      .filter((vaultItem) => vaultItem.certificateAuthority)
+      .map((vaultItem) => ({
+        vaultId: vault.id,
+        vaultName: vault.name,
+        itemId: vaultItem.id,
+        title: vaultItem.title,
+        fingerprint: vaultItem.fingerprint,
+        keyType: vaultItem.keyType,
+        policy: structuredClone(vaultItem.certificateAuthority!.policy),
+        canIssue: vault.role !== "reader",
+        trustedUserCAKeysLine: vaultItem.certificateAuthority!.trustedUserCAKeysLine,
+        knownHostsLine: vaultItem.certificateAuthority!.knownHostsLine,
+      })),
+  );
 }
 
 function addPreviewItem(vaultID: string, detail: ItemDetail): ItemDetail {
@@ -1363,6 +1429,23 @@ function listAllPreviewApprovalWithoutApp(): ApprovalEvent[] {
       },
     ];
   }
+  if (approvalParameter === "ssh-cert" || approvalParameter === "ssh-host-cert") {
+    // As desktop/agent applySSHCertificate words hisar ssh cert issue and hisar ssh host-cert issue.
+    const isHost = approvalParameter === "ssh-host-cert";
+    return [
+      {
+        ...createPreviewCommandLineApproval(),
+        requestID: "preview-ssh-certificate",
+        action: isHost
+          ? "issue a host certificate for build.example.com, valid for 365 days, signed by “Prod CA”"
+          : "issue a certificate for “GitHub SSH key” as alper and deploy, valid for 8 hours, signed by “Prod CA”",
+        commandLine: isHost ? "Host key SHA256:7bX0k2pQe1mZf4v9Lr8sT3nW6yH5cJ0aD2gK4uE1oIw" : "Allows terminal, port forwarding, ~/.ssh/rc · Only from 10.0.0.0/8",
+        warning: isHost
+          ? "Computers that trust “Prod CA” will accept this host key as build.example.com until the certificate expires."
+          : "This key can then sign in as alper and deploy on every server that trusts “Prod CA”, until the certificate expires; it can't be taken back sooner.",
+      },
+    ];
+  }
   if (approvalParameter === "agent" || approvalParameter.startsWith("agent-")) {
     return [createPreviewAgentApproval(approvalParameter.replace(/^agent-?/, ""))];
   }
@@ -1943,6 +2026,33 @@ export const previewApi = {
     }
     const detail = createPreviewSSHKey(`ssh-${Date.now()}`, title.trim(), "ssh-ed25519");
     return resolveAfterDelay(structuredClone(addPreviewItem(vaultID, detail)));
+  },
+  listAllSSHCertificateAuthority: () => resolveAfterDelay(listAllPreviewCertificateAuthority()),
+  setSSHCertificateAuthority: (vaultID: string, itemID: string, policy: SSHCertificatePolicy) => {
+    if ((policy.defaultPrincipals ?? []).length + (policy.allowedPrincipals ?? []).length === 0) {
+      return Promise.reject(new Error("name at least one principal (a user name on the servers)"));
+    }
+    const key = findPreviewSSHKey(vaultID, itemID);
+    key.certificateAuthority = { policy: JSON.parse(JSON.stringify(policy)), trustedUserCAKeysLine: key.publicKey, knownHostsLine: `@cert-authority * ${key.publicKey}` };
+    return resolveAfterDelay(structuredClone(key));
+  },
+  removeSSHCertificateAuthority: (vaultID: string, itemID: string) => {
+    const key = findPreviewSSHKey(vaultID, itemID);
+    delete key.certificateAuthority;
+    return resolveAfterDelay(structuredClone(key));
+  },
+  issueSSHCertificate: (issue: SSHCertificateIssue) => {
+    const key = findPreviewSSHKey(issue.keyVaultId, issue.keyItemId);
+    const authority = findPreviewSSHKey(issue.authorityVaultId, issue.authorityItemId);
+    const certificate = {
+      ...createPreviewCertificate(key.title, [...(issue.principals ?? [])], issue.validitySeconds, Date.now()),
+      extensions: [...(issue.extensions ?? [])],
+      sourceAddresses: [...(issue.sourceAddresses ?? [])],
+      forceCommand: issue.forceCommand,
+      authorityTitle: authority.title,
+    };
+    key.sshCertificates = [certificate, ...(key.sshCertificates ?? [])];
+    return resolveAfterDelay({ certificate, isSaved: true, key: structuredClone(key) });
   },
   listAllPerson: () => resolveAfterDelay(structuredClone(listAllPreviewPerson())),
   listAllVaultMember: (vaultID: string) => resolveAfterDelay(listAllPreviewVaultMember(vaultID)),

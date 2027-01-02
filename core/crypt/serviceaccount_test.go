@@ -99,7 +99,7 @@ func TestServiceAccountKeysAreBoundToTheirContext(t *testing.T) {
 		t.Errorf("another creator: %v", err)
 	}
 
-	// A vault key wrapped to the service account opens only with its own ID, as for a member (§4.4).
+	// A vault key wrapped to the service account opens only with its own ID, as for a member (docs/docs/security/cryptography.md#vault-keys).
 	vaultKey := GenerateKey()
 	wrapped, err := WrapVaultKey(publicKeys.KEM, "vault-1", "sa-1", vaultKey)
 	if err != nil {

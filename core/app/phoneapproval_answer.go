@@ -24,7 +24,7 @@ type PhoneApprovalRequest struct {
 	CreatedAt           string `json:"createdAt"`
 	ExpiresAt           string `json:"expiresAt"`
 	approval.Description
-	// ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, §5.12): the
+	// ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, docs/docs/security/service-accounts.md): the
 	// name this account gave it and the vaults the sign-in would read, as this device names them.
 	ServiceAccountName string   `json:"serviceAccountName,omitempty"`
 	VaultNames         []string `json:"vaultNames,omitempty"`
@@ -194,7 +194,7 @@ func AnswerPhoneApproval(s *Service, requestID string, isApproved, isRemembered 
 		return err
 	}
 	if stored.ServiceAccountID != "" {
-		// The server checks a service account's sign-in itself, so it gets the signed answer in the clear (§5.12).
+		// The server checks a service account's sign-in itself, so it gets the signed answer in the clear (docs/docs/security/service-accounts.md).
 		err = apiClient.AnswerServiceAccountApproval(ctx, requestID, sealedAnswer, &apitypes.ApprovalAnswer{
 			RequestID: answer.RequestID, Decision: answer.Decision, AnsweringDeviceID: answer.AnsweringDeviceID,
 			AnsweringDeviceName: answer.AnsweringDeviceName, AnsweredAt: answer.AnsweredAt, RequestHash: answer.RequestHash,

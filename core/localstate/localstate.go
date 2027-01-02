@@ -44,6 +44,10 @@ type PushRegistration struct {
 	RelayURL  string `json:"relayURL"`
 	TokenHash string `json:"tokenHash"`
 	Handle    string `json:"handle"`
+	// LiveActivityTokenHash and LiveActivityHandle are the same for the iPhone's push-to-start token for approval Live
+	// Activities, from the same relay.
+	LiveActivityTokenHash string `json:"liveActivityTokenHash,omitempty"`
+	LiveActivityHandle    string `json:"liveActivityHandle,omitempty"`
 }
 
 type State struct {
@@ -97,6 +101,8 @@ type Settings struct {
 	IsAlwaysAgentAccessWhileLockedEnabled bool `json:"alwaysAgentAccessWhileLocked,omitempty"`
 	// IsPhoneApprovalDisabled stops sending approval dialogs to the account's phones.
 	IsPhoneApprovalDisabled bool `json:"phoneApprovalDisabled,omitempty"`
+	// IsLiveActivityDisabled stops an iPhone from showing waiting approvals as Live Activities on its Lock Screen.
+	IsLiveActivityDisabled bool `json:"liveActivityDisabled,omitempty"`
 	// SigningRememberSeconds is how long an approved commit signature may be remembered (0: always ask).
 	SigningRememberSeconds int `json:"signingRememberSeconds,omitempty"`
 	// SSHRememberSeconds is how long a remembered SSH approval lasts (0: the default, 1 hour; -1: until Hisar locks).

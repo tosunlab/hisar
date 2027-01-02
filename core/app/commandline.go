@@ -145,6 +145,9 @@ func (bridge *CommandLineBridge) answerCommandLineRequest(epoch uint64, request 
 	if result, isHandled, err := bridge.answerServiceAccountRequest(request); isHandled {
 		return result, err
 	}
+	if result, isHandled, err := bridge.answerSSHCertificateRequest(request); isHandled {
+		return result, err
+	}
 	s := bridge.service
 	switch request.Type {
 	case cliprotocol.TypeAccount:

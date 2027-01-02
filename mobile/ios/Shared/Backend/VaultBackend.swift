@@ -23,7 +23,7 @@ protocol VaultBackend: AnyObject {
     func acknowledgeNewAccountRecovery() throws
     func forgetNewAccountSecretKey()
     func disableBiometricUnlock() throws -> VaultStatus
-    /// The FIDO2 security keys that unlock this iPhone (design §5.4); adding one takes the master password, and iOS asks
+    /// The FIDO2 security keys that unlock this iPhone (docs/docs/security/accounts.md#security-keys); adding one takes the master password, and iOS asks
     /// for the key's PIN itself.
     func listAllSecurityKey() throws -> [SecurityKeySummary]
     func addSecurityKey(password: String, name: String) throws -> SecurityKeySummary
@@ -156,13 +156,18 @@ protocol VaultBackend: AnyObject {
     func setAutoLock(seconds: Int) throws -> VaultStatus
     func listAllDevice() throws -> [Device]
     func revokeDevice(deviceID: String) throws
-    // Service accounts (§5.12): tokens that let CI read the vaults the user gives them.
+    // Service accounts (docs/docs/security/service-accounts.md): tokens that let CI read the vaults the user gives them.
     func listAllServiceAccount() throws -> [ServiceAccount]
     func createServiceAccount(name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String]) throws -> CreatedServiceAccount
     func grantServiceAccountVault(serviceAccountID: String, vaultID: String) throws
     func revokeServiceAccountVault(serviceAccountID: String, vaultID: String) throws -> ServiceAccountRevocation
     func deleteServiceAccount(serviceAccountID: String) throws -> ServiceAccountRevocation
     func requireServiceAccountApproval(serviceAccountID: String) throws
+    // SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates): certificate authorities and the user certificates they issue for SSH keys.
+    func setSSHCertificateAuthority(vaultID: String, itemID: String, policy: SSHCertificatePolicy) throws -> ItemDetail
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String) throws -> ItemDetail
+    func listAllSSHCertificateAuthority() throws -> [SSHCertificateAuthoritySummary]
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) throws -> IssuedSSHCertificate
     func exportEmergencyKit(password: String, directory: URL) throws -> EmergencyKitExport
     func changeMasterPassword(currentPassword: String, newPassword: String) throws -> CredentialChangeResult
     func replaceSecretKey(password: String, directory: URL) throws -> CredentialChangeResult
@@ -199,6 +204,14 @@ protocol VaultBackend: AnyObject {
     /// getApprovalPushVerifier returns the signed-in account and its public signing key, which the notification service
     /// extension checks an approval preview against; both are empty before the first unlock.
     func getApprovalPushVerifier() throws -> ApprovalPushVerifier
+    /// setLiveActivityStartToken registers ActivityKit's push-to-start token (hex) with the push relay and the server, so
+    /// the server can start an approval's Live Activity while Hisar is closed; it runs in the background.
+    func setLiveActivityStartToken(platform: String, token: String) throws
+    /// setApprovalLiveActivityToken gives the server the relay handle of the activity shown for a request, so it ends the
+    /// activity when the request closes; it fails with "the request is no longer waiting" for a closed request.
+    func setApprovalLiveActivityToken(requestID: String, platform: String, token: String) throws
+    func isLiveActivityEnabled() -> Bool
+    func setLiveActivityEnabled(_ isEnabled: Bool) throws
 }
 
 struct BackendError: LocalizedError, Equatable {

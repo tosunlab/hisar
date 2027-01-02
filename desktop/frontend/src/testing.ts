@@ -807,6 +807,10 @@ export function createApiMock() {
       return { level, label, bits };
     }),
     generateSSHKey: vi.fn(),
+    listAllSSHCertificateAuthority: vi.fn().mockResolvedValue([]),
+    setSSHCertificateAuthority: vi.fn(),
+    removeSSHCertificateAuthority: vi.fn(),
+    issueSSHCertificate: vi.fn(),
     importSSHKey: vi.fn(),
     listAllPerson: vi.fn().mockResolvedValue([]),
     listAllVaultMember: vi.fn().mockResolvedValue([]),

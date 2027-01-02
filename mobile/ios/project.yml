@@ -80,6 +80,8 @@ targetTemplates:
         # The SDK's ASCredentialExchangeActivity is "ASCredentialExchangeActivity"; Apple's documentation names
         # "ASCredentialExchangeActivityType", so both are listed.
         NSUserActivityTypes: [ASCredentialExchangeActivity, ASCredentialExchangeActivityType]
+        # Approval requests show as Live Activities (HisarWidgets); a push can start one while Hisar is closed.
+        NSSupportsLiveActivities: true
 
 targets:
   Hisar:
@@ -106,6 +108,7 @@ targets:
     dependencies:
       - target: HisarAutoFill
       - target: HisarNotificationService
+      - target: HisarWidgets
     # An archive is an upload to App Store Connect, so it must carry its release's version and build number, which only
     # scripts/package-ios.sh sets (make package-ios). Building and running from Xcode are not archives and stay allowed.
     preBuildScripts:
@@ -113,7 +116,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           if [ "$ACTION" = install ] && [ "${HISAR_RELEASE_VERSIONED:-NO}" != YES ]; then
-            echo "error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/apps/ios.md)"
+            echo "error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/contribute/ci-and-releases.md#the-iphone-app)"
             exit 1
           fi
 
@@ -135,7 +138,9 @@ targets:
     platform: iOS
     sources:
       - AutoFill
-      - Shared
+      # The Live Activity is the app's and the widget extension's.
+      - path: Shared
+        excludes: [LiveActivity/**]
     dependencies:
       - framework: ../build/HisarKit.xcframework
         embed: false
@@ -211,6 +216,38 @@ targets:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 
+  # The widget extension shows a waiting approval as a Live Activity on the Lock Screen and in the Dynamic Island. It
+  # holds no secrets and imports no HisarKit: only the activity's attributes, its views and the Deny intent, which iOS
+  # performs in the app's process.
+  HisarWidgets:
+    templates: [IPhoneOnly, TeamSigning]
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - path: Shared/LiveActivity/ApprovalActivityAttributes.swift
+      - path: Shared/LiveActivity/ApprovalActivityViews.swift
+      - path: Shared/LiveActivity/DenyApprovalIntent.swift
+      - path: Shared/Views/TowerShape.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(HISAR_WIDGETS_BUNDLE_IDENTIFIER)
+        INFOPLIST_FILE: Widgets/Info.plist
+        APPLICATION_EXTENSION_API_ONLY: true
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Hisar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
   HisarTests:
     templates: [IPhoneOnly]
     type: bundle.unit-test
@@ -246,6 +283,7 @@ schemes:
         Hisar: all
         HisarAutoFill: all
         HisarNotificationService: all
+        HisarWidgets: all
     run:
       config: Debug
     test:

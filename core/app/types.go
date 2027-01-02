@@ -434,6 +434,11 @@ type ItemDetail struct {
 	// Icon is the icon the user chose, or nil for the automatic one: a login's website icon (GetWebsiteIcon), else the
 	// category's icon or the initials.
 	Icon *ItemIcon `json:"icon,omitempty"`
+	// CertificateAuthority is set for an SSH key that is a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates), whose policy is stored as named
+	// custom fields; SSHCertificates are an SSH key's current certificates, stored as custom fields too. Fields then
+	// holds only the others.
+	CertificateAuthority *ItemSSHCertificateAuthority `json:"certificateAuthority,omitempty"`
+	SSHCertificates      []ItemSSHCertificate         `json:"sshCertificates,omitempty"`
 }
 
 // ItemVersion is one version of an item in its history, without its values (GetItemVersion has them). UpdatedAt is
