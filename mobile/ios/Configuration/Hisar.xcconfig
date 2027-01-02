@@ -7,6 +7,8 @@ HISAR_NOTIFICATION_SERVICE_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX)
 HISAR_WIDGETS_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX).widgets
 HISAR_APP_GROUP_IDENTIFIER = group.$(HISAR_BUNDLE_IDENTIFIER_PREFIX)
 HISAR_KEYCHAIN_ACCESS_GROUP = $(AppIdentifierPrefix)$(HISAR_BUNDLE_IDENTIFIER_PREFIX).shared
+// Security key unlock's relying party (docs/docs/security/accounts.md#security-keys): a web credentials domain of the app.
+HISAR_SECURITY_KEY_DOMAIN = tryhisar.com
 
 // Development builds only. A release's version and build number come from scripts/package-ios.sh (make package-ios),
 // which sets them and HISAR_RELEASE_VERSIONED on the command line; the Hisar target refuses an archive without it.

@@ -33,6 +33,8 @@ struct LockView: View {
             allNotice: model.allShareAwaitingUnlock.map(\.message),
             submitPassword: { await model.unlock(password: $0) },
             submitBiometric: { await model.unlockWithBiometric() },
+            isSecurityKeyReady: model.status.securityKeyReady,
+            submitSecurityKey: { await model.unlockWithSecurityKey() },
             signOut: { isSignOutConfirmationShown = true },
             showLostKeyHelp: { isLostKeyHelpShown = true }
         )

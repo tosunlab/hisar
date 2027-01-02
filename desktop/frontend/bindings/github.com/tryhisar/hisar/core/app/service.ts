@@ -68,6 +68,15 @@ export function AddAttachment(vaultID: string, itemID: string): $CancellableProm
 }
 
 /**
+ * AddSecurityKey creates a credential on a security key and seals this device's account unlock key so that the key's
+ * PRF output opens it. The master password proves who adds it and gives the account unlock key. pin is the key's PIN
+ * after ErrSecurityKeyPINRequired, on the desktop.
+ */
+export function AddSecurityKey(password: string, name: string, pin: string): $CancellablePromise<$models.SecurityKeySummary> {
+    return $Call.ByID(425995461, password, name, pin);
+}
+
+/**
  * AddTeamMember gives a member of the organization the team's vaults; an owner's app delivers their keys.
  */
 export function AddTeamMember(organizationID: string, teamID: string, accountID: string): $CancellablePromise<void> {
@@ -108,6 +117,13 @@ export function CancelImport(): $CancellablePromise<void> {
  */
 export function CancelOrganizationInvitation(organizationID: string, invitationID: string): $CancellablePromise<void> {
     return $Call.ByID(1413646519, organizationID, invitationID);
+}
+
+/**
+ * CancelSecurityKey ends a security key check that waits for a touch or a PIN.
+ */
+export function CancelSecurityKey(): $CancellablePromise<void> {
+    return $Call.ByID(2073335856);
 }
 
 /**
@@ -685,6 +701,13 @@ export function ListSSHCertificateAuthority(): $CancellablePromise<$models.SSHCe
 }
 
 /**
+ * ListSecurityKeys returns the security keys that unlock this device.
+ */
+export function ListSecurityKeys(): $CancellablePromise<$models.SecurityKeySummary[] | null> {
+    return $Call.ByID(3323333403);
+}
+
+/**
  * ListServiceAccountApprovals lists the sign-ins of this account's service accounts that wait for its approval.
  */
 export function ListServiceAccountApprovals(): $CancellablePromise<$models.PhoneApprovalRequest[] | null> {
@@ -866,6 +889,14 @@ export function RemoveSSHCertificateAuthority(vaultID: string, itemID: string): 
     return $Call.ByID(2600687605, vaultID, itemID);
 }
 
+/**
+ * RemoveSecurityKey stops a security key from unlocking this device. The credential stays on the key, which cannot
+ * open anything without the sealed state this removes.
+ */
+export function RemoveSecurityKey(id: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(106510966, id);
+}
+
 export function RemoveTeamMember(organizationID: string, teamID: string, accountID: string): $CancellablePromise<void> {
     return $Call.ByID(1622936434, organizationID, teamID, accountID);
 }
@@ -890,6 +921,13 @@ export function RemoveWebPushEndpoint(): $CancellablePromise<void> {
  */
 export function RenameOrganization(organizationID: string, name: string): $CancellablePromise<void> {
     return $Call.ByID(442293424, organizationID, name);
+}
+
+/**
+ * RenameSecurityKey gives an added security key a new name.
+ */
+export function RenameSecurityKey(id: string, name: string): $CancellablePromise<$models.SecurityKeySummary> {
+    return $Call.ByID(1379166640, id, name);
 }
 
 export function RenameTeam(organizationID: string, teamID: string, name: string): $CancellablePromise<void> {
@@ -1207,4 +1245,12 @@ export function Unlock(password: string): $CancellablePromise<$models.Status> {
 
 export function UnlockWithBiometric(): $CancellablePromise<$models.Status> {
     return $Call.ByID(1239878949);
+}
+
+/**
+ * UnlockWithSecurityKey asks a connected security key for the PRF output that opens this device's account unlock key.
+ * pin is the key's PIN after ErrSecurityKeyPINRequired, on the desktop; the iPhone asks for it itself.
+ */
+export function UnlockWithSecurityKey(pin: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(3449200706, pin);
 }

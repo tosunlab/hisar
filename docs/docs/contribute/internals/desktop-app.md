@@ -16,6 +16,7 @@ Wails v3 (pinned beta, see `WAILS_VERSION` in the root `Makefile`) with a Vue 3 
 | `browser/` | The browser extension's native messaging host, the app's socket for it and the host manifests; the messages are in `core/browserprotocol` |
 | `commandline/` | Installing the bundled `hisar` on the PATH and Settings → Command-line tool; the CLI socket server is `core/clisocket` |
 | `loginitem/` | Settings → "Open Hisar at login" on top of `background/` |
+| `securitykey/` | Security key unlock's FIDO2 client: CTAP2 over CTAPHID with `hmac-secret` and the PIN protocols, on IOKit (cgo) on the Mac and `/dev/hidraw*` on Linux; tested against a software authenticator, never a real key ([Security keys](../../security/accounts.md#security-keys)) |
 | `biometric/` | Touch ID and the macOS Keychain (cgo); on Linux the fingerprint through fprintd on the system bus, with the unlock key kept in memory only |
 | `updater/` | Sparkle bridge for automatic updates (cgo, build tag `sparkle`; packaged macOS builds only) |
 | `background/` | Open at login (`SMAppService` on macOS through cgo, an XDG autostart file on Linux), launch-at-login detection and the Dock icon. No Wails import |
@@ -29,6 +30,15 @@ Wails v3 (pinned beta, see `WAILS_VERSION` in the root `Makefile`) with a Vue 3 
 Pending recovery keeps credentials inside their operation card. Protected operations ask only for the master password.
 Manual-unlock and unprotected operations also show a readable Secret Key field. An interrupted replacement asks for
 the previous Secret Key only if resuming needs it.
+
+## Security keys {#security-keys}
+
+Settings → Security → Security keys adds a FIDO2 security key that unlocks Hisar instead of the master password
+([Lock and unlock](../../everyday/lock-and-unlock.mdx#security-keys)): `desktop/securitykey` creates its credential with
+one touch and checks it with a second, and the lock screen asks a connected key by itself when Touch ID or the
+fingerprint is not ready. The design is in [Security keys](../../security/accounts.md#security-keys). On Linux the key's
+`/dev/hidraw*` device must be readable by the user, which systemd's `uaccess` rule does on current distributions; the
+Flatpak cannot reach security keys.
 
 ## Browsing
 
@@ -67,6 +77,7 @@ cd desktop/frontend && npm run preview:ui
 # extra parameters: &vault=team &item=sentry &editor=create|edit|secure-note|ssh-key &secretKey=1 &touchIdOffer=1 &search=git
 # SSH: &item=raspberry (SSH key) &settings=1 &noTouchID=1 (in-app approval note) &compact=1 (compact approvals on) &agent=error &sshConfigured=1
 # sharing: &sharing=1 (sharing panel; add &vault=work for the read-only view) &code=elif (security code) &remove=deniz
+# security keys: &securityKeys=1 (two keys added; with &state=locked the lock screen asks one) &securityKeyPin=1 (the key asks for its PIN, 123456) &securityKeyWait=1 (it waits for a touch)
 # settings: &settings=1 &invite=form|1 (invite form, or a sent invite) &revoke=mac-mini &settingsSection=general|security|ssh|developer|browser|people|devices|account|help &settingsSearch=<text>
 # offline: &offline=1 (offline notice)
 # import: &import=choose | preview | saving (stops halfway) | done | deleted, &importVault=team (target vault), &newItemMenu=1 (open the + menu)

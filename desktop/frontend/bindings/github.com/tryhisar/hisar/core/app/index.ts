@@ -80,6 +80,7 @@ export type {
     SSHCertificateAuthoritySummary,
     SSHCertificateIssue,
     SSHCertificatePolicy,
+    SecurityKeySummary,
     SentOrganizationInvitation,
     SentShareInvitation,
     ServiceAccount,

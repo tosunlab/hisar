@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -172,6 +173,10 @@ func (s *Service) changeCredentials(password string, change func(context.Context
 	if persistedKey, err := s.config.SecretKeyStore.LoadSecretKey(s.state.AccountID); err != nil || persistedKey.Encode() != credentialChange.SecretKey.Encode() {
 		result.KeychainError = "the current keychain or environment does not retain the new credentials; protected local recovery remains required"
 	}
+	// K_user opens the security keys' public keys; the biometric reseal below may release the mutex, and a lock then
+	// wipes the keyset.
+	userKey := bytes.Clone(s.unlockedSession.Keyset.UserKey)
+	defer clear(userKey)
 	s.biometricSetupRevision++
 	if len(s.state.BiometricUnlock) > 0 {
 		setup, setupErr := s.snapshotBiometricSetup()
@@ -199,6 +204,10 @@ func (s *Service) changeCredentials(password string, change func(context.Context
 			}
 			s.biometricMutex.Unlock()
 		}
+	}
+	// Security keys need no touch to keep working: the new account unlock key is sealed to their public keys.
+	if s.state.AccountID == result.identity.accountID {
+		s.resealSecurityKeys(userKey, credentialChange.AccountUnlockKey)
 	}
 	// The remote change is committed, so a lock or disabled Touch ID during the reseal must not skip saving it. After a
 	// sign-out or account switch the state is not this account's; the recovery record below still finishes.

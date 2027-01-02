@@ -23,6 +23,14 @@ protocol VaultBackend: AnyObject {
     func acknowledgeNewAccountRecovery() throws
     func forgetNewAccountSecretKey()
     func disableBiometricUnlock() throws -> VaultStatus
+    /// The FIDO2 security keys that unlock this iPhone (docs/docs/security/accounts.md#security-keys); adding one takes the master password, and iOS asks
+    /// for the key's PIN itself.
+    func listAllSecurityKey() throws -> [SecurityKeySummary]
+    func addSecurityKey(password: String, name: String) throws -> SecurityKeySummary
+    func renameSecurityKey(id: String, name: String) throws -> SecurityKeySummary
+    func removeSecurityKey(id: String) throws -> VaultStatus
+    func unlockWithSecurityKey() throws -> VaultStatus
+    func cancelSecurityKey()
     func lock() -> VaultStatus
     func signOut() throws -> VaultStatus
     func reportActivity()
@@ -213,6 +221,7 @@ struct BackendError: LocalizedError, Equatable {
     static let biometricCancelled = "biometric-cancelled"
     static let biometricNeedsPassword = "biometric-needs-password"
     static let pendingRecoveryPassword = "pending-recovery-password"
+    static let securityKeyCancelled = "security-key-cancelled"
     var errorDescription: String? { message }
 }
 

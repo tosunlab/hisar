@@ -197,6 +197,13 @@ this.
 7. A Release build signs with the App Store profiles, so it reaches a device through TestFlight or the App Store, not
    by running it from Xcode. Archive it with `make package-ios VERSION=<patch|minor|major|X.Y.Z>`, which sets the version
    and build number; Xcode's Product → Archive refuses to ([Releasing](./ci-and-releases.md#the-iphone-app)).
+8. The app has the Associated Domains capability for security key unlock (`webcredentials:tryhisar.com` in
+   `Hisar.entitlements`, from `HISAR_SECURITY_KEY_DOMAIN` in `Configuration/Hisar.xcconfig`). Enable Associated Domains
+   on the App ID `com.tryhisar.hisar` and generate both Hisar profiles again, or device builds and archives fail to sign.
+   `https://tryhisar.com/.well-known/apple-app-site-association` must serve
+   `{"webcredentials": {"apps": ["589NVZWDWZ.com.tryhisar.hisar"]}}` (JSON, no redirect), or iOS refuses the security key
+   requests. iOS caches it through Apple's CDN; a development build can append `?mode=developer` to the entitlement and
+   turn on Settings → Developer → Associated Domains Development to read it directly.
 
 To use another bundle identifier prefix (for example a fork), change `HISAR_BUNDLE_IDENTIFIER_PREFIX` and
 `DEVELOPMENT_TEAM` in `Configuration/Signing.xcconfig`, and create the profiles above in your team under the same

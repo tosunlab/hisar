@@ -35,6 +35,8 @@
 	<string>$(HISAR_APP_GROUP_IDENTIFIER)</string>
 	<key>HisarKeychainAccessGroup</key>
 	<string>$(HISAR_KEYCHAIN_ACCESS_GROUP)</string>
+	<key>HisarSecurityKeyDomain</key>
+	<string>$(HISAR_SECURITY_KEY_DOMAIN)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

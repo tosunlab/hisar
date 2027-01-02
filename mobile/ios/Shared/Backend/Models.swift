@@ -55,6 +55,10 @@ struct VaultStatus: Codable, Equatable {
     var updateRequired: UpdateRequirement?
     var emergencyKit: EmergencyKitStatus?
     var biometricOfferAvailable = false
+    /// securityKeyAvailable: this iPhone can use security keys (iOS 26.4 and later); securityKeyReady: one can unlock now.
+    var securityKeyAvailable = false
+    var securityKeyCount = 0
+    var securityKeyReady = false
 
     static let defaultAutoLockSeconds = 300
     static let allAutoLockSeconds = [30, 60, 300, 600, 3600]
@@ -92,6 +96,9 @@ struct VaultStatus: Codable, Equatable {
         updateRequired = try container.decodeIfPresent(UpdateRequirement.self, forKey: .updateRequired)
         emergencyKit = try container.decodeIfPresent(EmergencyKitStatus.self, forKey: .emergencyKit)
         biometricOfferAvailable = try container.decodeIfPresent(Bool.self, forKey: .biometricOfferAvailable) ?? false
+        securityKeyAvailable = try container.decodeIfPresent(Bool.self, forKey: .securityKeyAvailable) ?? false
+        securityKeyCount = try container.decodeIfPresent(Int.self, forKey: .securityKeyCount) ?? 0
+        securityKeyReady = try container.decodeIfPresent(Bool.self, forKey: .securityKeyReady) ?? false
     }
 
     static func describeAutoLock(seconds: Int) -> String {

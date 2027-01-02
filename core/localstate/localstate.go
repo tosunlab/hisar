@@ -68,6 +68,8 @@ type State struct {
 	// BiometricUnlock is the account unlock key sealed with a key kept in the OS keychain.
 	BiometricUnlock      []byte    `json:"biometricUnlock,omitempty"`
 	LastPasswordUnlockAt time.Time `json:"lastPasswordUnlockAt,omitzero"`
+	// SecurityKeys are the FIDO2 security keys that unlock this device (crypt.SecurityKeyUnlock); never sent or synced.
+	SecurityKeys []SecurityKey `json:"securityKeys,omitempty"`
 
 	PairedBrowsers []PairedBrowser `json:"pairedBrowsers,omitempty"`
 	// IsExactHostMatch limits browser autofill to the item's exact host instead of its registrable domain.
@@ -134,6 +136,23 @@ type Settings struct {
 type AgentHost struct {
 	Path   string `json:"path"`
 	TeamID string `json:"teamId"`
+}
+
+// SecurityKey is one security key enrolled to unlock this device: a credential on the key, the PRF input it is asked
+// for, and the account unlock key sealed so that only that PRF output opens it.
+type SecurityKey struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	RelyingPartyID string `json:"rpId"`
+	CredentialID   []byte `json:"credentialId"`
+	PRFSalt        []byte `json:"prfSalt"`
+	// IsUserVerified: the key checked its PIN (or the user's fingerprint) when it was added, so every unlock must too.
+	IsUserVerified  bool      `json:"userVerified,omitempty"`
+	SealedSeed      []byte    `json:"sealedSeed"`
+	SealedPublicKey []byte    `json:"sealedPublicKey"`
+	SealedUnlockKey []byte    `json:"sealedUnlockKey"`
+	AddedAt         time.Time `json:"addedAt"`
+	LastUsedAt      time.Time `json:"lastUsedAt,omitzero"`
 }
 
 type PairedBrowser struct {

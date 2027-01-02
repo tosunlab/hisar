@@ -47,6 +47,10 @@ class FakeBackend: VaultBackend {
     var isBiometricAvailable = true
     var isBiometricSucceeding = true
     var biometricUnlockError: BackendError?
+    /// Security keys (docs/docs/security/accounts.md#security-keys): isSecurityKeyAvailable is iOS 26.4; securityKeyError is what the key's sheet answers.
+    var isSecurityKeyAvailable = true
+    var allSecurityKey: [SecurityKeySummary] = []
+    var securityKeyError: BackendError?
     var verifyPasskey: (String) -> Bool = { _ in true }
     func cancelPasskeyCeremonies() {}
     var isOffline = false
@@ -179,6 +183,7 @@ class FakeBackend: VaultBackend {
 
     func seedSignedIn(state: String = VaultStatus.stateUnlocked) {
         status = VaultStatus(state: state, server: "http://127.0.0.1:18080", email: "alice@example.com", name: "Alice", biometricAvailable: isBiometricAvailable, biometricEnabled: false, biometricReady: false, isOffline: isOffline)
+        updateSecurityKeyStatus()
         allVault = [
             VaultSummary(id: "family", name: "Family", type: "shared", role: "editor", itemCount: 1),
             VaultSummary(id: "personal", name: "Personal", type: "personal", role: "owner", itemCount: 2),
@@ -553,6 +558,56 @@ class FakeBackend: VaultBackend {
         status.biometricOfferAvailable = false
     }
 
+    private func updateSecurityKeyStatus() {
+        status.securityKeyAvailable = isSecurityKeyAvailable
+        status.securityKeyCount = allSecurityKey.count
+        status.securityKeyReady = isSecurityKeyAvailable && !allSecurityKey.isEmpty && status.state == VaultStatus.stateLocked
+    }
+
+    func listAllSecurityKey() throws -> [SecurityKeySummary] {
+        record("listAllSecurityKey")
+        guard status.isUnlocked else { throw BackendError(message: "Hisar is locked") }
+        return allSecurityKey
+    }
+
+    func addSecurityKey(password: String, name: String) throws -> SecurityKeySummary {
+        record("addSecurityKey")
+        guard password == Self.password else { throw BackendError(message: "The master password is incorrect.") }
+        if let securityKeyError { throw securityKeyError }
+        let key = SecurityKeySummary(id: "key-\(allSecurityKey.count + 1)", name: name.trimmingCharacters(in: .whitespaces), isUserVerified: true, addedAt: "2027-01-02T09:30:00Z")
+        allSecurityKey.append(key)
+        updateSecurityKeyStatus()
+        return key
+    }
+
+    func renameSecurityKey(id: String, name: String) throws -> SecurityKeySummary {
+        record("renameSecurityKey")
+        guard let index = allSecurityKey.firstIndex(where: { $0.id == id }) else { throw BackendError(message: "This security key is not added.") }
+        allSecurityKey[index].name = name
+        return allSecurityKey[index]
+    }
+
+    func removeSecurityKey(id: String) throws -> VaultStatus {
+        record("removeSecurityKey")
+        allSecurityKey.removeAll { $0.id == id }
+        updateSecurityKeyStatus()
+        return status
+    }
+
+    func unlockWithSecurityKey() throws -> VaultStatus {
+        record("unlockWithSecurityKey")
+        guard status.securityKeyReady else { throw BackendError(message: "Unlock with your master password first") }
+        if let securityKeyError { throw securityKeyError }
+        status.state = VaultStatus.stateUnlocked
+        allSecurityKey[0].lastUsedAt = "2027-01-02T10:00:00Z"
+        updateSecurityKeyStatus()
+        return status
+    }
+
+    func cancelSecurityKey() {
+        record("cancelSecurityKey")
+    }
+
     func disableBiometricUnlock() throws -> VaultStatus {
         record("disableBiometricUnlock")
         status.biometricEnabled = false
@@ -568,6 +623,7 @@ class FakeBackend: VaultBackend {
         status.emergencyKit?.isReminderHidden = false
         status.biometricOfferAvailable = false
         currentKitExportID = nil
+        updateSecurityKeyStatus()
         return status
     }
 
@@ -579,6 +635,7 @@ class FakeBackend: VaultBackend {
         let lastServer = status.server
         status = .signedOut
         status.server = lastServer
+        allSecurityKey = []
         if let signOutError { throw signOutError }
         return status
     }

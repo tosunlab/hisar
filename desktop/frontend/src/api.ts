@@ -119,9 +119,10 @@ import type {
   ServiceAccountRevocation,
   CreatedServiceAccount as BoundCreatedServiceAccount,
   PhoneApprovalRequest,
+  SecurityKeySummary,
 } from "../bindings/github.com/tryhisar/hisar/core/app";
 
-export type { ServiceAccountVault, ServiceAccountRevocation };
+export type { SecurityKeySummary, ServiceAccountVault, ServiceAccountRevocation };
 
 // ServiceAccount is a service account the user created (docs/docs/security/service-accounts.md), with its vaults always an array.
 export type ServiceAccount = Omit<BoundServiceAccount, "vaults"> & { vaults: ServiceAccountVault[] };
@@ -666,6 +667,13 @@ const wailsApi = {
   enableBiometricUnlock: (password: string): Promise<Status> => Service.EnableBiometricUnlock(password),
   enableNewAccountBiometricUnlock: (): Promise<Status> => Service.EnableNewAccountBiometricUnlock(),
   disableBiometricUnlock: (): Promise<Status> => Service.DisableBiometricUnlock(),
+  listSecurityKeys: async (): Promise<SecurityKeySummary[]> => (await Service.ListSecurityKeys()) ?? [],
+  // addSecurityKey and unlockWithSecurityKey take the key's PIN after they failed with "enter your security key's PIN".
+  addSecurityKey: (password: string, name: string, pin: string): Promise<SecurityKeySummary> => Service.AddSecurityKey(password, name, pin),
+  renameSecurityKey: (id: string, name: string): Promise<SecurityKeySummary> => Service.RenameSecurityKey(id, name),
+  removeSecurityKey: (id: string): Promise<Status> => Service.RemoveSecurityKey(id),
+  unlockWithSecurityKey: (pin: string): Promise<Status> => Service.UnlockWithSecurityKey(pin),
+  cancelSecurityKey: (): Promise<void> => Service.CancelSecurityKey(),
   setTouchIDPromptFrame: (x: number, y: number, width: number, height: number): Promise<void> =>
     TouchIDPromptService.SetPromptFrame(x, y, width, height),
   clearTouchIDPromptFrame: (): Promise<void> => TouchIDPromptService.ClearPromptFrame(),

@@ -462,6 +462,9 @@ struct SecurityView: View {
                      : "\(SettingsView.biometryName) is not set up on this iPhone.")
                     .foregroundStyle(.themeSecondary)
             }
+            if model.status.securityKeyAvailable {
+                SecurityKeysSection()
+            }
             if let errorMessage = model.errorMessage {
                 Section {
                     ErrorBanner(message: errorMessage)

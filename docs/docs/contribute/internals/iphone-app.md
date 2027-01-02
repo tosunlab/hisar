@@ -94,6 +94,16 @@ Secret Key through `ResumePendingRecoveryWithSecretKey`. Metadata-only manual-un
 future sign-ins. `DiscardPreparedRecovery` removes only a setup for which no remote change was sent.
 The installed account's own owed kit is never in this list; it opens the Emergency Kit screen below.
 
+## Security keys {#security-keys}
+
+On iOS 26.4 and later, Settings → Security → Security keys adds a FIDO2 security key that unlocks Hisar instead of the
+master password, held near the top of the iPhone (NFC) or plugged in (USB-C or Lightning). iOS shows its own sheet for
+the touch and the key's PIN. The lock screen then has **Unlock with security key**. It goes through AuthenticationServices'
+security key provider with the PRF extension (`App/SecurityKeyAuthenticator.swift`), whose relying party is
+`tryhisar.com`, an associated domain of the app ([Security keys](../../security/accounts.md#security-keys)). The section
+is hidden on older iOS and in the personal team build, which cannot have associated domains.
+`-HisarSecurityKeyPreview settings|add|lock` shows the screens with made-up keys in a debug build.
+
 ## Attachments
 
 The item view's **Attachments** section lists files with their size and date. Tapping one downloads and verifies it into

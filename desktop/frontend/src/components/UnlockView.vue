@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { Events } from "@wailsio/runtime";
 import { api } from "../api";
-import { loadShareAwaitingUnlockQuietly, signOut, store, unlock, unlockWithBiometric } from "../store";
-import { biometricReauthReason, biometricUnavailableNow, biometricWaitingStatus, describePerson, getSignOutCopy, isMacPlatform, unlockWithBiometric as unlockWithBiometricLabel } from "../util";
+import { loadShareAwaitingUnlockQuietly, signOut, store, unlock, unlockWithBiometric, unlockWithSecurityKey } from "../store";
+import { biometricReauthReason, biometricUnavailableNow, biometricWaitingStatus, describePerson, getSignOutCopy, isMacPlatform, securityKeyTouchStatus, unlockWithBiometric as unlockWithBiometricLabel } from "../util";
 import AppIcon from "./AppIcon.vue";
 import HisarLogo from "./HisarLogo.vue";
 import PendingRecoveryReminder from "./PendingRecoveryReminder.vue";
@@ -22,6 +23,12 @@ const isWaitingForTouchID = ref(false);
 const promptSlot = ref<HTMLElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
 const signOutLink = ref<HTMLButtonElement | null>(null);
+// securityKeyStep is the security key unlock: "waiting" while Hisar asks the key, "pin" while it asks for the key's PIN.
+const securityKeyStep = ref<"idle" | "waiting" | "pin">("idle");
+const securityKeyPIN = ref("");
+const securityKeyTouchCount = ref(0);
+const securityKeyPINInput = ref<HTMLInputElement | null>(null);
+let removeSecurityKeyTouchListener: (() => void) | null = null;
 const cancelSignOutButton = ref<HTMLButtonElement | null>(null);
 
 async function confirmSignOut(): Promise<void> {
@@ -66,8 +73,35 @@ function cancelTouchID(): void {
   }
 }
 
+// startSecurityKey asks a connected security key to unlock. isQuiet is the lock screen asking by itself, which shows no
+// error when no key is connected.
+async function startSecurityKey(isQuiet = false): Promise<void> {
+  if (securityKeyStep.value === "waiting") return;
+  cancelTouchID();
+  const pin = securityKeyPIN.value;
+  securityKeyPIN.value = "";
+  securityKeyTouchCount.value = 0;
+  securityKeyStep.value = "waiting";
+  const result = await unlockWithSecurityKey(pin, isQuiet);
+  if (result === "pin") {
+    securityKeyStep.value = "pin";
+    await nextTick();
+    securityKeyPINInput.value?.focus();
+    return;
+  }
+  securityKeyStep.value = "idle";
+  if (result !== "unlocked") nextTick(() => passwordInput.value?.focus());
+}
+
+function cancelSecurityKey(): void {
+  if (securityKeyStep.value === "waiting") api.cancelSecurityKey().catch(() => undefined);
+  securityKeyStep.value = "idle";
+  securityKeyPIN.value = "";
+}
+
 async function submitUnlock(): Promise<void> {
   cancelTouchID();
+  cancelSecurityKey();
   await unlock(password.value);
   password.value = "";
 }
@@ -88,8 +122,11 @@ onMounted(() => {
   window.addEventListener("resize", sendPromptFrame);
   layoutObserver?.observe(document.body);
   passwordInput.value?.focus();
+  removeSecurityKeyTouchListener = Events.On("security-key-touch", () => securityKeyTouchCount.value++);
   if (store.status.biometricReady && (isMacPlatform() || document.hasFocus())) {
     startTouchID();
+  } else if (store.status.securityKeyReady) {
+    startSecurityKey(true);
   }
   if (!isMacPlatform()) {
     window.addEventListener("blur", cancelTouchID);
@@ -107,6 +144,8 @@ onBeforeUnmount(() => {
     window.removeEventListener("focus", resumeFingerprintOnFocus);
   }
   cancelTouchID();
+  cancelSecurityKey();
+  removeSecurityKeyTouchListener?.();
   api.clearTouchIDPromptFrame().catch(() => undefined);
 });
 </script>
@@ -167,6 +206,31 @@ onBeforeUnmount(() => {
           </p>
           <button class="primary" type="submit" :disabled="store.isBusy">{{ store.isBusy ? "Unlocking…" : "Unlock" }}</button>
         </form>
+        <form v-if="securityKeyStep === 'pin'" class="unlock-form" data-testid="security-key-pin-form" @submit.prevent="startSecurityKey()">
+          <label class="password-field">
+            <AppIcon name="securityKey" />
+            <input
+              ref="securityKeyPINInput"
+              v-model="securityKeyPIN"
+              name="securityKeyPIN"
+              type="password"
+              aria-label="Security key PIN"
+              placeholder="Security key PIN"
+              autocomplete="off"
+              required
+            />
+          </label>
+          <button type="button" class="ghost" @click="cancelSecurityKey">Cancel</button>
+          <button class="primary" type="submit">Unlock</button>
+        </form>
+        <div v-else-if="securityKeyStep === 'waiting'" class="security-key-waiting" role="status" data-testid="security-key-waiting">
+          <AppIcon name="securityKey" />
+          <span>{{ securityKeyTouchStatus(securityKeyTouchCount, false) }}</span>
+          <button type="button" class="link" @click="cancelSecurityKey">Cancel</button>
+        </div>
+        <button v-else-if="store.status.securityKeyReady" type="button" class="ghost security-key-button" data-testid="use-security-key" @click="startSecurityKey()">
+          <AppIcon name="securityKey" /> Unlock with security key
+        </button>
         <p class="muted status" aria-live="polite" data-testid="unlock-status">
           {{ isWaitingForTouchID ? biometricWaitingStatus() : "" }}
         </p>
@@ -310,6 +374,30 @@ h1 {
   justify-content: center;
   width: 26px;
   height: 26px;
+}
+
+.security-key-waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-12);
+}
+
+.security-key-waiting span {
+  flex: 1;
+}
+
+.security-key-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .status {

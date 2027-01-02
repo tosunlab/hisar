@@ -6,6 +6,8 @@ final class HisarKitBackend: VaultBackend {
     private let hisar: HisarkitHisar
     private let biometryName: String
     private let allRetainedAdapter: [AnyObject]
+    /// Kept while HisarKit holds it as its security key authenticator.
+    private var securityKeyAuthenticator: HisarkitSecurityKeyAuthenticatorProtocol?
     /// Kept while HisarKit holds it as its attachment progress listener.
     private var attachmentProgressRelay: AttachmentProgressRelay?
     #if DEBUG
@@ -44,7 +46,7 @@ final class HisarKitBackend: VaultBackend {
 
     static func convertError(_ error: Error, biometryName: String) -> BackendError {
         var message = (error as NSError).localizedDescription
-        let code = [BackendError.passkeyVerificationFailed, BackendError.biometricCancelled, BackendError.biometricNeedsPassword, BackendError.pendingRecoveryPassword]
+        let code = [BackendError.passkeyVerificationFailed, BackendError.biometricCancelled, BackendError.biometricNeedsPassword, BackendError.pendingRecoveryPassword, BackendError.securityKeyCancelled]
             .first { message.hasPrefix($0 + ": ") }
         if let code { message = String(message.dropFirst(code.count + 2)) }
         message = message.replacingOccurrences(of: "Touch ID", with: biometryName)
@@ -141,6 +143,36 @@ final class HisarKitBackend: VaultBackend {
 
     func enableBiometricUnlock(password: String) throws -> VaultStatus {
         try decode(VaultStatus.self, from: callReturningText { hisar.enableBiometricUnlock(password, error: $0) })
+    }
+
+    /// setSecurityKeyAuthenticator must run right after init, in the app only: the AutoFill extension offers no security keys.
+    func setSecurityKeyAuthenticator(_ authenticator: HisarkitSecurityKeyAuthenticatorProtocol) {
+        securityKeyAuthenticator = authenticator
+        hisar.setSecurityKeyAuthenticator(authenticator)
+    }
+
+    func listAllSecurityKey() throws -> [SecurityKeySummary] {
+        try decode([SecurityKeySummary].self, from: callReturningText { hisar.listAllSecurityKey($0) })
+    }
+
+    func addSecurityKey(password: String, name: String) throws -> SecurityKeySummary {
+        try decode(SecurityKeySummary.self, from: callReturningText { hisar.addSecurityKey(password, name: name, error: $0) })
+    }
+
+    func renameSecurityKey(id: String, name: String) throws -> SecurityKeySummary {
+        try decode(SecurityKeySummary.self, from: callReturningText { hisar.renameSecurityKey(id, name: name, error: $0) })
+    }
+
+    func removeSecurityKey(id: String) throws -> VaultStatus {
+        try decode(VaultStatus.self, from: callReturningText { hisar.removeSecurityKey(id, error: $0) })
+    }
+
+    func unlockWithSecurityKey() throws -> VaultStatus {
+        try decode(VaultStatus.self, from: callReturningText { hisar.unlock(withSecurityKey: $0) })
+    }
+
+    func cancelSecurityKey() {
+        hisar.cancelSecurityKey()
     }
 
     func enableNewAccountBiometricUnlock() throws -> VaultStatus {

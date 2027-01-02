@@ -1050,6 +1050,21 @@ export interface SSHCertificatePolicy {
 }
 
 /**
+ * SecurityKeySummary is an enrolled security key as Settings lists it.
+ */
+export interface SecurityKeySummary {
+    "id": string;
+    "name": string;
+
+    /**
+     * IsUserVerified: this key asks for its PIN (or a fingerprint) at every unlock; otherwise a touch alone unlocks.
+     */
+    "isUserVerified": boolean;
+    "addedAt": string;
+    "lastUsedAt"?: string;
+}
+
+/**
  * SentOrganizationInvitation is a pending invitation to the organization; only admins see them. Times are RFC 3339.
  */
 export interface SentOrganizationInvitation {
@@ -1250,6 +1265,14 @@ export interface Status {
      * without the master password, because this unlock still holds the account unlock key and biometric unlock is off.
      */
     "biometricOfferAvailable"?: boolean;
+
+    /**
+     * SecurityKeyAvailable: this device can use security keys to unlock; SecurityKeyCount is how many are added, and
+     * SecurityKeyReady means one can unlock now (locked, and the master password was used recently enough).
+     */
+    "securityKeyAvailable": boolean;
+    "securityKeyCount": number;
+    "securityKeyReady": boolean;
 }
 
 export interface Team {

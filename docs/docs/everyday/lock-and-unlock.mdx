@@ -1,6 +1,6 @@
 ---
 title: "Lock and unlock"
-description: "Lock Hisar, unlock it with your master password, Touch ID, a fingerprint or Face ID, and choose when it locks on its own."
+description: "Lock Hisar, unlock it with your master password, Touch ID, a fingerprint, Face ID or a security key, and choose when it locks on its own."
 ---
 
 import Tabs from '@theme/Tabs';
@@ -40,6 +40,46 @@ On Linux, the key fingerprint unlock needs is kept only in Hisar's memory, so th
 </Tabs>
 
 Anyone whose fingerprint or face is enrolled on the device can unlock Hisar with it. If the enrollment changes, Hisar turns biometric unlock off, and you turn it on again with your master password.
+
+## Unlock with a security key \{#security-keys}
+
+A FIDO2 security key, such as a YubiKey, can unlock Hisar instead of the master password on the Mac, on Linux and on the iPhone.
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac">
+
+1. Open **Settings → Security → Security keys** and choose **Add a security key…**.
+2. Name the key and enter your master password.
+3. Touch the key when asked, then touch it once more to finish. Enter its PIN if it has one.
+
+The lock screen then shows **Unlock with security key**, and asks a connected key by itself when Touch ID is not ready.
+
+</TabItem>
+<TabItem value="linux" label="Linux">
+
+1. Open **Settings → Security → Security keys** and choose **Add a security key…**.
+2. Name the key and enter your master password.
+3. Touch the key when asked, then touch it once more to finish. Enter its PIN if it has one.
+
+Your user must be able to read the key's `/dev/hidraw*` device, which current distributions allow for security keys. The Flatpak cannot reach security keys; use the .deb, .rpm or AppImage.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open **Settings → Security → Security keys** and tap **Add a security key**. It needs iOS 26.4 or later.
+2. Name the key and enter your master password.
+3. Hold the key near the top of the iPhone, or plug it in, and follow iOS's sheet.
+
+The lock screen then shows **Unlock with security key**.
+
+</TabItem>
+</Tabs>
+
+- A key that asked for its PIN when you added it asks for it on every unlock. A key without a PIN unlocks with a touch alone, shown as **Touch only** in Settings.
+- Add a second key as a backup; a device holds up to 10. **Rename** and **Remove** are in the same list.
+- Each key is added per device, and stays on that device. Hisar's server never learns about it.
+- The master password is still needed after the Mac and Linux app starts and at least every 14 days.
+- A security key is not a way to recover your account: it cannot sign in on a new device or replace your Secret Key or master password ([Lost a device or forgot something?](./recovery.md)).
 
 ## When Hisar asks for the master password
 
