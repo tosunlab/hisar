@@ -14,7 +14,7 @@ const (
 	vectorOrganizationNames             = "017c9ab6a538ef3c44f1f6af003b730805ae603f3347db0f7e210fa46d8688c4ee01c41a9104f793dd52688232c294ee2267fda9d128507ead68f6784e47ef8716342c63aca6"
 )
 
-// Attachments (§4.6): the last chunk (index 1) of attachment "attachment-1" of item "item-1", sealed with the K_file
+// Attachments (docs/docs/security/items.md#attachments): the last chunk (index 1) of attachment "attachment-1" of item "item-1", sealed with the K_file
 // 0..31 over "the last chunk", and the associated data it is bound to.
 const (
 	vectorAttachmentChunk        = "0107e9e257f845a8d283a53e9e178d51cd4e7823d90dba180d0cbfc96659cdad832c5df7b1c0ef6dc2532d13393960a0fd1ac50ed2ec3d"
@@ -55,7 +55,7 @@ const (
 	vectorWebPushMessage      = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
 )
 
-// Service accounts (§5.12): the token secret is the bytes 0..31; the service account's keyset has the seeds 0..95 and
+// Service accounts (docs/docs/security/service-accounts.md): the token secret is the bytes 0..31; the service account's keyset has the seeds 0..95 and
 // its creator, account ABC123, the seeds 96..191; the name is sealed with the bytes 0..31 as the creator's K_user.
 const (
 	vectorServiceAccountID            = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b"
@@ -67,7 +67,7 @@ const (
 	vectorServiceAccountName          = "017ea931e1749bf201c194cac14659fb4e5bcc22f69a8de21b45b353eb0562d404ca5bdf8344634dffd60f04c82db5"
 )
 
-// Argon2 for other apps' files (argon2.go): RFC 9106 §5 test vectors, password 32×0x01, salt 16×0x02, secret 8×0x03,
+// Argon2 for other apps' files (argon2.go): RFC 9106 docs/docs/security/accounts.md test vectors, password 32×0x01, salt 16×0x02, secret 8×0x03,
 // associated data 12×0x04, 3 passes, 32 KiB, 4 lanes, 32-byte tag, version 0x13.
 const (
 	vectorArgon2dTag  = "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb"

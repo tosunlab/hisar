@@ -11,7 +11,7 @@ import (
 // MaxAttachmentNameLength is the longest file name an attachment keeps, in bytes.
 const MaxAttachmentNameLength = 255
 
-// Attachment is a file kept with an item (§4.6). Its content is on the server, in chunks sealed with Key (K_file); the
+// Attachment is a file kept with an item (docs/docs/security/items.md#attachments). Its content is on the server, in chunks sealed with Key (K_file); the
 // item's sealed details hold Key, so whoever can read the item can read the file, and nobody else.
 type Attachment struct {
 	ID        string    `json:"id"`

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A service account the user created (§5.12): a token that lets CI read the vaults the user gives it.
+/// A service account the user created (docs/docs/security/service-accounts.md): a token that lets CI read the vaults the user gives it.
 struct ServiceAccount: Codable, Identifiable, Hashable {
     struct Vault: Codable, Hashable, Identifiable {
         var vaultID: String

@@ -82,7 +82,7 @@ func describeRunner() string {
 	return text
 }
 
-// serviceAccountBackend is hisar signed in with a service account token (§5.12): it never uses the app or the state
+// serviceAccountBackend is hisar signed in with a service account token (docs/docs/security/service-accounts.md): it never uses the app or the state
 // file, opens only the vaults the service account was given, and refuses every change.
 type serviceAccountBackend struct {
 	token          string

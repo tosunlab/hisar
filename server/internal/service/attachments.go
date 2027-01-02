@@ -51,9 +51,9 @@ func convertToProtoAttachment(attachment store.Attachment) apitypes.Attachment {
 	}
 }
 
-// CreateAttachment records an attachment of a live item for its chunks to be uploaded to (§4.6). Only an owner or editor
+// CreateAttachment records an attachment of a live item for its chunks to be uploaded to (docs/docs/security/items.md#attachments). Only an owner or editor
 // may add one, never while a removal's key rotation is pending, at most apitypes.MaxAttachmentSize bytes and
-// apitypes.MaxAttachmentsPerItem per item, and within the vault's attachment budget (§8.2.2).
+// apitypes.MaxAttachmentsPerItem per item, and within the vault's attachment budget (docs/docs/security/server.md#growth-budgets).
 func (s *Service) CreateAttachment(ctx context.Context, actor Actor, vaultID, attachmentID string, request *apitypes.CreateAttachmentRequest) (apitypes.Attachment, error) {
 	if err := s.CheckItemWrite(ctx, actor, vaultID); err != nil {
 		return apitypes.Attachment{}, err

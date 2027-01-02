@@ -14,7 +14,7 @@ import (
 	"github.com/tryhisar/hisar/core/session"
 )
 
-// Service accounts (§5.12) for the Mac's Settings and the iPhone: the people side. The token is returned once, by
+// Service accounts (docs/docs/security/service-accounts.md) for the Mac's Settings and the iPhone: the people side. The token is returned once, by
 // CreateServiceAccount, and never stored.
 
 const serviceAccountRequestTimeout = 30 * time.Second
@@ -215,7 +215,7 @@ func (s *Service) revokeServiceAccount(serviceAccountID, vaultID string, isDelet
 }
 
 // RequireServiceAccountApproval makes every later sign-in of the service account wait for this account's approval. It
-// cannot be turned off (§5.12).
+// cannot be turned off (docs/docs/security/service-accounts.md).
 func (s *Service) RequireServiceAccountApproval(serviceAccountID string) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()

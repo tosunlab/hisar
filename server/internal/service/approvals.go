@@ -36,7 +36,7 @@ type storedApproval struct {
 	createdAt         time.Time
 	expiresAt         time.Time
 	isResolved        bool
-	// serviceAccountID is set for a request the server wrote for a service account's sign-in (§5.12), whose answer it
+	// serviceAccountID is set for a request the server wrote for a service account's sign-in (docs/docs/security/service-accounts.md), whose answer it
 	// checks itself: decision is the verified decision, and isClaimed is set once the sign-in took its session.
 	serviceAccountID string
 	decision         string

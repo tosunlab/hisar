@@ -1105,7 +1105,7 @@ final class AppModel: ObservableObject {
         count == 1 ? "1 item" : "\(count) items"
     }
 
-    // Organizations (§5.11). A change that fails leaves the server's sentence in errorMessage, which the screens show in an
+    // Organizations (docs/docs/security/organizations.md). A change that fails leaves the server's sentence in errorMessage, which the screens show in an
     // alert; changes that move access reload the vaults through the event stream, like any other remote change.
     @discardableResult
     func loadOrganizations() async -> Organizations? {
@@ -1838,7 +1838,7 @@ final class AppModel: ObservableObject {
         await perform(isBusyShown: false) { try $0.listAllDevice() }
     }
 
-    // MARK: SSH certificates (§9.6.1)
+    // MARK: SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates)
 
     /// Makes an SSH key a certificate authority with policy, or changes its policy, and returns the key.
     func setSSHCertificateAuthority(vaultID: String, key: ItemDetail, policy: SSHCertificatePolicy) async -> ItemDetail? {
@@ -1870,7 +1870,7 @@ final class AppModel: ObservableObject {
         return issued
     }
 
-    // MARK: Service accounts (§5.12)
+    // MARK: Service accounts (docs/docs/security/service-accounts.md)
 
     func loadAllServiceAccount() async -> [ServiceAccount]? {
         await perform(isBusyShown: false) { try $0.listAllServiceAccount() }

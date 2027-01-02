@@ -200,7 +200,7 @@ build-docs:
 	cd docs && npm ci --no-audit --no-fund && npm run build
 
 test-docs:
-	cd docs && npm ci --no-audit --no-fund && npm run typecheck && npm run build
+	cd docs && npm ci --no-audit --no-fund && npm run typecheck && npm run check:cli-reference && npm run build
 
 # The Raycast extension; its build writes raycast/dist and never installs into Raycast (npm run dev does, for development).
 test-raycast:

@@ -1,0 +1,73 @@
+---
+title: "Lock and unlock"
+description: "Lock Hisar, unlock it with your master password, Touch ID, a fingerprint or Face ID, and choose when it locks on its own."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Lock and unlock
+
+Keep Hisar locked when you aren't using it, and unlock it quickly with Touch ID, your fingerprint or Face ID.
+
+While Hisar is locked, your items stay encrypted on the device, and the browser extension, the SSH agent and the command-line tool wait for you to unlock. Unlocking works offline: it needs only your master password, or the biometric check, and this device.
+
+## Unlock with Touch ID, a fingerprint or Face ID
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac">
+
+1. Open **Settings → Security** and turn on **Unlock with Touch ID**.
+2. Enter your master password to confirm.
+
+The lock screen then starts Touch ID at once; **Use master password** types the password instead. Touch ID also approves SSH, command-line and coding agent requests.
+
+</TabItem>
+<TabItem value="linux" label="Linux">
+
+1. Enroll a finger with your desktop's settings (fprintd).
+2. In Hisar, open **Settings → Security** and turn on fingerprint unlock, then enter your master password.
+
+On Linux, the key fingerprint unlock needs is kept only in Hisar's memory, so the first unlock after Hisar starts always needs the master password.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open **Settings → Security** and turn on **Unlock with Face ID** (or Touch ID).
+2. Enter your master password to confirm.
+
+</TabItem>
+</Tabs>
+
+Anyone whose fingerprint or face is enrolled on the device can unlock Hisar with it. If the enrollment changes, Hisar turns biometric unlock off, and you turn it on again with your master password.
+
+## When Hisar asks for the master password
+
+Even with biometric unlock on, Hisar asks for your master password:
+
+- after the Mac app starts (the iPhone allows Face ID after a restart),
+- at least every 14 days on every device, so you keep remembering it,
+- when the device's fingerprint or face enrollment changed.
+
+## Lock now
+
+- **Mac and Linux:** **Lock** in the menu bar item.
+- **iPhone:** **Settings → Security → Lock Hisar now**.
+- **Command line:** `hisar` has no lock of its own; it follows the app.
+
+## Auto-lock
+
+| Device | Setting | Choices |
+|---|---|---|
+| Mac and Linux | **Settings → Security → Auto-lock** | 30 seconds, 1 minute, 5 minutes, 10 minutes (default), 1 hour, 12 hours, 24 hours |
+| iPhone | **Settings → Security → Auto-lock after** | 30 seconds, 1 minute, 5 minutes (default), 10 minutes, 1 hour, counted while Hisar is in the background |
+
+Time the computer spends asleep counts toward auto-lock. The iPhone also covers Hisar with its logo in the app switcher.
+
+Copied values are cleared from the clipboard after 90 seconds, or sooner when Hisar locks.
+
+## Signed out, not just locked
+
+Signing out (**Settings → Account → Sign out**) removes this device's Secret Key and its offline copy of your vaults. To sign in again you need your master password and your Secret Key from the Emergency Kit or another signed-in device. Lock instead if you only want to keep others out for a while.
+
+Next: [Lost a device or forgot something?](./recovery.md).

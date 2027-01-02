@@ -2,7 +2,7 @@ package apitypes
 
 import "time"
 
-// Service accounts (§5.12): ServiceAccountTokenEnvironment names the variable hisar reads a token from.
+// Service accounts (docs/docs/security/service-accounts.md): ServiceAccountTokenEnvironment names the variable hisar reads a token from.
 const ServiceAccountTokenEnvironment = "HISAR_SERVICE_ACCOUNT_TOKEN"
 
 const (
@@ -27,11 +27,11 @@ type CreateServiceAccountRequest struct {
 	Verifier  []byte             `json:"verifier"`
 	EncKeyset []byte             `json:"encKeyset"`
 	Keys      ServiceAccountKeys `json:"keys"`
-	// RequireApproval makes every sign-in wait for the creator's approval (§5.12).
+	// RequireApproval makes every sign-in wait for the creator's approval (docs/docs/security/service-accounts.md).
 	RequireApproval bool `json:"requireApproval,omitempty"`
 }
 
-// UpdateServiceAccountRequest turns approval on; false is refused, since approval cannot be turned off (§5.12).
+// UpdateServiceAccountRequest turns approval on; false is refused, since approval cannot be turned off (docs/docs/security/service-accounts.md).
 type UpdateServiceAccountRequest struct {
 	RequireApproval bool `json:"requireApproval"`
 }
@@ -67,7 +67,7 @@ type ServiceAccountSignInRequest struct {
 	ServiceAccountID string `json:"serviceAccountId"`
 	AuthKey          []byte `json:"authKey"`
 	// Context is what the runner says about itself, shown to the approver; ApprovalRequestID claims an approved
-	// sign-in (§5.12).
+	// sign-in (docs/docs/security/service-accounts.md).
 	Context           string `json:"context,omitempty"`
 	ApprovalRequestID string `json:"approvalRequestId,omitempty"`
 }

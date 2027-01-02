@@ -85,7 +85,7 @@ type backend interface {
 	// completeOrganizationKeys delivers the vault keys team members wait for and rotates the vaults someone lost, then
 	// lists the organization vaults this user waits for.
 	completeOrganizationKeys(ctx context.Context) (cliprotocol.OrganizationKeysResult, error)
-	// The service account calls (§5.12): grant wraps the vault's key to the service account; revoke takes one vault back,
+	// The service account calls (docs/docs/security/service-accounts.md): grant wraps the vault's key to the service account; revoke takes one vault back,
 	// or deletes the service account when vaultID is "", and rotates the vaults whose current key it held.
 	listServiceAccounts(ctx context.Context) ([]cliprotocol.ServiceAccount, error)
 	createServiceAccount(ctx context.Context, name string, lifetimeDays int, isApprovalRequired bool) (cliprotocol.ServiceAccountCreatedResult, error)
@@ -93,7 +93,7 @@ type backend interface {
 	requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error
 	grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error
 	revokeServiceAccount(ctx context.Context, serviceAccountID, vaultID string) (cliprotocol.ServiceAccountRevokedResult, error)
-	// The SSH certificate authority calls (§9.6.1). saveSSHAuthority creates an authority (requestType
+	// The SSH certificate authority calls (docs/docs/security/ssh-agent.md#ssh-certificates). saveSSHAuthority creates an authority (requestType
 	// cliprotocol.TypeCreateSSHAuthority: a new key named name in vaultID) or sets the policy of the key itemID; the app
 	// asks before every issueSSHCertificate, a user certificate or with isHost a host certificate.
 	listSSHAuthorities(ctx context.Context) ([]cliprotocol.SSHAuthority, error)

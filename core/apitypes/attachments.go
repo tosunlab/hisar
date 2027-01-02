@@ -1,6 +1,6 @@
 package apitypes
 
-// Attachment limits (§4.6): the server refuses a larger file, or more files on one item; apps check before uploading.
+// Attachment limits (docs/docs/security/items.md#attachments): the server refuses a larger file, or more files on one item; apps check before uploading.
 const (
 	MaxAttachmentSize     int64 = 100 << 20
 	MaxAttachmentsPerItem       = 64

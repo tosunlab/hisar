@@ -11,7 +11,7 @@ import (
 	"github.com/tryhisar/hisar/core/crypt"
 )
 
-// AttachmentByteCapacity is a vault's attachment budget (§8.2.2): the sealed size of its attachments plus
+// AttachmentByteCapacity is a vault's attachment budget (docs/docs/security/server.md#growth-budgets): the sealed size of its attachments plus
 // attachmentRowCharge each.
 const AttachmentByteCapacity int64 = 1 << 30
 

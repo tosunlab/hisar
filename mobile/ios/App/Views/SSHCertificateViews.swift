@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The sheets an SSH key's page opens for its certificates (§9.6.1).
+/// The sheets an SSH key's page opens for its certificates (docs/docs/security/ssh-agent.md#ssh-certificates).
 enum SSHCertificateSheet: String, Identifiable {
     case policy
     case issue
@@ -346,7 +346,7 @@ struct SSHCertificatePolicyEditorView: View {
 }
 
 /// Issues a user certificate for an SSH key with a certificate authority the user may issue with, then shows it with Copy
-/// and Share. Like editing an item, issuing is the user's own action in the unlocked app and asks nothing more (§9.6.1).
+/// and Share. Like editing an item, issuing is the user's own action in the unlocked app and asks nothing more (docs/docs/security/ssh-agent.md#ssh-certificates).
 struct SSHCertificateIssueView: View {
     var vaultID: String
     var key: ItemDetail

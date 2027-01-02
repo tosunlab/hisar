@@ -7,7 +7,7 @@ import (
 	"github.com/tryhisar/hisar/core/app"
 )
 
-// SSH certificates (§9.6.1): an SSH key item can be a certificate authority that issues short-lived user certificates
+// SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates): an SSH key item can be a certificate authority that issues short-lived user certificates
 // for other SSH keys, inside the app. An SSH key's certificate authority and current certificates come with the item
 // (app.ItemDetail's "certificateAuthority" and "sshCertificates"). Host certificates are the command line's only.
 

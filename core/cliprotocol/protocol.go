@@ -54,7 +54,7 @@ const (
 	// FeatureAgentSignIn: agent.signin signs the agent in to the website in Request.Window, with the login Request.ItemID
 	// names or the one saved for the page; hisar mcp refuses sign_in on an app without it.
 	FeatureAgentSignIn = "agent-sign-in"
-	// FeatureServiceAccounts: the service-accounts.* requests (§5.12).
+	// FeatureServiceAccounts: the service-accounts.* requests (docs/docs/security/service-accounts.md).
 	FeatureServiceAccounts = "service-accounts"
 	// FeatureItemHistory: items.history lists an item's versions, items.history.get returns one by Request.Revision and
 	// items.history.restore saves it as the current version.

@@ -41,7 +41,7 @@ type Key struct {
 	VaultID       string
 	Title         string
 	PrivateKeyPEM []byte
-	// Certificates are the OpenSSH certificates issued for the key (§9.6.1), in the authorized_keys format; the agent
+	// Certificates are the OpenSSH certificates issued for the key (docs/docs/security/ssh-agent.md#ssh-certificates), in the authorized_keys format; the agent
 	// offers each one that is current as an identity of its own, before the plain key.
 	Certificates []string
 }

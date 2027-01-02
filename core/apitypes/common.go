@@ -12,7 +12,7 @@ const (
 
 	VaultPersonal = "personal"
 	VaultShared   = "shared"
-	// VaultOrganization belongs to an organization; its members get it through the teams it was given (§5.11).
+	// VaultOrganization belongs to an organization; its members get it through the teams it was given (docs/docs/security/organizations.md).
 	VaultOrganization = "organization"
 )
 

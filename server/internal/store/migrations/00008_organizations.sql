@@ -1,4 +1,4 @@
--- Organizations give vaults to teams of their members (DESIGN §5.11). created_by, added_by and granted_by may name a
+-- Organizations give vaults to teams of their members (docs/docs/security/organizations.md). created_by, added_by and granted_by may name a
 -- deleted account, as vaults.created_by does since 00006. Down refuses to run while organization vaults exist (the
 -- restored type check fails), so a rollback never deletes vaults: delete them first.
 

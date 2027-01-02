@@ -348,8 +348,8 @@ func (s *Server) answerRequest(ctx context.Context, client *connectionPeer, requ
 	case cliprotocol.TypeCreateShareLink, cliprotocol.TypeExport, cliprotocol.TypeCreateServiceAccount, cliprotocol.TypeGrantServiceAccountVault,
 		cliprotocol.TypeIssueSSHCertificate, cliprotocol.TypeIssueSSHHostCertificate:
 		// A share link hands secrets to people outside Hisar, an export writes every secret to a file, a service account
-		// token or grant lets a machine read vaults without the user (§5.12), and a certificate lets its key sign in to
-		// every server that trusts the authority (§9.6.1), so these ask even in an approved session.
+		// token or grant lets a machine read vaults without the user (docs/docs/security/service-accounts.md), and a certificate lets its key sign in to
+		// every server that trusts the authority (docs/docs/security/ssh-agent.md#ssh-certificates), so these ask even in an approved session.
 		require = approvals.requireAlways
 	}
 	if err := require(&approvals.commandLine, client.scope, func() error { return s.askApproval(ctx, client, request, certificate) }); err != nil {
@@ -432,7 +432,7 @@ func (s *Server) askApproval(ctx context.Context, client *connectionPeer, reques
 	return s.config.Approver.ApproveCommandLine(ctx, approvalRequest)
 }
 
-// describeServiceAccount says what a service-accounts.create or .grant request would let a token read (§5.12): the new
+// describeServiceAccount says what a service-accounts.create or .grant request would let a token read (docs/docs/security/service-accounts.md): the new
 // service account's name, expiry and approval setting, or the service account and vault of a grant, named by the
 // handler when it can, by ID otherwise.
 func (s *Server) describeServiceAccount(request *cliprotocol.Request) *ServiceAccountDescription {

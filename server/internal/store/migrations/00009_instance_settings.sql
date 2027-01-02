@@ -1,4 +1,4 @@
--- The settings an admin saves from the dashboard, one JSON document in one row; HISAR_* variables override it (DESIGN §8.3).
+-- The settings an admin saves from the dashboard, one JSON document in one row; HISAR_* variables override it (docs/docs/security/server.md#hardening).
 
 -- +goose Up
 CREATE TABLE instance_settings (

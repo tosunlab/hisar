@@ -16,7 +16,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// SSHCertificatePolicy is a certificate authority's policy (§9.6.1) as the UI edits it; validities are in seconds, and
+// SSHCertificatePolicy is a certificate authority's policy (docs/docs/security/ssh-agent.md#ssh-certificates) as the UI edits it; validities are in seconds, and
 // nil Extensions are the defaults.
 type SSHCertificatePolicy struct {
 	DefaultPrincipals      []string `json:"defaultPrincipals"`

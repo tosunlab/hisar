@@ -1659,7 +1659,7 @@ function replaceSelectedSSHKey(detail: ItemDetail): void {
   store.allItem = store.allItem.map((vaultItem) => (vaultItem.id === detail.id ? { ...vaultItem, revision: detail.revision, certificateAuthority: detail.certificateAuthority } : vaultItem));
 }
 
-// setSSHCertificateAuthority makes the selected SSH key a certificate authority with policy, or changes its policy (§9.6.1).
+// setSSHCertificateAuthority makes the selected SSH key a certificate authority with policy, or changes its policy (docs/docs/security/ssh-agent.md#ssh-certificates).
 export async function setSSHCertificateAuthority(policy: SSHCertificatePolicy): Promise<boolean> {
   const itemID = store.selectedItem?.id ?? "";
   const saved = await runAction(() => api.setSSHCertificateAuthority(store.selectedVaultID, itemID, policy));

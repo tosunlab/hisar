@@ -5,7 +5,7 @@ import (
 	"github.com/tryhisar/hisar/core/clisocket"
 )
 
-// answerSSHCertificateRequest answers the requests of FeatureSSHCertificates (§9.6.1); isHandled is false for every other
+// answerSSHCertificateRequest answers the requests of FeatureSSHCertificates (docs/docs/security/ssh-agent.md#ssh-certificates); isHandled is false for every other
 // type. The clisocket server has already pinned an issue request to what the user approved (DescribeSSHCertificate).
 func (bridge *CommandLineBridge) answerSSHCertificateRequest(request *cliprotocol.Request) (result any, isHandled bool, err error) {
 	s := bridge.service

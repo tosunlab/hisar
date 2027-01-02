@@ -7,7 +7,7 @@ import Foundation
 //
 // A push-to-start from the server carries only what the server and Apple may see: the request ID and its expiry. The
 // title and summary are written by this phone, from the request it opened or the approval push it verified, and only
-// when iOS shows notification previews on the Lock Screen (design.md §9.9).
+// when iOS shows notification previews on the Lock Screen (docs/docs/security/phone-approvals.md).
 struct ApprovalActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         // expiresAt is the request's deadline in seconds since 1970: a plain number, because ActivityKit decodes a

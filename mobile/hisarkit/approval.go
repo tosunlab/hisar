@@ -13,7 +13,7 @@ func (hisar *Hisar) ListAllPendingApproval() (string, error) {
 		if !isServiceAccountApprovalListed {
 			return "[]", nil
 		}
-		// Service accounts' sign-ins still come through: no Mac is asking (§5.12). When they can't be listed (locked,
+		// Service accounts' sign-ins still come through: no Mac is asking (docs/docs/security/service-accounts.md). When they can't be listed (locked,
 		// signed out, offline), the list stays empty as it always was with approving turned off.
 		requests, err := hisar.service.ListServiceAccountApprovals()
 		if err != nil {

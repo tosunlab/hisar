@@ -56,7 +56,7 @@ type ApprovalRequest struct {
 	SSHCertificate  *SSHCertificateDescription
 }
 
-// SSHCertificateDescription is a certificate about to be signed with a certificate authority (§9.6.1), as it will be
+// SSHCertificateDescription is a certificate about to be signed with a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates), as it will be
 // signed: for a user certificate the key, principals, validity and restrictions; for a host certificate the host names
 // and the host key's fingerprint.
 type SSHCertificateDescription struct {
@@ -71,7 +71,7 @@ type SSHCertificateDescription struct {
 	SourceAddresses []string
 }
 
-// ServiceAccountDescription is a service account being created, or given a vault (§5.12): what its token will read
+// ServiceAccountDescription is a service account being created, or given a vault (docs/docs/security/service-accounts.md): what its token will read
 // without the user. LifetimeDays is set for a creation; VaultName for a grant. IsApprovalRequired says whether its
 // sign-ins wait for the user.
 type ServiceAccountDescription struct {
