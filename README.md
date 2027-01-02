@@ -56,7 +56,7 @@ Every download is on [GitHub Releases](https://github.com/tosunlab/hisar/release
 | **Linux** (amd64, arm64) | `sudo apt install ./Hisar-<version>-linux-<arch>.deb` on Ubuntu 24.04+ or Debian 13+, `sudo dnf install ./Hisar-<version>-linux-<arch>.rpm` on Fedora 40+. Elsewhere, the `.AppImage` needs the system's GTK 4 and WebKitGTK 6.0, or the `.flatpak` brings them along. The packages include `hisar`. Details [below](#desktop-app-on-linux). |
 | **Browser extension** | Unzip `hisar-extension-<version>.zip` from the latest `extension-<version>` release, open `chrome://extensions`, turn on Developer mode and choose **Load unpacked**. It needs the desktop app. |
 | **iPhone and Android** | No store builds yet: build the apps from [`mobile/`](docs/docs/apps/mobile.md) and install them on your own phone. |
-| **Command-line tool** (Windows, servers, without the app) | The standalone `hisar-<version>-<os>-<arch>` archive from a `cli-<version>` release; see [Command-line tool](docs/docs/apps/cli.md). |
+| **Command-line tool** (Windows, servers, without the app) | `brew install tosunlab/hisar/hisar` on macOS and Linux, or the standalone `hisar-<version>-<os>-<arch>` archive from a `cli-<version>` release; see [Command-line tool](docs/docs/apps/cli.md). |
 | **Server** | `ghcr.io/tosunlab/hisar-server:<version>` for linux/amd64 and linux/arm64, run with Docker Compose behind your own TLS: [Self-hosting](docs/docs/self-hosting.md). |
 
 Sign-up needs an invite unless the server's admin opens registration: an existing user invites you by email, or you run your own server and invite yourself from its admin dashboard, or let anyone sign up under Settings → Sign-up.

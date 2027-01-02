@@ -19,7 +19,17 @@ opens at login (Settings → General → **Open Hisar at login**, on by default)
 ⌘Q closes the window too, and only **Quit Hisar Completely** in the menu bar quits it. `hisar` itself starts the app when it is installed but not running, waits up to 10 seconds
 for it, and otherwise says "Hisar isn't running. Open the Hisar app and try again."; `HISAR_NO_LAUNCH=1` turns that off for scripts and CI.
 
-**Anywhere else** (Linux, Windows, servers, or without the app), download the standalone `hisar` from the published GitHub Release of a `cli-<version>` tag
+**With Homebrew** (macOS or Linux, arm64 and x86_64), install the standalone `hisar` and `hisar-ssh-sign` from Hisar's tap:
+
+```sh
+brew install tosunlab/hisar/hisar
+hisar login                                       # its own sign-in: server, email, Secret Key, master password
+```
+
+The formula installs the archives of the newest `cli-<version>` release and `brew upgrade` follows new releases. On a Mac
+with the app, use the app's `hisar` instead: `brew` does not link its `hisar` over the one the app installed.
+
+**Anywhere else** (Windows, servers, or without Homebrew), download the standalone `hisar` from the published GitHub Release of a `cli-<version>` tag
 (github.com/tosunlab/hisar → Releases): `hisar-<version>-<os>-<arch>.tar.gz` for Linux and macOS,
 `.zip` for Windows, and `SHA256SUMS`. Check the download before you run it, then put `hisar` on your `PATH`:
 
