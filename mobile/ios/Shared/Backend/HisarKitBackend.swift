@@ -757,6 +757,22 @@ final class HisarKitBackend: VaultBackend {
         try decode(PushSettings.self, from: callReturningText { hisar.getPushSettings($0) })
     }
 
+    func setLiveActivityStartToken(platform: String, token: String) throws {
+        try callReturningNothing { try hisar.setLiveActivityStartToken(platform, token: token) }
+    }
+
+    func setApprovalLiveActivityToken(requestID: String, platform: String, token: String) throws {
+        try callReturningNothing { try hisar.setApprovalLiveActivityToken(requestID, platform: platform, token: token) }
+    }
+
+    func isLiveActivityEnabled() -> Bool {
+        hisar.isLiveActivityEnabled()
+    }
+
+    func setLiveActivityEnabled(_ isEnabled: Bool) throws {
+        try callReturningNothing { try hisar.setLiveActivityEnabled(isEnabled) }
+    }
+
     func getApprovalPushVerifier() throws -> ApprovalPushVerifier {
         try decode(ApprovalPushVerifier.self, from: callReturningText { hisar.getApprovalPushVerifier($0) })
     }

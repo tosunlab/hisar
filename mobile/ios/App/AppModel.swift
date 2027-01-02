@@ -205,14 +205,37 @@ final class AppModel: ObservableObject {
     )
     private let notificationCenter: NotificationScheduling
     private let registerForRemoteNotifications: @MainActor () -> Void
+    /// liveActivities holds the Lock Screen's waiting approvals (Live Activities) and their setting.
+    private(set) lazy var liveActivities = ApprovalActivityModel(
+        center: approvalActivityCenter, getBackend: { [weak self] in self?.backend }, isPreviewShown: isLiveActivityPreviewShown
+    )
+    private let approvalActivityCenter: ApprovalActivityCenter
+    private let isLiveActivityPreviewShown: @Sendable () async -> Bool
+    /// pendingLiveActivityAction is what a Live Activity asked for while Hisar was locked: the request's sheet (Approve)
+    /// or its denial (Deny), done once the next listing after unlocking shows the request.
+    private(set) var pendingLiveActivityAction: LiveActivityAction?
+
+    struct LiveActivityAction: Equatable {
+        enum Kind: Equatable {
+            case review
+            case deny
+        }
+
+        var requestID: String
+        var kind: Kind
+    }
 
     init(
         credentialIdentityStore: CredentialIdentityUpdating, getCurrentDate: @escaping () -> Date = Date.init,
         receiveExportedCredentials: @escaping @MainActor (UUID) async throws -> Data = { try await AppModel.importExportedCredentials(token: $0) },
         notificationCenter: NotificationScheduling = SystemNotificationCenter(),
         registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
-        checkAutoFillEnabled: @escaping @MainActor () async -> Bool = { await AutoFillSettings.checkIsEnabled() }
+        checkAutoFillEnabled: @escaping @MainActor () async -> Bool = { await AutoFillSettings.checkIsEnabled() },
+        approvalActivityCenter: ApprovalActivityCenter = NoApprovalActivityCenter(),
+        isLiveActivityPreviewShown: @escaping @Sendable () async -> Bool = ApprovalActivityModel.isSystemPreviewShown
     ) {
+        self.approvalActivityCenter = approvalActivityCenter
+        self.isLiveActivityPreviewShown = isLiveActivityPreviewShown
         self.credentialIdentityStore = credentialIdentityStore
         self.getCurrentDate = getCurrentDate
         self.receiveExportedCredentials = receiveExportedCredentials
@@ -243,6 +266,7 @@ final class AppModel: ObservableObject {
             isExactHostMatch = backend.isExactHostMatch()
             isWebsiteIconsEnabled = backend.isWebsiteIconsEnabled()
             theme = backend.getTheme()
+            liveActivities.start()
             applyStatus(backend.getStatus())
             clearIdentitiesWhenSignedOut()
             let firstRefresh = status.isUnlocked ? Task { await refreshAll() } : nil
@@ -322,6 +346,8 @@ final class AppModel: ObservableObject {
         status = newStatus
         if wasSignedIn && !newStatus.isSignedIn {
             settingsAfterUnlock = nil
+            pendingLiveActivityAction = nil
+            liveActivities.endAll()
             Task { await credentialIdentityStore.removeAllIdentity() }
         }
         switch newStatus.state {
@@ -2187,6 +2213,7 @@ final class AppModel: ObservableObject {
             allAnnouncedApproval = []
             shownApprovalList = startedApprovalListCount
             presentedApproval = nil
+            liveActivities.endAll()
         }
         return true
     }
@@ -2271,6 +2298,60 @@ final class AppModel: ObservableObject {
         openAnnouncedApproval(listedIn: approvalList)
         closeSheetOfFinishedApproval()
         startApprovalExpiryCheck()
+        await liveActivities.sync(allPending: allPendingApproval)
+        await performLiveActivityAction()
+    }
+
+    // Live Activities: Approve opens the request's sheet and Deny denies it, once Hisar is unlocked and has listed it.
+
+    /// openApprovalLink handles hisar://approval/<request ID>, a Live Activity's Approve: the Approvals tab with that
+    /// request's sheet, where Face ID approves it as always. A locked Hisar shows it after the unlock.
+    func openApprovalLink(requestID: String) {
+        pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .review)
+        guard status.isUnlocked else { return }
+        Task { await refreshPendingApproval() }
+    }
+
+    /// denyFromLiveActivity is a Live Activity's Deny. A denial needs no Face ID but is signed with the account's key:
+    /// while Hisar is unlocked it denies at once, even from the background; a locked Hisar denies after the next unlock.
+    func denyFromLiveActivity(requestID: String) async -> ApprovalActivityActions.DenyOutcome {
+        guard status.isUnlocked, let backend else {
+            pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+            return .needsApp
+        }
+        do {
+            try await runInBackground { try backend.denyApproval(requestID: requestID) }
+        } catch {
+            guard Self.classifyApprovalError(describeError(error)) == .gone else {
+                pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+                return .needsApp
+            }
+        }
+        removeApproval(requestID: requestID)
+        liveActivities.end(requestID: requestID)
+        return .denied
+    }
+
+    /// takeLiveActivityDeny takes a Deny that came before the model started.
+    func takeLiveActivityDeny(requestID: String) {
+        pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+    }
+
+    private func performLiveActivityAction() async {
+        guard let action = pendingLiveActivityAction, status.isUnlocked, approvalListState == .loaded else { return }
+        pendingLiveActivityAction = nil
+        guard let approval = allPendingApproval.first(where: { $0.requestID == action.requestID }) else {
+            liveActivities.end(requestID: action.requestID)
+            showNotice("The request is no longer waiting")
+            return
+        }
+        switch action.kind {
+        case .review:
+            selectedTab = .approvals
+            presentApproval(approval)
+        case .deny:
+            await deny(approval)
+        }
     }
 
     private func recordAnnouncedApproval(requestID: String) {
@@ -2319,6 +2400,7 @@ final class AppModel: ObservableObject {
     }
 
     private func removeApproval(requestID: String) {
+        liveActivities.end(requestID: requestID)
         allFinishedApprovalID.insert(requestID)
         approvalRememberChoices.removeValue(forKey: requestID)
         allPendingApproval.removeAll { $0.requestID == requestID }

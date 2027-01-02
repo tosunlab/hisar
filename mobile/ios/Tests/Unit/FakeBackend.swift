@@ -80,6 +80,11 @@ class FakeBackend: VaultBackend {
     var lastCreatedServiceAccountRequest: (name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String])?
     var deviceListError: String?
     var isMacApprovalAllowedValue = true
+    var isLiveActivityEnabledValue = true
+    var allLiveActivityStartToken: [String] = []
+    // allApprovalLiveActivityToken records "<request ID>:<token>"; closedLiveActivityRequestIDs answer as closed.
+    var allApprovalLiveActivityToken: [String] = []
+    var closedLiveActivityRequestIDs: Set<String> = []
     var isExactHostMatchValue = false
     var isWebsiteIconsEnabledValue = true
     var allPushToken: [String] = []
@@ -1665,6 +1670,28 @@ extension FakeBackend {
 
     func getApprovalPushVerifier() throws -> ApprovalPushVerifier {
         approvalPushVerifier
+    }
+
+    func setLiveActivityStartToken(platform: String, token: String) throws {
+        record("setLiveActivityStartToken")
+        allLiveActivityStartToken.append("\(platform):\(token)")
+    }
+
+    func setApprovalLiveActivityToken(requestID: String, platform: String, token: String) throws {
+        record("setApprovalLiveActivityToken")
+        if closedLiveActivityRequestIDs.contains(requestID) {
+            throw BackendError(message: "the request is no longer waiting")
+        }
+        allApprovalLiveActivityToken.append("\(requestID):\(token)")
+    }
+
+    func isLiveActivityEnabled() -> Bool {
+        isLiveActivityEnabledValue
+    }
+
+    func setLiveActivityEnabled(_ isEnabled: Bool) throws {
+        record("setLiveActivityEnabled")
+        isLiveActivityEnabledValue = isEnabled
     }
 
     func getTheme() -> VaultTheme {

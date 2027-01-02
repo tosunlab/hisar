@@ -28,6 +28,7 @@ not uploaded to TestFlight or Google Play. Configure these repository Actions se
 | `IOS_HISAR_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for the Hisar app, named `Hisar App Store` |
 | `IOS_HISAR_AUTOFILL_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for AutoFill, named `HisarAutoFill App Store` |
 | `IOS_HISAR_NOTIFICATION_SERVICE_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for notifications, named `HisarNotificationService App Store` |
+| `IOS_HISAR_WIDGETS_AD_HOC_PROFILE` | Base64-encoded Ad Hoc profile for the Live Activity extension, named `HisarWidgets App Store` |
 | `ANDROID_NIGHTLY_KEYSTORE` | Base64-encoded Android signing keystore |
 | `ANDROID_NIGHTLY_KEY_ALIAS` | The Android keystore alias |
 | `ANDROID_NIGHTLY_KEYSTORE_PASSWORD` | The Android keystore password |

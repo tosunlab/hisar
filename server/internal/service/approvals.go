@@ -41,6 +41,9 @@ type storedApproval struct {
 	serviceAccountID string
 	decision         string
 	isClaimed        bool
+	// liveActivityHandles are the relay handles of the Live Activities the account's iPhones show for the request, by
+	// device, until the request closes and the server ends them.
+	liveActivityHandles map[string]string
 }
 
 func (approval *storedApproval) isOpen(now time.Time) bool {
@@ -201,6 +204,7 @@ func (s *Service) CreateApproval(actor Actor, request *apitypes.CreateApprovalRe
 	relay.mutex.Unlock()
 	s.publishApprovalEvent(actor.AccountID, apitypes.EventApprovalRequested, request.RequestID)
 	s.notifyPhones(actor.AccountID, apitypes.PushMessage{Kind: apitypes.PushKindApproval}, actor.DeviceID, request.AllPushMessage)
+	s.startApprovalLiveActivities(actor.AccountID, actor.DeviceID, request.RequestID, expiresAt)
 	return nil
 }
 
@@ -307,10 +311,15 @@ func (s *Service) AnswerApproval(ctx context.Context, actor Actor, requestID str
 	default:
 		approval.sealedAnswer = request.SealedAnswer
 	}
+	var allLiveActivityHandle []string
+	if refusal == nil {
+		allLiveActivityHandle = approval.takeLiveActivityHandles()
+	}
 	relay.mutex.Unlock()
 	if refusal != nil {
 		return refusal
 	}
+	s.endApprovalLiveActivities(allLiveActivityHandle, approval.requestID, approval.expiresAt)
 	if approval.serviceAccountID != "" {
 		auditType := auditServiceAccountApprovalDenied
 		if approval.decision == approvalrequest.DecisionApprove {
@@ -344,7 +353,9 @@ func (s *Service) ResolveApproval(actor Actor, requestID string) error {
 		return newError(KindForbidden, "only the requesting device can resolve an approval")
 	}
 	approval.isResolved = true
+	allLiveActivityHandle := approval.takeLiveActivityHandles()
 	relay.mutex.Unlock()
+	s.endApprovalLiveActivities(allLiveActivityHandle, approval.requestID, approval.expiresAt)
 	s.publishApprovalEvent(actor.AccountID, apitypes.EventApprovalResolved, approval.requestID)
 	return nil
 }
