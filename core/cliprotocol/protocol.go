@@ -77,6 +77,7 @@ func ListFeatures() []string {
 	features = append(features, FeatureAttachments)
 	features = append(features, FeatureAudit)
 	features = append(features, FeatureItemHistory)
+	features = append(features, FeatureSSHCertificates)
 	return append(features, ListLauncherRequestTypes()...)
 }
 

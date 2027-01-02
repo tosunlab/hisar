@@ -45,6 +45,14 @@ type ServiceAccountDescriber interface {
 	DescribeServiceAccountGrant(request *cliprotocol.Request) (serviceAccountName, vaultName string, isApprovalRequired bool)
 }
 
+// SSHCertificateDescriber applies a certificate authority's policy to an ssh.certificates.issue or
+// ssh.host-certificates.issue request before it is approved: it returns what the certificate will say and the request's
+// change with those values pinned, so the certificate signed is the one the user approved. An error refuses the request
+// before any dialog.
+type SSHCertificateDescriber interface {
+	DescribeSSHCertificate(request *cliprotocol.Request) (SSHCertificateDescription, *cliprotocol.SSHCertificateChange, error)
+}
+
 // SessionBinder is a Handler whose answers come from the session the app has open. BindSession runs as each request
 // arrives, before any approval, and HandleRequest gets the context it returns: a request approved for one session then
 // never answers from the next one, after a lock, a sign-out or an account switch.
@@ -327,16 +335,24 @@ func (s *Server) answerRequest(ctx context.Context, client *connectionPeer, requ
 	if request.Type == cliprotocol.TypeGrantServiceAccountVault && (request.ServiceAccountID == "" || request.VaultID == "") {
 		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "the service account or the vault is missing")
 	}
+	var certificate *SSHCertificateDescription
+	if cliprotocol.IsSSHCertificateIssue(request.Type) {
+		var err error
+		if certificate, err = s.describeSSHCertificate(request); err != nil {
+			return nil, err
+		}
+	}
 	approvals := s.config.Approvals
 	require := approvals.require
 	switch request.Type {
-	case cliprotocol.TypeCreateShareLink, cliprotocol.TypeExport, cliprotocol.TypeCreateServiceAccount, cliprotocol.TypeGrantServiceAccountVault:
-		// A share link hands secrets to people outside Hisar, an export writes every secret to a file, and a service
-		// account token or grant lets a machine read vaults without the user (§5.12), so these ask even in an approved
-		// session.
+	case cliprotocol.TypeCreateShareLink, cliprotocol.TypeExport, cliprotocol.TypeCreateServiceAccount, cliprotocol.TypeGrantServiceAccountVault,
+		cliprotocol.TypeIssueSSHCertificate, cliprotocol.TypeIssueSSHHostCertificate:
+		// A share link hands secrets to people outside Hisar, an export writes every secret to a file, a service account
+		// token or grant lets a machine read vaults without the user (§5.12), and a certificate lets its key sign in to
+		// every server that trusts the authority (§9.6.1), so these ask even in an approved session.
 		require = approvals.requireAlways
 	}
-	if err := require(&approvals.commandLine, client.scope, func() error { return s.askApproval(ctx, client, request) }); err != nil {
+	if err := require(&approvals.commandLine, client.scope, func() error { return s.askApproval(ctx, client, request, certificate) }); err != nil {
 		return nil, convertDenial(err)
 	}
 	return s.config.Handler.HandleRequest(ctx, request)
@@ -373,7 +389,25 @@ func (s *Server) isApproved(client *connectionPeer, hello cliprotocol.HelloResul
 	return approvals.isApproved(&approvals.commandLine, client.scope)
 }
 
-func (s *Server) askApproval(ctx context.Context, client *connectionPeer, request *cliprotocol.Request) error {
+// describeSSHCertificate resolves a certificate request with the handler and pins what it resolved into the request; a
+// handler that can't describe certificates refuses them.
+func (s *Server) describeSSHCertificate(request *cliprotocol.Request) (*SSHCertificateDescription, error) {
+	if request.SSHCertificate == nil {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "the certificate is missing")
+	}
+	describer, isDescriber := s.config.Handler.(SSHCertificateDescriber)
+	if !isDescriber {
+		return nil, cliprotocol.NewError(cliprotocol.ErrorInvalidRequest, "this Hisar app does not issue SSH certificates")
+	}
+	description, pinned, err := describer.DescribeSSHCertificate(request)
+	if err != nil {
+		return nil, err
+	}
+	request.SSHCertificate = pinned
+	return &description, nil
+}
+
+func (s *Server) askApproval(ctx context.Context, client *connectionPeer, request *cliprotocol.Request, certificate *SSHCertificateDescription) error {
 	if s.config.Approver == nil {
 		return ErrDenied
 	}
@@ -394,6 +428,7 @@ func (s *Server) askApproval(ctx context.Context, client *connectionPeer, reques
 	if request.Type == cliprotocol.TypeCreateServiceAccount || request.Type == cliprotocol.TypeGrantServiceAccountVault {
 		approvalRequest.ServiceAccount = s.describeServiceAccount(request)
 	}
+	approvalRequest.SSHCertificate = certificate
 	return s.config.Approver.ApproveCommandLine(ctx, approvalRequest)
 }
 

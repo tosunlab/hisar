@@ -368,6 +368,31 @@ Browser passkey verification uses the same approval window. Its heading names th
 The approval window stays open until every request notice closes. A timed-out request keeps its notice for three seconds,
 even if other requests are denied together. The window hides once after the last notice closes.
 
+### SSH certificates
+
+Hisar can be your SSH certificate authority, so servers trust one key instead of everyone's, and each person's access
+expires on its own (design: [Design](../design.md) §9.6.1).
+
+1. **Create the authority.** Make an SSH key in the vault your team shares for this (a small one: anyone who can read it
+   could sign certificates), open it and choose **Use as certificate authority**. Set the principals (the user names on your
+   servers), how long certificates last (8 hours by default, at most 24), what they allow (terminal, port forwarding and
+   `~/.ssh/rc` by default) and, optionally, the only command they may run and the addresses they may come from. Everyone
+   who may edit the vault can issue certificates with it. Hisar's SSH agent no longer offers the authority's key, so it
+   signs only the certificates Hisar issues under its policy.
+2. **Trust it on your servers.** Copy the line under "On servers, in the file `TrustedUserCAKeys` names" into that file,
+   for example `/etc/ssh/trusted_user_ca_keys`, and add `TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys` to
+   `sshd_config`; reload `sshd`. The servers' users must exist, and a principal is a user the certificate may sign in as.
+3. **Issue a certificate.** Open your own SSH key, choose **Issue certificate**, pick the authority, the principals and the
+   validity, and **Issue certificate**. The key then lists it with its expiry, and Hisar's SSH agent offers it first.
+4. **Connect.** `ssh deploy@server` signs in with the certificate; each use asks as the key does. When it expires, issue
+   another.
+
+The authority's page also shows the `@cert-authority` line for `~/.ssh/known_hosts`, which trusts host certificates that
+`hisar ssh host-cert issue` signs ([Command-line tool](./cli.md#ssh-certificates-hisar-ssh)). **Stop being a certificate
+authority** only stops Hisar issuing; certificates already issued stay valid until they expire, and servers trust the key until
+you remove it from `TrustedUserCAKeys`. Preview: `?vault=team&item=prod-ca` (an authority), `&item=github-ssh` in Personal (a
+key with a certificate), `?window=ssh-approval&approval=ssh-cert` (or `=ssh-host-cert`) for the approval `hisar` asks for.
+
 ## Keeping Hisar running
 
 `ssh`, `git` and commit signing cannot start Hisar: while the app is not running, `~/.hisar/agent.sock` refuses connections and they

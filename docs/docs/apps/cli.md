@@ -135,6 +135,35 @@ repository and run). Until you approve, the server gives the token holder nothin
 One approval covers one `hisar` command; read everything a job needs with one `hisar run --env-file`. Approval can't be
 turned off; create a new service account instead. Details: [Design](../design.md) §5.12.
 
+## SSH certificates: `hisar ssh`
+
+An SSH key in a vault can be a certificate authority: servers trust it once, and you issue short-lived certificates for
+your own keys, which Hisar's SSH agent offers (design: [Design](../design.md) §9.6.1). Everyone who may edit the
+authority's vault can issue; anyone who can read it could, so keep it in a small vault.
+
+```sh
+# Create the authority in a shared vault: certificates name alper by default, may ask for deploy, last 8 hours by default
+hisar ssh ca create "Prod CA" -v Platform --principal alper --allow deploy --valid 8h --max-valid 24h
+hisar ssh ca trust-line "Prod CA" | sudo tee /etc/ssh/trusted_user_ca_keys   # then TrustedUserCAKeys in sshd_config
+hisar ssh ca show "Prod CA"                                                  # the policy and both trust lines
+hisar ssh ca set "Prod CA" --source-address 10.0.0.0/8                        # change only what you name
+
+# Issue a certificate for your key; the Hisar app asks every time, and the agent offers it until it expires
+hisar ssh cert issue laptop --ca "Prod CA" --principal deploy --valid 1h
+ssh deploy@server
+hisar ssh cert list
+
+# Host certificates, for admins: sign the server's host key, and trust the authority for those hosts
+hisar ssh host-cert issue ssh_host_ed25519_key.pub --ca "Prod CA" --host build.example.com -o ssh_host_ed25519_key-cert.pub
+hisar ssh ca trust-line "Prod CA" --hosts '*.example.com' >> ~/.ssh/known_hosts
+```
+
+`cert issue` also takes `--extension` (only these of the authority's), `--no-extensions`, `--force-command` and
+`--source-address`, and `-o` writes the certificate to a new file for tools that read `id_ed25519-cert.pub`. The approval
+says exactly what is signed: "hisar in Terminal wants to issue a certificate for “laptop” as deploy, valid for 1 hour, signed
+by “Prod CA”", with what it allows and where from, and you can approve it on your phone too. Certificates can't be revoked
+one by one; they expire. `hisar ssh ca remove` stops issuing, and removing the key from `TrustedUserCAKeys` stops trusting it.
+
 ## Fill configuration files: `hisar inject`
 
 When a program reads its secrets from a configuration file instead of its environment, keep a template with references and let

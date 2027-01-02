@@ -93,6 +93,14 @@ type backend interface {
 	requireServiceAccountApproval(ctx context.Context, serviceAccountID string) error
 	grantServiceAccount(ctx context.Context, serviceAccountID, vaultID string) error
 	revokeServiceAccount(ctx context.Context, serviceAccountID, vaultID string) (cliprotocol.ServiceAccountRevokedResult, error)
+	// The SSH certificate authority calls (§9.6.1). saveSSHAuthority creates an authority (requestType
+	// cliprotocol.TypeCreateSSHAuthority: a new key named name in vaultID) or sets the policy of the key itemID; the app
+	// asks before every issueSSHCertificate, a user certificate or with isHost a host certificate.
+	listSSHAuthorities(ctx context.Context) ([]cliprotocol.SSHAuthority, error)
+	saveSSHAuthority(ctx context.Context, requestType, vaultID, itemID, name string, change cliprotocol.SSHAuthorityChange) (cliprotocol.SSHAuthority, error)
+	removeSSHAuthority(ctx context.Context, vaultID, itemID string) error
+	issueSSHCertificate(ctx context.Context, isHost bool, change cliprotocol.SSHCertificateChange) (cliprotocol.SSHCertificate, error)
+	listSSHCertificates(ctx context.Context) ([]cliprotocol.SSHCertificate, error)
 	// audit returns the password health of every vault; isBreachCheck asks for the breach check (standalone: this run's
 	// opt-in; the app checks only when its own setting allows it).
 	audit(ctx context.Context, isBreachCheck bool) (watchtower.Report, error)

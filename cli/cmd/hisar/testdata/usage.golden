@@ -44,6 +44,7 @@ commands:
   emergency-kit      [-o file]                           save your Emergency Kit PDF (sign-in address, email, Secret Key)
   devices                                                list your signed-in devices
   revoke-device      <id>                                sign out a device
+  ssh                ca|cert|host-cert <action>          run SSH certificate authorities in your vaults: servers trust the authority, and you issue short-lived certificates for your keys, asked in the app each time (ca create <title> | ca set|show|trust-line|remove <ca> | ca list | cert issue <key> --ca <ca> | cert list | host-cert issue <host-key.pub> --ca <ca> --host <name>)
   service-account    <action> [arguments]                create, list, grant, revoke, require approval for or delete service accounts, whose token lets CI read vaults (create <name> [--expires-in days] [--require-approval] [-v vault]... | list | grant <account> <vault> | revoke <account> <vault> | require-approval <account> | delete <account> [-y])
 
 hisar uses the Hisar app when it lets the command-line tool use it, and starts the app when it is
