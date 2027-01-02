@@ -39,6 +39,8 @@ hisar run --env-file .env --env-file .env.local -- docker compose up
 
 Several `--env-file` options apply in order. Variables already in your environment win, unless they are references themselves.
 
+In GitHub Actions, the [Hisar action](./ci-and-service-accounts.md#github-actions) reads the same file for a job, with a service account token.
+
 ### Move a .env file into Hisar
 
 `hisar import` stores the secret values of an existing `.env` in an item and rewrites the file with references:
