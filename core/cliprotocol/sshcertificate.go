@@ -1,6 +1,6 @@
 package cliprotocol
 
-// FeatureSSHCertificates: the ssh.* requests of SSH certificate authorities (§9.6.1), and Request.SSHAuthority and
+// FeatureSSHCertificates: the ssh.* requests of SSH certificate authorities (docs/docs/security/ssh-agent.md#ssh-certificates), and Request.SSHAuthority and
 // Request.SSHCertificate.
 const FeatureSSHCertificates = "ssh-certificates"
 

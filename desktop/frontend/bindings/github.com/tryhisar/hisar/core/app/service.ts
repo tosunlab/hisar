@@ -924,7 +924,7 @@ export function ReportActivity(): $CancellablePromise<void> {
 
 /**
  * RequireServiceAccountApproval makes every later sign-in of the service account wait for this account's approval. It
- * cannot be turned off (§5.12).
+ * cannot be turned off (docs/docs/security/service-accounts.md).
  */
 export function RequireServiceAccountApproval(serviceAccountID: string): $CancellablePromise<void> {
     return $Call.ByID(1403085677, serviceAccountID);

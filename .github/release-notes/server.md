@@ -1,4 +1,4 @@
-The hisar-server image `ghcr.io/tosunlab/hisar-server:<version>` for linux/amd64 and linux/arm64. [Self-hosting](https://github.com/tosunlab/hisar/blob/main/docs/docs/self-hosting.md) says how to run and upgrade it.
+The hisar-server image `ghcr.io/tosunlab/hisar-server:<version>` for linux/amd64 and linux/arm64. [Self-host](https://docs.tryhisar.com/self-host/install/) says how to run it, and [Backups, updates and uninstalling](https://docs.tryhisar.com/self-host/backups/#upgrade) how to upgrade it.
 
 Before deployment, download `release-evidence.json` and set `commit` to the full independently reviewed source commit SHA.
 Verify the evidence and then its immutable image index digest with a recent GitHub CLI:

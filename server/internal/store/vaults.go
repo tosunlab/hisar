@@ -166,7 +166,7 @@ type lockedVault struct {
 }
 
 // lockVault locks the vault's organization, when it has one, and then the vault: the order of every change to an
-// organization or to the access of one of its vaults (§5.11), so that access is never checked against a state another
+// organization or to the access of one of its vaults (docs/docs/security/organizations.md), so that access is never checked against a state another
 // transaction is changing.
 func lockVault(ctx context.Context, transaction pgx.Tx, vaultID string) (*lockedVault, error) {
 	if err := lockVaultOrganization(ctx, transaction, vaultID); err != nil {
@@ -202,7 +202,7 @@ func lockVaultRow(ctx context.Context, transaction pgx.Tx, vaultID string) (*loc
 }
 
 // lockVaults locks the vaults in ID order and not their organizations: item writes and moves change no access, so they
-// wait only for the changes that lock the same vaults, such as a rotation (§5.11). A caller that needs an organization
+// wait only for the changes that lock the same vaults, such as a rotation (docs/docs/security/organizations.md). A caller that needs an organization
 // locks it first, since a transaction that holds a vault never waits for an organization. A vault that does not exist
 // is not in the result.
 func lockVaults(ctx context.Context, transaction pgx.Tx, vaultIDs []string) (map[string]*lockedVault, error) {

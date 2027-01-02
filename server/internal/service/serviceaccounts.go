@@ -16,7 +16,7 @@ import (
 	"github.com/tryhisar/hisar/server/internal/store"
 )
 
-// serviceAccountSessionLifetime is how long one sign-in of a service account lasts; it never slides (§5.12).
+// serviceAccountSessionLifetime is how long one sign-in of a service account lasts; it never slides (docs/docs/security/service-accounts.md).
 const serviceAccountSessionLifetime = time.Hour
 
 var (
@@ -241,7 +241,7 @@ func cleanServiceAccountContext(text string) string {
 }
 
 // requestServiceAccountApproval writes and seals an approval request of kind service-account to the creator, puts it
-// in the relay and answers 202 with its ID: nothing that opens a vault (§5.12).
+// in the relay and answers 202 with its ID: nothing that opens a vault (docs/docs/security/service-accounts.md).
 func (s *Service) requestServiceAccountApproval(ctx context.Context, actor Actor, account *store.ServiceAccount, runnerContext string) (apitypes.ServiceAccountSignInResponse, error) {
 	creator, err := s.store.GetAccountByID(ctx, account.CreatedBy)
 	if err != nil {
@@ -331,7 +331,7 @@ func (s *Service) claimServiceAccountApproval(account *store.ServiceAccount, req
 	return &apitypes.ServiceAccountSignInResponse{ApprovalRequestID: stored.requestID, ApprovalExpiresAt: &expiresAt}, nil
 }
 
-// RequireServiceAccountApproval turns approval on; turning it off is refused (§5.12).
+// RequireServiceAccountApproval turns approval on; turning it off is refused (docs/docs/security/service-accounts.md).
 func (s *Service) RequireServiceAccountApproval(ctx context.Context, actor Actor, serviceAccountID string, request *apitypes.UpdateServiceAccountRequest) error {
 	if !IsValidUUID(serviceAccountID) {
 		return ErrNotFound

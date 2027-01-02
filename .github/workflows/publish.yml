@@ -118,7 +118,7 @@ jobs:
           echo "Published [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
 
       # Installed copies of the Firefox add-on update from the manifest's update_url, updates.json on the fixed prerelease
-      # extension-firefox-updates, which a maintainer creates once (docs/docs/development/releasing.md). It names this
+      # extension-firefox-updates, which a maintainer creates once (docs/docs/contribute/ci-and-releases.md). It names this
       # version, with the hash of the .xpi just verified, only now that the release is public.
       - name: Offer the Firefox add-on as an update
         if: inputs.app == 'extension'
@@ -129,5 +129,5 @@ jobs:
             --arg link "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$xpi" \
             '{addons: {($id): {updates: [{version: $version, update_link: $link, update_hash: $hash}]}}}' > "$RUNNER_TEMP/updates.json"
           gh release view extension-firefox-updates > /dev/null 2>&1 ||
-            { echo "::error::create the prerelease extension-firefox-updates once; see docs/docs/development/releasing.md"; exit 1; }
+            { echo "::error::create the prerelease extension-firefox-updates once; see docs/docs/contribute/ci-and-releases.md"; exit 1; }
           gh release upload extension-firefox-updates "$RUNNER_TEMP/updates.json" --clobber

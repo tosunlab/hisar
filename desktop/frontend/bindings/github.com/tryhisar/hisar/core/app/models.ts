@@ -599,7 +599,7 @@ export interface ItemDetail {
     "icon"?: ItemIcon | null;
 
     /**
-     * CertificateAuthority is set for an SSH key that is a certificate authority (§9.6.1), whose policy is stored as named
+     * CertificateAuthority is set for an SSH key that is a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates), whose policy is stored as named
      * custom fields; SSHCertificates are an SSH key's current certificates, stored as custom fields too. Fields then
      * holds only the others.
      */
@@ -937,7 +937,7 @@ export interface PhoneApprovalRequest {
     "context"?: string;
 
     /**
-     * ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, §5.12): the
+     * ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, docs/docs/security/service-accounts.md): the
      * name this account gave it and the vaults the sign-in would read, as this device names them.
      */
     "serviceAccountName"?: string;
@@ -1036,7 +1036,7 @@ export interface SSHCertificateIssue {
 }
 
 /**
- * SSHCertificatePolicy is a certificate authority's policy (§9.6.1) as the UI edits it; validities are in seconds, and
+ * SSHCertificatePolicy is a certificate authority's policy (docs/docs/security/ssh-agent.md#ssh-certificates) as the UI edits it; validities are in seconds, and
  * nil Extensions are the defaults.
  */
 export interface SSHCertificatePolicy {

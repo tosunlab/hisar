@@ -26,7 +26,8 @@ mobilePaths=(mobile/ios/ mobile/build-framework.sh scripts/package-ios.sh script
 androidPaths=(mobile/android/ mobile/build-android-aar.sh scripts/install-android-sdk.sh scripts/test-android-ui.sh
   "${phoneTestPaths[@]}")
 extensionPaths=(extension/ .github/workflows/release-extension.yml "${releasePaths[@]}")
-docsPaths=(docs/ .github/workflows/release-docs.yml "${releasePaths[@]}")
+# The CLI reference page is generated from hisar's usage text, so a usage change runs the docs checks.
+docsPaths=(docs/ cli/cmd/hisar/testdata/usage.golden .github/workflows/release-docs.yml "${releasePaths[@]}")
 # Apps without releases of their own, for CI only.
 raycastPaths=(raycast/)
 ompPaths=(omp/)

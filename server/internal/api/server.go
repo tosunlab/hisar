@@ -76,7 +76,7 @@ type Server struct {
 	shareLinkReadLimiter *ratelimit.Limiter
 	invitePageLimiter    *ratelimit.Limiter
 	versionCheckLimiter  *ratelimit.Limiter
-	// serviceAccountLimiter limits service account sign-ins and vault lists per IP (§5.12).
+	// serviceAccountLimiter limits service account sign-ins and vault lists per IP (docs/docs/security/service-accounts.md).
 	serviceAccountLimiter *ratelimit.Limiter
 }
 

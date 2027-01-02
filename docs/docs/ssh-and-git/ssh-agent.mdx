@@ -1,0 +1,76 @@
+---
+title: "Use Hisar as your SSH agent"
+description: "Keep SSH keys in Hisar and let ssh and git use them through Hisar's SSH agent, with an approval for each use."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Use Hisar as your SSH agent
+
+Keep your SSH keys in Hisar instead of `~/.ssh`, and let `ssh` and `git` use them through Hisar's agent, which asks you before each use.
+
+The desktop app (Mac and Linux) is an SSH agent for the SSH keys in all your vaults. Private keys never leave Hisar: `ssh` asks the agent to sign, and the agent asks you.
+
+## 1. Add a key
+
+<Tabs groupId="ssh-key">
+<TabItem value="generate" label="Generate a new key">
+
+1. Choose **+ → SSH key**, then **Generate**.
+2. Pick **Ed25519**, or **RSA 4096** for old servers that don't accept Ed25519, and give the key a title.
+3. Save.
+
+</TabItem>
+<TabItem value="import" label="Import an existing key">
+
+1. Choose **+ → SSH key**, then **Import**.
+2. Paste the OpenSSH or PEM private key, for example the contents of `~/.ssh/id_ed25519`. If it has a passphrase, enter it: Hisar needs it only to import, and stores the key without it.
+3. Save. Once `ssh` works through Hisar, you can delete the file from `~/.ssh`.
+
+</TabItem>
+</Tabs>
+
+Create and import keys in the desktop app. The iPhone shows them, with their public keys and certificates, but only the desktop app runs the agent.
+
+## 2. Put the public key on the server
+
+Open the key and choose **Copy public key**. Paste it into GitHub (**Settings → SSH and GPG keys**), GitLab, or the server's `~/.ssh/authorized_keys`.
+
+## 3. Point ssh at Hisar
+
+1. Open **Settings → SSH & Git** and choose **Use Hisar for SSH**.
+2. Hisar backs up `~/.ssh/config` to `~/.ssh/config.hisar-backup-<timestamp>` and adds this at the top:
+
+   ```
+   # Added by Hisar: use the Hisar SSH agent
+   Host *
+     IdentityAgent "~/.hisar/agent.sock"
+   # End of Hisar section
+   ```
+
+3. Test it: `ssh -T git@github.com`.
+
+**Remove from SSH config** takes the section out again. To try the agent without changing your config: `SSH_AUTH_SOCK=~/.hisar/agent.sock ssh-add -l`.
+
+## Approving a key's use
+
+Each use of a key opens Hisar's approval window. It says who is asking and for what, such as "Terminal wants to push to github.com", with the command and repository, and starts Touch ID at once (on Linux, your fingerprint or master password).
+
+- **Approve SSH requests from Terminal with this key for up to 1 hour** is checked by default: the same app can use the same key on any host without asking again, until the hour ends or Hisar locks.
+- A request forwarded from another computer (`ssh -A`) shows a red warning and can only be approved once.
+- While Hisar is locked, the window unlocks it first.
+- An unanswered request is denied after 60 seconds (2 minutes when your iPhone can [approve it](../everyday/approve-on-iphone.md)).
+- **Settings → SSH & Git → Compact SSH approvals** shows a small card at the top right instead of the window.
+
+## Keep Hisar running
+
+`ssh` and `git` can't start Hisar. While the app isn't running, the agent's socket refuses connections, and they fail with "Connection refused" or "Permission denied (publickey)". So Hisar opens at login (**Settings → General → Open Hisar at login**, on by default) and keeps running in the menu bar when you close its window; ⌘Q closes the window too. Only **Quit Hisar Completely** in the menu bar quits.
+
+## Which keys the agent offers
+
+The agent offers keys from all your vaults, only while Hisar is unlocked. A key that is a [certificate authority](./ssh-certificates.mdx) is never offered; a key with a certificate is offered with its certificate first. Inside a coding agent, `ssh` gets only the keys in vaults you made available to agents.
+
+The agent's socket is `~/.hisar/agent.sock`; `HISAR_SSH_AGENT_SOCKET` moves it. How the agent binds approvals to sessions and what it refuses: [SSH agent and SSH certificates](../security/ssh-agent.md).
+
+Next: [Sign Git commits](./sign-git-commits.md).

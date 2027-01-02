@@ -9,7 +9,7 @@ import (
 )
 
 // ServiceAccountSecretSize is the size of a service account token's secret: 256 bits, so the server can check a
-// derived credential directly, without OPAQUE or password stretching (§5.12).
+// derived credential directly, without OPAQUE or password stretching (docs/docs/security/service-accounts.md).
 const ServiceAccountSecretSize = 32
 
 const (

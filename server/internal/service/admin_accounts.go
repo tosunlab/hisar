@@ -187,7 +187,7 @@ func (s *Service) ChangeAccountRole(ctx context.Context, actor Actor, accountID 
 	return nil
 }
 
-// DeleteAccountAsAdmin deletes another account exactly as the account's own deletion does (§5.7.1), after the admin
+// DeleteAccountAsAdmin deletes another account exactly as the account's own deletion does (docs/docs/security/accounts.md#deleting-an-account), after the admin
 // types its email and proves their own master password.
 func (s *Service) DeleteAccountAsAdmin(ctx context.Context, actor Actor, accountID string, request *apitypes.AdminAccountDeleteRequest) error {
 	if request.PlanVersion == "" {

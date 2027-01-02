@@ -1,4 +1,4 @@
--- An admin suspends an account from the dashboard: it keeps its data but cannot sign in until reactivated (DESIGN §5.1).
+-- An admin suspends an account from the dashboard: it keeps its data but cannot sign in until reactivated (docs/docs/security/accounts.md#invites).
 -- The dashboard's account list counts each account's devices, which the index serves.
 
 -- +goose Up

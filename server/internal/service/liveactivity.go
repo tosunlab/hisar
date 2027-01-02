@@ -13,7 +13,7 @@ import (
 	"github.com/tryhisar/hisar/server/internal/store"
 )
 
-// An iPhone shows a waiting approval as a Live Activity on its Lock Screen and in its Dynamic Island (design.md §9.9).
+// An iPhone shows a waiting approval as a Live Activity on its Lock Screen and in its Dynamic Island (docs/docs/security/phone-approvals.md).
 // The server starts one through the relay for each request, at the push-to-start handle the phone registered, and ends
 // it when the request is answered, withdrawn or expires, at the activity's own handle, which the phone sends once iOS
 // started the activity. The relay writes the ActivityKit payload itself, from the request ID and expiry alone: neither

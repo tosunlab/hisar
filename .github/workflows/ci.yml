@@ -359,14 +359,15 @@ jobs:
           make test-desktop-frontend
       - name: Docs site typecheck
         if: ${{ !cancelled() && env.IS_DOCS_CHANGED == 'true' }}
-        run: cd docs && npm ci --no-audit --no-fund && npm run typecheck
+        run: cd docs && npm ci --no-audit --no-fund && npm run typecheck && npm run check:cli-reference
       - name: Build the docs image and check that it serves the site
         if: ${{ !cancelled() && env.IS_DOCS_CHANGED == 'true' }}
         run: |
           docker build --quiet --tag hisar-docs docs
           docker run --detach --rm --name hisar-docs --publish 127.0.0.1:8082:8080 hisar-docs
           for _ in $(seq 20); do curl --silent --fail --output /dev/null http://127.0.0.1:8082/ && break; sleep 1; done
-          curl --silent --fail --output /dev/null http://127.0.0.1:8082/apps/cli/
+          curl --silent --fail --output /dev/null http://127.0.0.1:8082/developers/cli-reference/
+          curl --silent --fail --output /dev/null http://127.0.0.1:8082/llms.txt
           docker stop hisar-docs
       # Firefox 140 is the oldest the add-on supports and lacks location.ancestorOrigins, so it runs the frame rule's
       # fallback; 153 is the extended support release. The runner's own Firefox brings the libraries the pinned builds need.

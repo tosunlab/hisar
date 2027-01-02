@@ -1,0 +1,75 @@
+---
+title: "Share a vault"
+description: "Share a vault with someone by email, choose their role, check their security code, and remove them."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Share a vault
+
+Share a vault with another person by email, so you both see and use its items, and remove them again when they no longer need it.
+
+Sharing is person to person: nobody can list the accounts on a Hisar server, and the server answers every invitation the same way, so sharing can't reveal who has an account. Your **Personal** vault can't be shared; create a shared vault for what you want to share. For a company or a group that changes, use [organizations and teams](./organizations.md) instead.
+
+## Roles
+
+| Role | Can |
+|---|---|
+| **Reader** | View items and copy values, but not change them |
+| **Editor** | View and change items |
+| **Owner** | Also share the vault, change roles, remove people, rename and delete the vault |
+
+## Share
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Create a vault if you need one: **New vault** in the sidebar.
+2. Select the vault and choose **Share** in the item list's header.
+3. Under **Invite by email**, enter their email, choose a role and choose **Send invitation**.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Create a vault if you need one: **New vault** on Vaults.
+2. Open the vault and tap **Share** in its toolbar.
+3. Enter their email, choose a role and tap **Send invitation**.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar vault-create "Home"
+hisar share "Home" ada@example.com -r editor
+hisar invitations                     # what you sent and received
+```
+
+</TabItem>
+</Tabs>
+
+## What happens next
+
+1. **They accept.** Someone with an account sees the invitation in **Settings → People → Invitations for you** on the Mac, at the top of Vaults on the iPhone, and gets an email; **Accept** or **Decline**. Someone without an account gets an email inviting them to create one, when the server can send email and lets you invite people.
+2. **Your Hisar gives them the vault key.** The key is encrypted for their account by your app, never by the server, so your app must be unlocked. For someone you haven't shared with before, your app asks you to **Review recipient** first: it shows the vault, role, email and their **security code**, and **Give access** finishes sharing.
+3. **They see the vault** on their devices.
+
+An invitation expires after 7 days. **Send again** replaces it with a new one; **Cancel invitation** withdraws it.
+
+## Check the security code
+
+The security code is a 16-digit code that identifies a person's keys. Comparing it proves the server didn't hand your app someone else's key.
+
+1. Ask the other person for the code Hisar shows for their own account: **Settings → People**, the row marked you.
+2. Compare it, in person or over a channel you trust, with the code your app shows for them in the sharing panel or in **Settings → People**.
+3. If the codes differ, choose **Codes don't match**. Hisar cancels the invitation.
+
+Comparing is optional. Either way, Hisar remembers each person's key from the first share and stops sharing with them if it ever changes: "Key changed. Hisar stopped sharing with them."
+
+## Change roles and remove people
+
+Owners open the sharing panel to change someone's role or remove them. Removing someone makes your app encrypt the vault again with a new key for the people who remain. They can still read copies their devices already downloaded, so change any password or secret they should no longer know.
+
+To leave a vault someone shared with you, choose **Leave vault…** in the vault's menu; an owner can invite you again. To rename or delete a vault you own, use **Rename…** or **Delete vault…** in the same menu. Secret references that use the vault's name need the new name after a rename.
+
+Next: [Share links](./share-links.md).

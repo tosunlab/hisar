@@ -1,6 +1,6 @@
 import Foundation
 
-// SSH certificates (§9.6.1): an SSH key can be a certificate authority whose policy limits the short-lived user
+// SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates): an SSH key can be a certificate authority whose policy limits the short-lived user
 // certificates it issues for other SSH keys. These are core/app's JSON types and the logic the screens share with the Mac
 // (desktop/frontend/src/sshCertificates.ts): the extensions, validities in words, expiries and the policy checks of
 // core/sshcert, so a mistake shows before the backend refuses it.

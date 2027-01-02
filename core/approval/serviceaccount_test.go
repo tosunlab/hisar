@@ -76,7 +76,7 @@ func TestServerVerifiesTheClearAnswerOfAServiceAccountRequest(t *testing.T) {
 }
 
 // A Mac's command-line request to create a service account or give it a vault carries what the token will read in its
-// purpose and warning, which every phone shows (§5.12); the phone opens them unchanged and never offers to remember it.
+// purpose and warning, which every phone shows (docs/docs/security/service-accounts.md); the phone opens them unchanged and never offers to remember it.
 func TestServiceAccountChangeRequestReachesThePhoneDescribed(t *testing.T) {
 	keyset := createTestKeyset(t)
 	purpose := "create the service account “GitHub deploy” that expires in 90 days"

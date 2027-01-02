@@ -634,7 +634,7 @@ function listAllPreviewPerson(): Person[] {
   return allPreviewPerson.filter((person) => person.isCurrentUser || allSharedAccountID.has(person.accountId));
 }
 
-// Sample service accounts (§5.12): one that requires approval and waits on a sign-in, one that does not.
+// Sample service accounts (docs/docs/security/service-accounts.md): one that requires approval and waits on a sign-in, one that does not.
 let allPreviewServiceAccount: ServiceAccount[] = [
   {
     id: "sa-deploy",

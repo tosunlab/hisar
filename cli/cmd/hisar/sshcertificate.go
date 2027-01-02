@@ -22,7 +22,7 @@ import (
 
 const sshUsage = "ca create <title> | ca set|show|trust-line|remove <ca> | ca list | cert issue <key> --ca <ca> | cert list | host-cert issue <host-key.pub> --ca <ca> --host <name>"
 
-// runSSH is hisar ssh: SSH certificate authorities (§9.6.1). Issuing asks in the app every time.
+// runSSH is hisar ssh: SSH certificate authorities (docs/docs/security/ssh-agent.md#ssh-certificates). Issuing asks in the app every time.
 func runSSH(ctx context.Context, access backend, flags *flag.FlagSet, args []string) error {
 	if len(args) < 2 {
 		return errUsage

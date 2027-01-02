@@ -1776,7 +1776,7 @@ extension FakeBackend {
     }
 }
 
-// Organizations (§5.11): the user's organizations with their members and teams; admins change them, members only read.
+// Organizations (docs/docs/security/organizations.md): the user's organizations with their members and teams; admins change them, members only read.
 extension FakeBackend {
     func listAllOrganization() throws -> Organizations {
         record("listAllOrganization")

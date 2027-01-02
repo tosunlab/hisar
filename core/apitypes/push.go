@@ -53,7 +53,7 @@ type PushApproval struct {
 }
 
 // PushInvitation names who invited the phone's account to what. A shared vault's name is encrypted, so the server
-// cannot name the vault; an organization's name is not (§2.3).
+// cannot name the vault; an organization's name is not (docs/docs/security/threat-model.md#accepted-metadata-leakage).
 type PushInvitation struct {
 	Type             string `json:"type"`
 	InviterName      string `json:"inviterName"`

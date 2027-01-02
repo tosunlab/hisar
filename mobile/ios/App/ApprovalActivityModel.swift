@@ -17,7 +17,7 @@ protocol ApprovalActivityCenter: AnyObject {
 }
 
 /// ApprovalActivityModel keeps the Lock Screen's Live Activities in step with the requests waiting for the user's
-/// approval (design.md §9.9). The server starts an activity by push when a request arrives, with only its countdown;
+/// approval (docs/docs/security/phone-approvals.md). The server starts an activity by push when a request arrives, with only its countdown;
 /// this model starts one itself when the app sees a request without one, writes the request's sentences into it when
 /// iOS shows notification previews on the Lock Screen, ends it when the request closes, and hands iOS's tokens to the
 /// backend so the server can start and end activities while Hisar is closed.

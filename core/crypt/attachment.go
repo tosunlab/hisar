@@ -6,7 +6,7 @@ import (
 )
 
 // AttachmentChunkSize is the plaintext of every chunk of an attachment but the last, which holds the rest: between 0
-// and AttachmentChunkSize bytes, so an empty file is one empty last chunk (§4.6).
+// and AttachmentChunkSize bytes, so an empty file is one empty last chunk (docs/docs/security/items.md#attachments).
 const AttachmentChunkSize = 64 << 10
 
 // AttachmentChunkOverhead is what sealing adds to a chunk: the version byte, the 24-byte nonce and the 16-byte tag.

@@ -280,7 +280,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
     /// The icon the user chose, or nil for the automatic one: a login's website icon, else the category's symbol or the
     /// initial.
     var icon: ChosenIcon?
-    /// An SSH key that is a certificate authority (§9.6.1): its policy and trust lines. Its policy is stored as named
+    /// An SSH key that is a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates): its policy and trust lines. Its policy is stored as named
     /// custom fields, which allField then leaves out.
     var certificateAuthority: ItemSSHCertificateAuthority?
     /// An SSH key's current certificates, stored as custom fields too; the backend keeps them when the key is edited.
@@ -2264,7 +2264,7 @@ struct DeletionOrganization: Codable, Equatable, Identifiable {
     }
 }
 
-// The organization models mirror core/app's Organizations, Organization and WaitingVaultKeys (§5.11). Organization members
+// The organization models mirror core/app's Organizations, Organization and WaitingVaultKeys (docs/docs/security/organizations.md). Organization members
 // are Members: they carry the same fields, security code included.
 enum OrganizationRole {
     static let admin = "admin"
