@@ -8,7 +8,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/uuid v1.6.0
 	github.com/mattn/go-sqlite3 v1.14.55
-	github.com/signintech/gopdf v0.40.0
+	github.com/signintech/gopdf v0.41.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/crypto v0.62.0
