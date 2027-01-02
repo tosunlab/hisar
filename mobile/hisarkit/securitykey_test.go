@@ -82,3 +82,26 @@ func TestSecurityKeyUnlockAsksTheiPhoneWithTheAddedCredential(t *testing.T) {
 		t.Errorf("another error was changed: %v", err)
 	}
 }
+
+// The iPhone's approval check passes the challenge and no PRF input to Swift; an answer without a signature is refused.
+func TestSecurityKeyApprovalOnTheiPhoneSendsTheChallenge(t *testing.T) {
+	fake := &fakeSecurityKeyAuthenticator{}
+	adapter := securityKeyAdapter{authenticator: fake}
+	_, err := adapter.GetAssertion(t.Context(), app.SecurityKeyAssertionRequest{
+		RelyingPartyID: "tryhisar.com", Challenge: []byte("challenge"),
+		Credentials: []app.SecurityKeyCredentialInput{{CredentialID: []byte("credential")}},
+	})
+	if err == nil {
+		t.Error("an empty answer was accepted")
+	}
+	var request struct {
+		Challenge   []byte           `json:"challenge"`
+		Credentials []map[string]any `json:"credentials"`
+	}
+	if err := json.Unmarshal([]byte(fake.lastRequest), &request); err != nil || string(request.Challenge) != "challenge" {
+		t.Fatalf("request = %s, %v", fake.lastRequest, err)
+	}
+	if _, hasSalt := request.Credentials[0]["prfSalt"]; hasSalt {
+		t.Errorf("an approval asked for the PRF: %s", fake.lastRequest)
+	}
+}

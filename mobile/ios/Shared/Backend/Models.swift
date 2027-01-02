@@ -59,6 +59,8 @@ struct VaultStatus: Codable, Equatable {
     var securityKeyAvailable = false
     var securityKeyCount = 0
     var securityKeyReady = false
+    /// securityKeyApprovalReady: an added security key can approve a Mac's request instead of Face ID (docs/docs/security/accounts.md#approving-with-a-security-key).
+    var securityKeyApprovalReady = false
 
     static let defaultAutoLockSeconds = 300
     static let allAutoLockSeconds = [30, 60, 300, 600, 3600]
@@ -99,6 +101,7 @@ struct VaultStatus: Codable, Equatable {
         securityKeyAvailable = try container.decodeIfPresent(Bool.self, forKey: .securityKeyAvailable) ?? false
         securityKeyCount = try container.decodeIfPresent(Int.self, forKey: .securityKeyCount) ?? 0
         securityKeyReady = try container.decodeIfPresent(Bool.self, forKey: .securityKeyReady) ?? false
+        securityKeyApprovalReady = try container.decodeIfPresent(Bool.self, forKey: .securityKeyApprovalReady) ?? false
     }
 
     static func describeAutoLock(seconds: Int) -> String {

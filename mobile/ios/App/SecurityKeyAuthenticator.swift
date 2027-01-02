@@ -62,22 +62,31 @@ final class SecurityKeyAuthenticator: NSObject, HisarkitSecurityKeyAuthenticator
             guard #available(iOS 26.4, *) else { throw SecurityKeyError.unsupported }
             let request = try JSONDecoder().decode(AssertionRequest.self, from: Data((requestJSON ?? "").utf8))
             let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: request.rpId)
-            let assertionRequest = provider.createCredentialAssertionRequest(challenge: Self.makeChallenge())
+            // An approval signs HisarKit's challenge, which names the request (docs/docs/security/accounts.md#approving-with-a-security-key); an unlock signs a random one.
+            let assertionRequest = provider.createCredentialAssertionRequest(challenge: request.challenge ?? Self.makeChallenge())
             assertionRequest.allowedCredentials = request.credentials.map {
                 ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor(credentialID: $0.credentialId, transports: ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported)
             }
             assertionRequest.userVerificationPreference = Self.chooseUserVerification(request.credentials.map(\.userVerificationRequired))
             var saltByCredential: [Data: ASAuthorizationPublicKeyCredentialPRFAssertionInput.InputValues] = [:]
             for credential in request.credentials {
-                saltByCredential[credential.credentialId] = .saltInput1(credential.prfSalt)
+                if let prfSalt = credential.prfSalt {
+                    saltByCredential[credential.credentialId] = .saltInput1(prfSalt)
+                }
             }
-            assertionRequest.prf = .perCredentialInputValues(saltByCredential)
+            if !saltByCredential.isEmpty {
+                assertionRequest.prf = .perCredentialInputValues(saltByCredential)
+            }
             let authorization = try perform(assertionRequest)
             guard let assertion = authorization.credential as? ASAuthorizationSecurityKeyPublicKeyCredentialAssertion else {
                 throw SecurityKeyError.message("The security key did not answer.")
             }
-            guard let output = assertion.prf?.first else { throw SecurityKeyError.unsupported }
-            let answer = AssertionAnswer(credentialId: assertion.credentialID, authenticatorData: assertion.rawAuthenticatorData ?? Data(), prfOutput: Self.readKey(output))
+            let output = assertion.prf?.first
+            if !saltByCredential.isEmpty && output == nil { throw SecurityKeyError.unsupported }
+            let isApproval = request.challenge != nil
+            let answer = AssertionAnswer(
+                credentialId: assertion.credentialID, authenticatorData: assertion.rawAuthenticatorData ?? Data(), prfOutput: output.map(Self.readKey),
+                clientDataJSON: isApproval ? assertion.rawClientDataJSON : nil, signature: isApproval ? assertion.signature : nil)
             return String(decoding: try JSONEncoder().encode(answer), as: UTF8.self)
         } catch let caught {
             error?.pointee = Self.convert(caught)
@@ -171,18 +180,23 @@ private struct CreationAnswer: Encodable {
 private struct AssertionRequest: Decodable {
     struct Credential: Decodable {
         var credentialId: Data
-        var prfSalt: Data
+        /// prfSalt is absent for an approval, which needs only the signature.
+        var prfSalt: Data?
         var userVerificationRequired: Bool
     }
 
     var rpId: String
     var credentials: [Credential]
+    /// challenge is an approval's, which the key signs; an unlock has none.
+    var challenge: Data?
 }
 
 private struct AssertionAnswer: Encodable {
     var credentialId: Data
     var authenticatorData: Data
-    var prfOutput: Data
+    var prfOutput: Data?
+    var clientDataJSON: Data?
+    var signature: Data?
 }
 
 /// CeremonyDelegate keeps one ceremony's answer and presents iOS's sheet over the key window.

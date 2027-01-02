@@ -10,6 +10,8 @@ struct PhoneApprovalSheet: View {
     var biometrySystemImage = SettingsView.biometrySystemImage
     var approve: (_ isRemembered: Bool) async -> Void
     var approveWithPassword: (_ password: String, _ isRemembered: Bool) async -> Void
+    /// approveWithSecurityKey is offered when an added security key can approve (docs/docs/security/accounts.md#approving-with-a-security-key); nil offers none.
+    var approveWithSecurityKey: ((_ isRemembered: Bool) async -> Void)?
     var deny: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -115,7 +117,10 @@ struct PhoneApprovalSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                actions
+                VStack(spacing: 0) {
+                    actions
+                    securityKeyAction
+                }
             }
         }
         .presentationDetents([.large])
@@ -233,7 +238,22 @@ struct PhoneApprovalSheet: View {
             .controlSize(.large)
             .disabled(isBusy)
             .padding(.horizontal, 20)
-            .padding(.bottom, 8)
+            .padding(.bottom, approveWithSecurityKey == nil || isPasswordRequired ? 8 : 0)
+        }
+    }
+
+    /// securityKeyAction approves with an added security key instead of Face ID; the key signs this request (docs/docs/security/accounts.md#approving-with-a-security-key).
+    @ViewBuilder private var securityKeyAction: some View {
+        if let approveWithSecurityKey, !isPasswordRequired {
+            Button {
+                Task { await approveWithSecurityKey(isRemembered) }
+            } label: {
+                Label("Approve with security key", systemImage: "key.horizontal")
+            }
+            .buttonStyle(.borderless)
+            .disabled(isBusy)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("phone-approval-approve-security-key")
         }
     }
 

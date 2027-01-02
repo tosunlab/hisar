@@ -46,6 +46,7 @@ class FakeBackend: VaultBackend {
     var listItemErrorMessage: String?
     var isBiometricAvailable = true
     var isBiometricSucceeding = true
+    var isSecurityKeyApprovalSucceeding = true
     var biometricUnlockError: BackendError?
     /// Security keys (docs/docs/security/accounts.md#security-keys): isSecurityKeyAvailable is iOS 26.4; securityKeyError is what the key's sheet answers.
     var isSecurityKeyAvailable = true
@@ -562,6 +563,7 @@ class FakeBackend: VaultBackend {
         status.securityKeyAvailable = isSecurityKeyAvailable
         status.securityKeyCount = allSecurityKey.count
         status.securityKeyReady = isSecurityKeyAvailable && !allSecurityKey.isEmpty && status.state == VaultStatus.stateLocked
+        status.securityKeyApprovalReady = isSecurityKeyAvailable && allSecurityKey.contains { $0.canApprove != false } && status.state == VaultStatus.stateUnlocked
     }
 
     func listAllSecurityKey() throws -> [SecurityKeySummary] {
@@ -1147,6 +1149,13 @@ extension FakeBackend {
         try requireUnlocked()
         guard isBiometricAvailable else { throw BackendError(message: "Face ID is not available; approve with your master password") }
         guard isBiometricSucceeding else { throw BackendError(message: "Face ID was cancelled.") }
+        try answerApproval(requestID: requestID, decision: isRemembered ? "approve remembered" : "approve")
+    }
+
+    func approveApprovalWithSecurityKey(requestID: String, isRemembered: Bool) throws {
+        record("approveApprovalWithSecurityKey")
+        try requireUnlocked()
+        guard isSecurityKeyApprovalSucceeding else { throw BackendError(message: "The security key check was cancelled.", code: BackendError.securityKeyCancelled) }
         try answerApproval(requestID: requestID, decision: isRemembered ? "approve remembered" : "approve")
     }
 

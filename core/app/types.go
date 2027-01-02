@@ -48,6 +48,8 @@ type Status struct {
 	SecurityKeyAvailable bool `json:"securityKeyAvailable"`
 	SecurityKeyCount     int  `json:"securityKeyCount"`
 	SecurityKeyReady     bool `json:"securityKeyReady"`
+	// SecurityKeyApprovalReady: an added security key can approve requests now (docs/docs/security/accounts.md#approving-with-a-security-key).
+	SecurityKeyApprovalReady bool `json:"securityKeyApprovalReady"`
 }
 
 // EmergencyKitStatus is the Emergency Kit this device still owes for the installed account: the account's own sign-up or
@@ -164,21 +166,29 @@ type SecurityKeyCredential struct {
 type SecurityKeyAssertionRequest struct {
 	RelyingPartyID string                       `json:"rpId"`
 	Credentials    []SecurityKeyCredentialInput `json:"credentials"`
-	PIN            string                       `json:"-"`
+	// Challenge, for an approval, is the WebAuthn challenge the assertion signs (crypt.BuildSecurityKeyApprovalChallenge):
+	// the platform puts it in the client data, and answers with the client data and the signature. An unlock has none.
+	Challenge []byte `json:"challenge,omitempty"`
+	PIN       string `json:"-"`
 }
 
 type SecurityKeyCredentialInput struct {
 	CredentialID []byte `json:"credentialId"`
-	PRFSalt      []byte `json:"prfSalt"`
+	// PRFSalt is the PRF input to evaluate; none for an approval of an unlocked Hisar, which needs only the signature.
+	PRFSalt []byte `json:"prfSalt,omitempty"`
 	// IsUserVerificationRequired: the key checked its PIN when this credential was added, so it must again.
 	IsUserVerificationRequired bool `json:"userVerificationRequired"`
 }
 
-// SecurityKeyAssertion is the key's answer: which credential, the authenticator data and the PRF output.
+// SecurityKeyAssertion is the key's answer: which credential, the authenticator data and the PRF output. For a request
+// with a Challenge it also carries the WebAuthn client data the platform built around it and the key's ES256 signature
+// (ASN.1 DER) over the authenticator data and SHA-256 of that client data.
 type SecurityKeyAssertion struct {
 	CredentialID      []byte `json:"credentialId"`
 	AuthenticatorData []byte `json:"authenticatorData"`
-	PRFOutput         []byte `json:"prfOutput"`
+	PRFOutput         []byte `json:"prfOutput,omitempty"`
+	ClientDataJSON    []byte `json:"clientDataJSON,omitempty"`
+	Signature         []byte `json:"signature,omitempty"`
 }
 
 type VaultSummary struct {

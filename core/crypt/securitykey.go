@@ -1,6 +1,8 @@
 package crypt
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hkdf"
 	"crypto/hpke"
 	"crypto/sha256"
@@ -141,4 +143,51 @@ func wipeKEMPrivateKey(privateKey hpke.PrivateKey) {
 	if seed, err := privateKey.Bytes(); err == nil {
 		clear(seed)
 	}
+}
+
+// Approving with a security key (docs/docs/security/accounts.md#approving-with-a-security-key): a fresh assertion whose signature covers a challenge that names the
+// approval, verified against the credential's public key. The public key is captured when the key is added and sealed
+// with K_user, so a program that can write the device state cannot put in a key of its own and approve with it.
+const (
+	securityKeyCredentialPublicKeyLabel = "hisar/v1/security-key-credential-public-key"
+	securityKeyApprovalLabel            = "hisar/v1/security-key-approval"
+)
+
+var ErrBadSecurityKeySignature = errors.New("crypt: the security key's signature does not verify")
+
+// SealSecurityKeyCredentialPublicKey seals an enrolled credential's ES256 public key (an uncompressed P-256 point).
+func SealSecurityKeyCredentialPublicKey(userKey, publicKey []byte, binding SecurityKeyBinding) ([]byte, error) {
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), publicKey); err != nil {
+		return nil, ErrBadSecurityKeySignature
+	}
+	return Seal(userKey, publicKey, binding.encode(securityKeyCredentialPublicKeyLabel))
+}
+
+// OpenSecurityKeyCredentialPublicKey opens what SealSecurityKeyCredentialPublicKey sealed; ErrDecrypt for a public key
+// this account did not seal.
+func OpenSecurityKeyCredentialPublicKey(userKey, sealed []byte, binding SecurityKeyBinding) ([]byte, error) {
+	return Open(userKey, sealed, binding.encode(securityKeyCredentialPublicKeyLabel))
+}
+
+// BuildSecurityKeyApprovalChallenge is the challenge a security key signs to approve one request: it names the account,
+// this device, the request and what the dialog asked, so an assertion for one approval never approves another.
+func BuildSecurityKeyApprovalChallenge(accountID, deviceID, requestID, description string) []byte {
+	challenge := sha256.Sum256(encodeContext(securityKeyApprovalLabel, accountID, deviceID, requestID, description))
+	return challenge[:]
+}
+
+// VerifySecurityKeySignature checks an ES256 assertion signature (ASN.1 DER) over the authenticator data and the client
+// data hash, as WebAuthn and CTAP2 sign them.
+func VerifySecurityKeySignature(publicKey, authenticatorData, clientDataHash, signature []byte) error {
+	key, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), publicKey)
+	if err != nil {
+		return ErrBadSecurityKeySignature
+	}
+	signed := sha256.New()
+	signed.Write(authenticatorData)
+	signed.Write(clientDataHash)
+	if !ecdsa.VerifyASN1(key, signed.Sum(nil), signature) {
+		return ErrBadSecurityKeySignature
+	}
+	return nil
 }

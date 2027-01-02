@@ -62,6 +62,9 @@ func TestSettingsWhileSignedOut(t *testing.T) {
 	if err := hisar.ApproveApprovalWithPassword("request", "password", false); !errors.Is(err, errMacApprovalDisabled) {
 		t.Errorf("approve with the password with approving turned off: %v", err)
 	}
+	if err := hisar.ApproveApprovalWithSecurityKey("request", false); !errors.Is(err, errMacApprovalDisabled) {
+		t.Errorf("approve with a security key with approving turned off: %v", err)
+	}
 
 	relaunched, err := New(stateDirectory, "iPhone", createMemorySecretKeyStore(), nil, nil, nil)
 	if err != nil {

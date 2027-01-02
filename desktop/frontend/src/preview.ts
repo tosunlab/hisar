@@ -363,8 +363,8 @@ let isPreviewBiometricEnabled = new URLSearchParams(window.location.search).get(
 // &securityKeyWait=1 keeps it waiting for a touch.
 let allPreviewSecurityKey: SecurityKeySummary[] = previewParameter.get("securityKeys") === "1"
   ? [
-      { id: "preview-key-1", name: "YubiKey 5C NFC", isUserVerified: true, addedAt: "2026-11-02T09:30:00Z", lastUsedAt: "2027-01-01T18:12:00Z" },
-      { id: "preview-key-2", name: "Backup key (drawer)", isUserVerified: false, addedAt: "2026-11-02T09:34:00Z" },
+      { id: "preview-key-1", name: "YubiKey 5C NFC", isUserVerified: true, canApprove: true, addedAt: "2026-11-02T09:30:00Z", lastUsedAt: "2027-01-01T18:12:00Z" },
+      { id: "preview-key-2", name: "Backup key (drawer)", isUserVerified: false, canApprove: previewParameter.get("securityKeyOld") !== "1", addedAt: "2026-11-02T09:34:00Z" },
     ]
   : [];
 const previewSecurityKeyPIN = previewParameter.get("securityKeyPin") === "1" ? "123456" : "";
@@ -407,6 +407,7 @@ const previewStatus = (): Status => ({
   securityKeyAvailable: true,
   securityKeyCount: allPreviewSecurityKey.length,
   securityKeyReady: allPreviewSecurityKey.length > 0 && previewState === "locked",
+  securityKeyApprovalReady: allPreviewSecurityKey.some((key) => key.canApprove),
   isOffline: new URLSearchParams(window.location.search).get("offline") === "1",
   autoLockSeconds: previewAutoLockSeconds,
   signedOutReason: previewState === "signed-out" ? previewSignedOutReason : "",
@@ -420,6 +421,8 @@ let isPreviewPhoneApproval = new URLSearchParams(window.location.search).get("ph
 let previewSigningRememberSeconds = Number(new URLSearchParams(window.location.search).get("signingRemember") ?? 0);
 let previewSSHRememberSeconds = Number(new URLSearchParams(window.location.search).get("sshRemember") ?? 3600);
 const describePreviewSSHRememberPeriod = (): string => (previewSSHRememberSeconds < 0 ? "until Hisar locks" : "for 1 hour");
+// &approvalMethod=security-key|either is Settings → Security → "Approve requests with" (with &securityKeys=1).
+let previewApprovalMethod = previewParameter.get("approvalMethod") ?? "";
 const previewAgentStatus = (backupPath = ""): SSHAgentStatus => {
   const hasError = new URLSearchParams(window.location.search).get("agent") === "error";
   return {
@@ -432,6 +435,8 @@ const previewAgentStatus = (backupPath = ""): SSHAgentStatus => {
     isTouchIDApproval: new URLSearchParams(window.location.search).get("noTouchID") !== "1",
     isCompactApproval: isPreviewCompactApproval,
     isPhoneApproval: isPreviewPhoneApproval,
+    approvalMethod: allPreviewSecurityKey.some((key) => key.canApprove) ? previewApprovalMethod : "",
+    isSecurityKeyApprovalAvailable: allPreviewSecurityKey.some((key) => key.canApprove),
     signingRememberSeconds: previewSigningRememberSeconds,
     sshRememberSeconds: previewSSHRememberSeconds,
     backupPath,
@@ -1124,6 +1129,8 @@ function createPreviewCommandLineApproval(): ApprovalEvent {
     isRememberable: false,
     isCompact: false,
     isTouchIDApproval: previewParameter.get("noTouchID") !== "1",
+    isSecurityKeyApproval: false,
+    isSecurityKeyOffered: false,
     timeoutAt: new Date(Date.now() + 60_000).toISOString(),
     timeoutMilliseconds: 60_000,
     terminalName: coverage === "terminal-session" ? "ttys003" : "",
@@ -1178,6 +1185,8 @@ function createPreviewSSHApproval(): ApprovalEvent {
     terminalName: "",
     coverage: "",
     lifetime: "",
+    isSecurityKeyApproval: false,
+    isSecurityKeyOffered: false,
     isUnlockRequired: isLocked,
     isPasswordUnlock: previewParameter.get("approvalPassword") === "1",
     ...createPreviewTerminalRequester(),
@@ -1387,8 +1396,24 @@ function createPreviewSignInApproval(): ApprovalEvent {
 // =launcher-share (a share link Raycast asks for),
 // plus &approvalLocked=1 (Touch ID unlocks), &approvalPassword=1 (master password unlocks), &compact=1, &forwarded=1, &noTouchID=1,
 // &phone=1 (the account's smart device can approve too).
+// &approvalKey=1 asks a security key in the dialog (Settings chose Security key), =either offers it beside Touch ID;
+// &securityKeyPin=1 makes the key ask for its PIN, &securityKeyWait=1 keeps it waiting, &securityKeyMissing=1 finds none.
 function listAllPreviewApproval(): ApprovalEvent[] {
-  return listAllPreviewApprovalWithoutApp().map(applyPreviewApp).map(applyPreviewLifetime);
+  return listAllPreviewApprovalWithoutApp().map(applyPreviewApp).map(applyPreviewLifetime).map(applyPreviewSecurityKey);
+}
+
+function applyPreviewSecurityKey(event: ApprovalEvent): ApprovalEvent {
+  const approvalKey = previewParameter.get("approvalKey");
+  if (approvalKey !== "1" && approvalKey !== "either") {
+    return { ...event, isSecurityKeyApproval: false, isSecurityKeyOffered: false };
+  }
+  return {
+    ...event,
+    isCompact: false,
+    isPasswordUnlock: false,
+    isSecurityKeyApproval: approvalKey === "1" || !event.isTouchIDApproval,
+    isSecurityKeyOffered: true,
+  };
 }
 
 function listAllPreviewApprovalWithoutApp(): ApprovalEvent[] {
@@ -2336,6 +2361,28 @@ export const previewApi = {
   },
   listAllPendingSSHApproval: () => resolveAfterDelay(listAllPreviewApproval()),
   listMissingAgentKeys: () => resolveAfterDelay(previewParameter.has("missingAgentKey") ? [{ sessionID: 1, agentName: "omp" }] : []),
+  respondApprovalWithSecurityKey: (requestID: string, pin: string) => {
+    const fail = (message: string, reason: string): void => {
+      setTimeout(() => import("./approval").then(({ failApproval }) => failApproval(requestID, message, reason)), 300);
+    };
+    if (previewParameter.get("securityKeyMissing") === "1") {
+      fail("Connect your security key and try again.", "missing");
+    } else if (previewSecurityKeyPIN && pin === "") {
+      fail("Enter your security key's PIN.", "pin");
+    } else if (previewSecurityKeyPIN && pin !== previewSecurityKeyPIN) {
+      fail("The security key's PIN is incorrect: 7 tries left before the key blocks it.", "pin");
+    } else {
+      setTimeout(() => emitPreviewEvent("security-key-touch"), 400);
+      if (previewParameter.get("securityKeyWait") !== "1") {
+        setTimeout(() => import("./approval").then(({ removeApproval }) => removeApproval(requestID)), 1600);
+      }
+    }
+    return resolveAfterDelay(undefined);
+  },
+  setApprovalMethod: (method: string) => {
+    previewApprovalMethod = method;
+    return resolveAfterDelay(previewAgentStatus());
+  },
   respondApprovalWithPassword: (requestID: string, password: string) => {
     if (password !== "correct horse battery") {
       setTimeout(() => import("./approval").then(({ failApproval }) => failApproval(requestID, "Incorrect master password.")), 400);
@@ -2470,7 +2517,7 @@ export const previewApi = {
       return Promise.reject(new Error("The master password is incorrect."));
     }
     return askPreviewSecurityKey(pin, () => {
-      const added = { id: `preview-key-${Date.now()}`, name: name.trim(), isUserVerified: previewSecurityKeyPIN !== "", addedAt: new Date().toISOString() };
+      const added = { id: `preview-key-${Date.now()}`, name: name.trim(), isUserVerified: previewSecurityKeyPIN !== "", canApprove: true, addedAt: new Date().toISOString() };
       allPreviewSecurityKey = [...allPreviewSecurityKey, added];
       return added;
     });

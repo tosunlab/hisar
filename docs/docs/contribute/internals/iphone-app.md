@@ -104,6 +104,12 @@ security key provider with the PRF extension (`App/SecurityKeyAuthenticator.swif
 is hidden on older iOS and in the personal team build, which cannot have associated domains.
 `-HisarSecurityKeyPreview settings|add|lock` shows the screens with made-up keys in a debug build.
 
+An added key also approves a Mac's request: the approval sheet offers **Approve with security key** below Approve with
+Face ID. The key signs a challenge that names the request, Go verifies the signature with the key's public key, and only
+then does the iPhone sign its answer, as with Face ID (`ApproveApprovalWithSecurityKey`;
+[Approving with a security key](../../security/accounts.md#approving-with-a-security-key)). A key added before this
+release only unlocks, and Settings says "Unlocks only".
+
 ## Attachments
 
 The item view's **Attachments** section lists files with their size and date. Tapping one downloads and verifies it into

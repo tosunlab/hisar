@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tryhisar/hisar/core/approval"
@@ -32,9 +33,16 @@ func (approver *Approver) authorize(pending *pendingApproval, response approvalR
 		}
 		return err
 	}
+	if response.isSecurityKey {
+		return approver.authorizeWithSecurityKey(pending, response.pin)
+	}
 	if !approver.IsTouchIDApproval() {
 		if isLocked || pending.event.Kind == ApprovalKindPasskey {
 			return errPasswordRequired
+		}
+		// With the security key chosen in Settings, a click never approves: no key connected leaves the master password.
+		if pending.event.IsSecurityKeyApproval {
+			return errSecurityKeyRequired
 		}
 		if pending.event.RequiresPresence {
 			return errPresenceRequired
@@ -73,6 +81,63 @@ func (approver *Approver) authorize(pending *pendingApproval, response approvalR
 		}
 		// A changed choice must restart key preparation too: macOS consumes it on the first native check.
 	}
+}
+
+// authorizeWithSecurityKey asks a security key to sign the approval (and unlock a locked Hisar with the same touch).
+// The key signs the reason the choice describes, so a changed duration or login cancels the check and asks again.
+func (approver *Approver) authorizeWithSecurityKey(pending *pendingApproval, pin string) error {
+	confirmer := approver.config.SecurityKey
+	if confirmer == nil || !pending.event.IsSecurityKeyOffered || pending.event.Kind == ApprovalKindPasskey {
+		return errSecurityKeyNotOffered
+	}
+	for {
+		choice := approver.getChoice(pending)
+		approveReason := pending.approveReason
+		if pending.describeChoice != nil {
+			approveReason, _ = pending.describeChoice(choice)
+		}
+		approver.securityKeyMutex.Lock()
+		approver.mutex.Lock()
+		if pending.isFinished {
+			approver.mutex.Unlock()
+			approver.securityKeyMutex.Unlock()
+			return errSecurityKeyCheckEnded
+		}
+		pending.isSecurityKeyWaiting, pending.isSecurityKeyCancelled = true, false
+		approver.mutex.Unlock()
+		err := confirmer.ConfirmWithSecurityKey(pending.event.RequestID, approveReason, pin)
+		approver.mutex.Lock()
+		pending.isSecurityKeyWaiting = false
+		isChanged, isFinished := pending.choice != choice, pending.isFinished
+		if err == nil && !isChanged && !isFinished {
+			pending.approvedChoice = choice
+		}
+		approver.mutex.Unlock()
+		approver.securityKeyMutex.Unlock()
+		if isFinished {
+			if err == nil {
+				err = errSecurityKeyCheckEnded
+			}
+			return err
+		}
+		if !isChanged {
+			return err
+		}
+	}
+}
+
+// markSecurityKeyCancelled reports whether the request's security key check still needs cancelling; the caller holds
+// approver.mutex.
+func (approver *Approver) markSecurityKeyCancelled(pending *pendingApproval) bool {
+	if !pending.isSecurityKeyWaiting || pending.isSecurityKeyCancelled || approver.config.SecurityKey == nil {
+		return false
+	}
+	pending.isSecurityKeyCancelled = true
+	return true
+}
+
+func (approver *Approver) cancelSecurityKey() {
+	approver.config.SecurityKey.CancelSecurityKey()
 }
 
 func (approver *Approver) getChoice(pending *pendingApproval) agentChoice {
@@ -196,7 +261,9 @@ func (approver *Approver) waitForApproval(ctx context.Context, pending *pendingA
 				pending.responseChannel <- deniedResponse
 			default:
 			}
-			approver.emit(ApprovalFailedEventName, ApprovalFailedEvent{RequestID: pending.event.RequestID, Message: describeAuthorizeError(authorizeError)})
+			approver.emit(ApprovalFailedEventName, ApprovalFailedEvent{
+				RequestID: pending.event.RequestID, Message: describeAuthorizeError(authorizeError), SecurityKeyReason: getSecurityKeyReason(authorizeError),
+			})
 		case <-timer.C:
 			pending.timedOutAfter = timeout
 			return false
@@ -222,6 +289,13 @@ func describeAuthorizeError(err error) string {
 	message := err.Error()
 	if message == "" {
 		return errTouchIDFailed.Error()
+	}
+	// Core's security key errors are clauses ("connect your security key and try again"); the dialog shows sentences.
+	if getSecurityKeyReason(err) != "" || strings.HasPrefix(message, "the security key") || strings.HasPrefix(message, "this security key") {
+		message = strings.ToUpper(message[:1]) + message[1:]
+		if !strings.HasSuffix(message, ".") {
+			message += "."
+		}
 	}
 	return message
 }
@@ -297,9 +371,13 @@ func (approver *Approver) changeChoice(requestID string, change func(pending *pe
 	previous := pending.choice
 	change(pending)
 	isRestarting := pending.choice != previous && pending.isAuthenticating && approver.config.CancelBiometric != nil
+	isRestartingSecurityKey := pending.choice != previous && approver.markSecurityKeyCancelled(pending)
 	approver.mutex.Unlock()
 	if isRestarting {
 		approver.config.CancelBiometric()
+	}
+	if isRestartingSecurityKey {
+		approver.cancelSecurityKey()
 	}
 }
 
@@ -318,9 +396,13 @@ func (approver *Approver) finishApproval(pending *pendingApproval) {
 	pending.isFinished = true
 	isTouchIDWaiting := pending.isAuthenticating && approver.config.CancelBiometric != nil
 	isCancellingFirst := approver.markTouchIDCancelled(pending)
+	isCancellingSecurityKey := approver.markSecurityKeyCancelled(pending)
 	approver.mutex.Unlock()
 	if isTouchIDWaiting {
 		go approver.cancelTouchIDUntilEnded(pending, isCancellingFirst)
+	}
+	if isCancellingSecurityKey {
+		approver.cancelSecurityKey()
 	}
 	closeNotice := func() {
 		approver.presenter.present(func() {

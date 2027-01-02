@@ -3,6 +3,8 @@ package securitykey
 import (
 	"bytes"
 	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -26,6 +28,7 @@ type softwareKey struct {
 	keyAgreement  *ecdh.PrivateKey
 	token         []byte
 	credentials   map[string][2][]byte
+	signers       map[string]*ecdsa.PrivateKey
 	relyingParty  map[string]string
 	answers       [][]byte
 	incoming      []byte
@@ -43,7 +46,7 @@ type softwareKey struct {
 }
 
 func newSoftwareKey(pin string, protocols ...int) *softwareKey {
-	key := &softwareKey{pin: pin, pinRetries: 8, protocols: protocols, credentials: map[string][2][]byte{}, relyingParty: map[string]string{}, nextChannelID: 0x01020304}
+	key := &softwareKey{pin: pin, pinRetries: 8, protocols: protocols, credentials: map[string][2][]byte{}, signers: map[string]*ecdsa.PrivateKey{}, relyingParty: map[string]string{}, nextChannelID: 0x01020304}
 	if len(protocols) == 0 {
 		key.protocols = []int{2, 1}
 	}
@@ -274,7 +277,10 @@ func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, 
 		authenticatorData = append(authenticatorData, make([]byte, 16)...)
 		authenticatorData = binary.BigEndian.AppendUint16(authenticatorData, uint16(len(credentialID)))
 		authenticatorData = append(authenticatorData, credentialID...)
-		authenticatorData = append(authenticatorData, mustEncode(map[int]any{1: 2, 3: -7, -1: 1, -2: make([]byte, 32), -3: make([]byte, 32)})...)
+		signer, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		key.signers[string(credentialID)] = signer
+		point, _ := signer.PublicKey.Bytes()
+		authenticatorData = append(authenticatorData, mustEncode(map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]})...)
 		if parameters.Extensions[hmacSecretExtension] && !key.noHMACSecret {
 			authenticatorData[32] |= authenticatorFlagExtensionData
 			authenticatorData = append(authenticatorData, mustEncode(map[string]bool{hmacSecretExtension: true})...)
@@ -348,7 +354,9 @@ func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, 
 			authenticatorData[32] |= authenticatorFlagExtensionData
 			authenticatorData = append(authenticatorData, mustEncode(map[string][]byte{hmacSecretExtension: output})...)
 		}
-		return 0, mustEncode(map[int]any{1: credentialDescriptor{Type: "public-key", ID: credentialID}, 2: authenticatorData, 3: []byte{1}}), true
+		signed := sha256.Sum256(append(bytes.Clone(authenticatorData), parameters.ClientDataHash...))
+		signature, _ := ecdsa.SignASN1(rand.Reader, key.signers[string(credentialID)], signed[:])
+		return 0, mustEncode(map[int]any{1: credentialDescriptor{Type: "public-key", ID: credentialID}, 2: authenticatorData, 3: signature}), true
 	}
 	return statusInvalidCommand, nil, false
 }
@@ -371,4 +379,12 @@ func (key *softwareKey) expectedPRF(credentialID, prfSalt []byte, isUserVerified
 	mac := hmac.New(sha256.New, secret)
 	mac.Write(transformSalt(prfSalt))
 	return mac.Sum(nil)
+}
+
+// publicKey is the ES256 public key of one of the software key's credentials, as an uncompressed point.
+func (key *softwareKey) publicKey(credentialID []byte) []byte {
+	key.mutex.Lock()
+	defer key.mutex.Unlock()
+	point, _ := key.signers[string(credentialID)].PublicKey.Bytes()
+	return point
 }

@@ -107,6 +107,9 @@ type Settings struct {
 	SigningRememberSeconds int `json:"signingRememberSeconds,omitempty"`
 	// SSHRememberSeconds is how long a remembered SSH approval lasts (0: the default, 1 hour; -1: until Hisar locks).
 	SSHRememberSeconds int `json:"sshRememberSeconds,omitempty"`
+	// ApprovalMethod is what confirms the approval dialogs on the desktop: empty for Touch ID or the fingerprint where
+	// ready and otherwise the dialog as before, "security-key" or "either" (docs/docs/security/accounts.md#approving-with-a-security-key).
+	ApprovalMethod string `json:"approvalMethod,omitempty"`
 	// IsOpenAtLoginConfigured records that the desktop app registered its login item once.
 	IsOpenAtLoginConfigured bool `json:"openAtLoginConfigured,omitempty"`
 	// IsOpenAtLoginDisabled is set when the user turned "Open Hisar at login" off.
@@ -147,12 +150,15 @@ type SecurityKey struct {
 	CredentialID   []byte `json:"credentialId"`
 	PRFSalt        []byte `json:"prfSalt"`
 	// IsUserVerified: the key checked its PIN (or the user's fingerprint) when it was added, so every unlock must too.
-	IsUserVerified  bool      `json:"userVerified,omitempty"`
-	SealedSeed      []byte    `json:"sealedSeed"`
-	SealedPublicKey []byte    `json:"sealedPublicKey"`
-	SealedUnlockKey []byte    `json:"sealedUnlockKey"`
-	AddedAt         time.Time `json:"addedAt"`
-	LastUsedAt      time.Time `json:"lastUsedAt,omitzero"`
+	IsUserVerified  bool   `json:"userVerified,omitempty"`
+	SealedSeed      []byte `json:"sealedSeed"`
+	SealedPublicKey []byte `json:"sealedPublicKey"`
+	SealedUnlockKey []byte `json:"sealedUnlockKey"`
+	// SealedCredentialPublicKey is the credential's ES256 public key, sealed with K_user, that approvals verify the key's
+	// signature with; keys added before approvals have none and only unlock.
+	SealedCredentialPublicKey []byte    `json:"sealedCredentialPublicKey,omitempty"`
+	AddedAt                   time.Time `json:"addedAt"`
+	LastUsedAt                time.Time `json:"lastUsedAt,omitzero"`
 }
 
 type PairedBrowser struct {

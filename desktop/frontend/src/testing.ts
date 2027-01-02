@@ -33,7 +33,7 @@ import type {
 } from "./api";
 
 export function createStatus(state: string): Status {
-  return { state, server: "https://hisar.test", email: "alice@example.com", name: "Alice", biometricAvailable: false, biometricEnabled: false, biometricReady: false, securityKeyAvailable: false, securityKeyCount: 0, securityKeyReady: false, isOffline: false, autoLockSeconds: 600, signedOutReason: "", updateRequired: null };
+  return { state, server: "https://hisar.test", email: "alice@example.com", name: "Alice", biometricAvailable: false, biometricEnabled: false, biometricReady: false, securityKeyAvailable: false, securityKeyCount: 0, securityKeyReady: false, securityKeyApprovalReady: false, isOffline: false, autoLockSeconds: 600, signedOutReason: "", updateRequired: null };
 }
 
 export function createEmergencyKit(overrides: Partial<EmergencyKitStatus> = {}): EmergencyKitStatus {
@@ -256,6 +256,8 @@ export function createSSHAgentStatus(overrides: Partial<SSHAgentStatus> = {}): S
     isTouchIDApproval: true,
     isCompactApproval: false,
     isPhoneApproval: true,
+    approvalMethod: "",
+    isSecurityKeyApprovalAvailable: false,
     signingRememberSeconds: 0,
     sshRememberSeconds: 3600,
     backupPath: "",
@@ -304,6 +306,8 @@ export function createApprovalEvent(overrides: Partial<ApprovalEvent> = {}): App
     isRememberable: true,
     isCompact: false,
     isTouchIDApproval: true,
+    isSecurityKeyApproval: false,
+    isSecurityKeyOffered: false,
     isPhoneApproval: false,
     phoneApprovalState: "",
     isTooLongForPhone: false,
@@ -867,6 +871,8 @@ export function createApiMock() {
     listAllPendingSSHApproval: vi.fn().mockResolvedValue([]),
     listMissingAgentKeys: vi.fn().mockResolvedValue([]),
     respondApprovalWithPassword: vi.fn().mockResolvedValue(undefined),
+    respondApprovalWithSecurityKey: vi.fn().mockResolvedValue(undefined),
+    setApprovalMethod: vi.fn((method: string) => Promise.resolve(createSSHAgentStatus({ approvalMethod: method, isSecurityKeyApprovalAvailable: true }))),
     getCommandLineStatus: vi.fn().mockResolvedValue(createCommandLineStatus()),
     installCommandLineTool: vi.fn(),
     uninstallCommandLineTool: vi.fn(),

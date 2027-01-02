@@ -3,6 +3,7 @@ package securitykey
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tryhisar/hisar/core/app"
+	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/core/passkey"
 )
 
@@ -225,5 +227,45 @@ func TestLongMessagesSpanContinuationReports(t *testing.T) {
 	key.mutex.Unlock()
 	if !bytes.Equal(received, payload) {
 		t.Fatal("the key did not receive the whole message")
+	}
+}
+
+// An approval's assertion signs client data around its challenge, without hmac-secret, and the signature verifies with
+// the public key of the creation's attested credential data, with and without the PIN.
+func TestApprovalAssertionSignsTheChallenge(t *testing.T) {
+	for _, pin := range []string{"", "4321"} {
+		key := newSoftwareKey(pin)
+		keys, _ := newTestKeys(key)
+		credential, _ := addTestCredential(t, keys, pin)
+		challenge := randomBytes(32)
+		input := app.SecurityKeyCredentialInput{CredentialID: credential.CredentialID, IsUserVerificationRequired: pin != ""}
+		request := app.SecurityKeyAssertionRequest{RelyingPartyID: RelyingPartyID, Credentials: []app.SecurityKeyCredentialInput{input}, Challenge: challenge}
+		if pin != "" {
+			if _, err := keys.GetAssertion(context.Background(), request); !errors.Is(err, app.ErrSecurityKeyPINRequired) {
+				t.Fatalf("an approval without the PIN: %v", err)
+			}
+			request.PIN = pin
+		}
+		assertion, err := keys.GetAssertion(context.Background(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(assertion.PRFOutput) != 0 || assertion.AuthenticatorData[32]&authenticatorFlagExtensionData != 0 {
+			t.Error("an approval evaluated hmac-secret")
+		}
+		if (assertion.AuthenticatorData[32]&0x04 != 0) != (pin != "") {
+			t.Errorf("user verification flag with PIN %q: %x", pin, assertion.AuthenticatorData[32])
+		}
+		if !bytes.Contains(assertion.ClientDataJSON, []byte("\"type\":\"webauthn.get\"")) {
+			t.Errorf("client data: %s", assertion.ClientDataJSON)
+		}
+		clientDataHash := sha256.Sum256(assertion.ClientDataJSON)
+		if err := crypt.VerifySecurityKeySignature(key.publicKey(credential.CredentialID), assertion.AuthenticatorData, clientDataHash[:], assertion.Signature); err != nil {
+			t.Errorf("the signature does not verify: %v", err)
+		}
+		other := sha256.Sum256(app.BuildApprovalClientDataJSON(randomBytes(32), RelyingPartyID))
+		if err := crypt.VerifySecurityKeySignature(key.publicKey(credential.CredentialID), assertion.AuthenticatorData, other[:], assertion.Signature); err == nil {
+			t.Error("the signature verifies for another challenge")
+		}
 	}
 }

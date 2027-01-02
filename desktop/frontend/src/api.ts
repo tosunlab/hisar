@@ -633,6 +633,9 @@ const wailsApi = {
   listMissingAgentKeys: async (): Promise<MissingAgentKey[]> => (await AgentService.ListMissingAgentKeys()) ?? [],
   respondApprovalWithPassword: (requestID: string, password: string, isRemembered: boolean): Promise<void> =>
     AgentService.RespondApprovalWithPassword(requestID, password, isRemembered),
+  // respondApprovalWithSecurityKey approves with a security key touch; pin is the key's PIN once the check asked for it.
+  respondApprovalWithSecurityKey: (requestID: string, pin: string, isRemembered: boolean): Promise<void> =>
+    AgentService.RespondApprovalWithSecurityKey(requestID, pin, isRemembered),
   setSSHApprovalRemembered: (requestID: string, isRemembered: boolean): Promise<void> => AgentService.SetSSHApprovalRemembered(requestID, isRemembered),
   setSSHApprovalGrantDuration: (requestID: string, duration: string): Promise<void> => AgentService.SetSSHApprovalGrantDuration(requestID, duration),
   setSSHApprovalLogin: (requestID: string, loginIndex: number): Promise<void> => AgentService.SetSSHApprovalLogin(requestID, loginIndex),
@@ -640,6 +643,7 @@ const wailsApi = {
   setPhoneApproval: (isEnabled: boolean): Promise<SSHAgentStatus> => AgentService.SetPhoneApproval(isEnabled),
   setSigningRemember: (seconds: number): Promise<SSHAgentStatus> => AgentService.SetSigningRemember(seconds),
   setSSHRemember: (seconds: number): Promise<SSHAgentStatus> => AgentService.SetSSHRemember(seconds),
+  setApprovalMethod: (method: string): Promise<SSHAgentStatus> => AgentService.SetApprovalMethod(method),
   fitSSHApprovalWindow: (isCompact: boolean, height: number): Promise<void> => AgentService.FitSSHApprovalWindow(isCompact, height),
   setApprovalTouchIDFrame: (x: number, y: number, width: number, height: number): Promise<void> =>
     ApprovalTouchIDService.SetApprovalPromptFrame(x, y, width, height),

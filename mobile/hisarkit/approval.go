@@ -64,6 +64,19 @@ func (hisar *Hisar) ApproveApprovalWithPassword(requestID, password string, isRe
 	return app.AnswerPhoneApproval(hisar.service, requestID, true, isRemembered)
 }
 
+// ApproveApprovalWithSecurityKey asks an added security key instead of Face ID, then signs and sends the approval. The
+// key signs a challenge that names this request and core verifies it with the key's public key (docs/docs/security/accounts.md#approving-with-a-security-key); the
+// phone's own account keys still sign the answer. A cancelled check fails with the security-key-cancelled code.
+func (hisar *Hisar) ApproveApprovalWithSecurityKey(requestID string, isRemembered bool) error {
+	if !hisar.IsMacApprovalAllowed() && !hisar.isServiceAccountApproval(requestID) {
+		return errMacApprovalDisabled
+	}
+	if _, err := markSecurityKeyCancel(struct{}{}, app.ConfirmPhoneApprovalWithSecurityKey(hisar.service, requestID)); err != nil {
+		return err
+	}
+	return app.AnswerPhoneApproval(hisar.service, requestID, true, isRemembered)
+}
+
 // DenyApproval needs no biometrics: denying never lets anything happen.
 func (hisar *Hisar) DenyApproval(requestID string) error {
 	return app.AnswerPhoneApproval(hisar.service, requestID, false, false)

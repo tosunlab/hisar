@@ -81,6 +81,15 @@ The lock screen then shows **Unlock with security key**.
 - The master password is still needed after the Mac and Linux app starts and at least every 14 days.
 - A security key is not a way to recover your account: it cannot sign in on a new device or replace your Secret Key or master password ([Lost a device or forgot something?](./recovery.md)).
 
+### Approve requests with a security key \{#approve-with-a-security-key}
+
+Once a key is added, it can also confirm Hisar's approval dialogs instead of Touch ID or the fingerprint.
+
+- **Mac and Linux:** **Settings → Security → Security keys → Approve requests with** chooses **Touch ID** (on Linux **Fingerprint**, or **Approve button** without either), **Security key**, or **Touch ID or security key** (on Linux **Fingerprint or security key**). With **Security key**, the dialogs for SSH, commit signing, the command-line tool, coding agents, website sign-in and launchers ask a connected key at once, and its PIN when it has one; a click alone never approves. With no key connected they fall back to Touch ID or the fingerprint, otherwise the master password. Passkeys still use Touch ID or the master password.
+- **iPhone:** the approval sheet for a Mac's request offers **Approve with security key** below Face ID ([Approve requests on your iPhone](./approve-on-iphone.md)).
+
+A key added before approvals with security keys existed shows **Unlocks only**: remove it and add it again to approve with it.
+
 ## When Hisar asks for the master password
 
 Even with biometric unlock on, Hisar asks for your master password:

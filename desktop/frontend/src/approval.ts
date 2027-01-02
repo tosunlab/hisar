@@ -11,6 +11,12 @@ export const approvalStore = reactive({
   loginIndex: 0,
   isPasswordChosen: false,
   isExpanded: false,
+  // The security key (docs/docs/security/accounts.md#approving-with-a-security-key): isSecurityKeyChosen is "Use security key" in a dialog that starts Touch ID,
+  // isSecurityKeyDeclined that no key was connected, so the dialog fell back to Touch ID or the master password, and
+  // isSecurityKeyPINShown that the key asked for its PIN.
+  isSecurityKeyChosen: false,
+  isSecurityKeyDeclined: false,
+  isSecurityKeyPINShown: false,
 });
 
 function applyAgentChoice(approval: ApprovalEvent | undefined): void {
@@ -26,6 +32,9 @@ function resetCurrentApproval(): void {
   applyAgentChoice(approvalStore.allApproval[0]);
   approvalStore.isPasswordChosen = false;
   approvalStore.isExpanded = false;
+  approvalStore.isSecurityKeyChosen = false;
+  approvalStore.isSecurityKeyDeclined = false;
+  approvalStore.isSecurityKeyPINShown = false;
 }
 
 function isCurrent(requestID: string): boolean {
@@ -58,13 +67,31 @@ export function removeApproval(requestID: string): void {
   }
 }
 
-// failApproval keeps the request open; a Touch ID check cancelled for the master password is not a failure.
-export function failApproval(requestID: string, message: string): void {
+// failApproval keeps the request open; a Touch ID check cancelled for the master password is not a failure. A security
+// key failure says what comes next (securityKeyReason): "pin" asks for the key's PIN, "missing" falls back to Touch ID
+// or the master password, and "cancelled" shows nothing.
+export function failApproval(requestID: string, message: string, securityKeyReason = ""): void {
   if (!isCurrent(requestID)) {
     return;
   }
   approvalStore.isAuthorizing = false;
-  if (!(approvalStore.isPasswordChosen && (message.startsWith("Touch ID") || message.startsWith("Fingerprint")))) {
+  switch (securityKeyReason) {
+    case "pin":
+      // The first request for the PIN is a step, not an error; a wrong PIN says so.
+      approvalStore.failureMessage = approvalStore.isSecurityKeyPINShown ? message : "";
+      approvalStore.isSecurityKeyPINShown = true;
+      return;
+    case "missing":
+      approvalStore.isSecurityKeyChosen = false;
+      approvalStore.isSecurityKeyDeclined = true;
+      approvalStore.isSecurityKeyPINShown = false;
+      approvalStore.failureMessage = message;
+      return;
+    case "cancelled":
+      approvalStore.failureMessage = "";
+      return;
+  }
+  if (!(approvalStore.isPasswordChosen && (message.startsWith("Touch ID") || message.startsWith("Fingerprint") || message.startsWith("The security key check was cancelled")))) {
     approvalStore.failureMessage = message;
   }
 }
@@ -85,6 +112,31 @@ export async function authorizeApproval(requestID: string): Promise<void> {
     await api.respondSSHApproval(requestID, true, getRememberedAnswer(requestID));
   } catch {
     failApproval(requestID, "Hisar could not answer the request.");
+  }
+}
+
+// authorizeWithSecurityKey asks a security key to approve (and unlock a locked Hisar with the same touch); pin is the
+// key's PIN once it asked for one. The request closes, or fails and says what to do next.
+export async function authorizeWithSecurityKey(requestID: string, pin: string): Promise<void> {
+  approvalStore.isAuthorizing = true;
+  approvalStore.failureMessage = "";
+  try {
+    await api.respondApprovalWithSecurityKey(requestID, pin, getRememberedAnswer(requestID));
+  } catch {
+    failApproval(requestID, "Hisar could not answer the request.");
+  }
+}
+
+// chooseSecurityKey stops Touch ID and asks the security key instead, as "Use security key" does.
+export async function chooseSecurityKey(): Promise<void> {
+  const wasAuthorizing = approvalStore.isAuthorizing;
+  approvalStore.isSecurityKeyChosen = true;
+  approvalStore.isSecurityKeyDeclined = false;
+  approvalStore.isPasswordChosen = false;
+  approvalStore.isAuthorizing = false;
+  approvalStore.failureMessage = "";
+  if (wasAuthorizing) {
+    await api.cancelApprovalTouchID().catch(() => undefined);
   }
 }
 
@@ -123,12 +175,15 @@ export async function setSignInLogin(requestID: string, loginIndex: number): Pro
 }
 
 // choosePassword stops Touch ID and shows the master password field; the request stays open.
-export async function choosePassword(): Promise<void> {
+export async function choosePassword(isSecurityKeyWaiting = false): Promise<void> {
   const wasAuthorizing = approvalStore.isAuthorizing;
   approvalStore.isPasswordChosen = true;
   approvalStore.isAuthorizing = false;
+  approvalStore.isSecurityKeyPINShown = false;
   approvalStore.failureMessage = "";
-  if (wasAuthorizing) {
+  if (wasAuthorizing && isSecurityKeyWaiting) {
+    await api.cancelSecurityKey().catch(() => undefined);
+  } else if (wasAuthorizing) {
     await api.cancelApprovalTouchID().catch(() => undefined);
   }
 }

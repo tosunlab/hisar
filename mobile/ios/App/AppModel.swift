@@ -2576,6 +2576,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// approvePendingApprovalWithSecurityKey confirms with an added security key instead of Face ID (docs/docs/security/accounts.md#approving-with-a-security-key).
+    func approvePendingApprovalWithSecurityKey(isRemembered: Bool? = nil) async {
+        guard let approval = presentedApproval, status.securityKeyApprovalReady else { return }
+        if let isRemembered { setRememberChoice(isRemembered, for: approval) }
+        let isApprovalRemembered = rememberChoice(for: approval)
+        await answerApproval(approval, successMessage: "Approved on your Mac") { backend, requestID in
+            try backend.approveApprovalWithSecurityKey(requestID: requestID, isRemembered: isApprovalRemembered)
+        }
+    }
+
     func denyPendingApproval() async {
         guard let approval = presentedApproval else { return }
         await deny(approval)

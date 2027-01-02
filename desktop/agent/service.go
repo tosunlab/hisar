@@ -13,19 +13,23 @@ import (
 )
 
 type Status struct {
-	SocketPath             string `json:"socketPath"`
-	IsRunning              bool   `json:"isRunning"`
-	ErrorMessage           string `json:"errorMessage"`
-	IsSSHConfigured        bool   `json:"isSSHConfigured"`
-	ConfigPath             string `json:"configPath"`
-	ConfigSection          string `json:"configSection"`
-	IsTouchIDApproval      bool   `json:"isTouchIDApproval"`
-	IsCompactApproval      bool   `json:"isCompactApproval"`
-	IsPhoneApproval        bool   `json:"isPhoneApproval"`
-	SigningRememberSeconds int    `json:"signingRememberSeconds"`
-	SSHRememberSeconds     int    `json:"sshRememberSeconds"`
-	BackupPath             string `json:"backupPath"`
-	SigningProgramPath     string `json:"signingProgramPath"`
+	SocketPath        string `json:"socketPath"`
+	IsRunning         bool   `json:"isRunning"`
+	ErrorMessage      string `json:"errorMessage"`
+	IsSSHConfigured   bool   `json:"isSSHConfigured"`
+	ConfigPath        string `json:"configPath"`
+	ConfigSection     string `json:"configSection"`
+	IsTouchIDApproval bool   `json:"isTouchIDApproval"`
+	IsCompactApproval bool   `json:"isCompactApproval"`
+	IsPhoneApproval   bool   `json:"isPhoneApproval"`
+	// ApprovalMethod is Settings → Security → "Approve requests with": "" (Touch ID, the fingerprint or the dialog),
+	// "security-key" or "either"; IsSecurityKeyApprovalAvailable says an added security key can approve, so it is offered.
+	ApprovalMethod                 string `json:"approvalMethod"`
+	IsSecurityKeyApprovalAvailable bool   `json:"isSecurityKeyApprovalAvailable"`
+	SigningRememberSeconds         int    `json:"signingRememberSeconds"`
+	SSHRememberSeconds             int    `json:"sshRememberSeconds"`
+	BackupPath                     string `json:"backupPath"`
+	SigningProgramPath             string `json:"signingProgramPath"`
 }
 
 // ApprovalPreference stores the "Compact SSH approvals", "Approve requests on my smart device", "Remember commit signing"
@@ -39,6 +43,9 @@ type ApprovalPreference interface {
 	SetSigningRememberSeconds(seconds int) error
 	GetSSHRememberSeconds() int
 	SetSSHRememberSeconds(seconds int) error
+	GetApprovalMethod() string
+	SetApprovalMethod(method string) error
+	IsSecurityKeyApprovalAvailable() bool
 }
 
 // GetSSHRememberDuration converts the "Remember SSH approvals" setting to the agent's approval lifetime: 0 keeps approvals until Hisar locks.
@@ -128,6 +135,8 @@ func (s *Service) buildStatus() Status {
 	if s.config.ApprovalPreference != nil {
 		status.SigningRememberSeconds = s.config.ApprovalPreference.GetSigningRememberSeconds()
 		status.SSHRememberSeconds = s.config.ApprovalPreference.GetSSHRememberSeconds()
+		status.ApprovalMethod = s.config.ApprovalPreference.GetApprovalMethod()
+		status.IsSecurityKeyApprovalAvailable = s.config.ApprovalPreference.IsSecurityKeyApprovalAvailable()
 	}
 	return status
 }
@@ -168,6 +177,15 @@ func (s *Service) SetPhoneApproval(isEnabled bool) (Status, error) {
 		return s.buildStatus(), errors.New("phone approvals cannot be changed here")
 	}
 	err := s.config.ApprovalPreference.SetPhoneApproval(isEnabled)
+	return s.buildStatus(), err
+}
+
+// SetApprovalMethod stores Settings → Security → "Approve requests with" for dialogs that open from now on.
+func (s *Service) SetApprovalMethod(method string) (Status, error) {
+	if s.config.ApprovalPreference == nil {
+		return s.buildStatus(), errors.New("approvals cannot be changed here")
+	}
+	err := s.config.ApprovalPreference.SetApprovalMethod(method)
 	return s.buildStatus(), err
 }
 
@@ -217,6 +235,14 @@ func (s *Service) RespondSSHApproval(requestID string, isAuthorized, isRemembere
 func (s *Service) RespondApprovalWithPassword(requestID, password string, isRemembered bool) {
 	if s.config.Approver != nil {
 		s.config.Approver.RespondWithPassword(requestID, password, isRemembered)
+	}
+}
+
+// RespondApprovalWithSecurityKey approves with a security key touch (and pin, the key's PIN once it asked for one),
+// which also unlocks a locked Hisar.
+func (s *Service) RespondApprovalWithSecurityKey(requestID, pin string, isRemembered bool) {
+	if s.config.Approver != nil {
+		s.config.Approver.RespondWithSecurityKey(requestID, pin, isRemembered)
 	}
 }
 

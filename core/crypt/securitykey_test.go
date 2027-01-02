@@ -2,6 +2,10 @@ package crypt
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"testing"
@@ -81,5 +85,60 @@ func TestSecurityKeyUnlockRefusesOtherInputs(t *testing.T) {
 	unlock.SealedPublicKey = forged.SealedPublicKey
 	if _, err := unlock.Reseal(userKey, accountUnlockKey, binding); !errors.Is(err, ErrDecrypt) {
 		t.Errorf("resealed to a substituted public key: %v", err)
+	}
+}
+
+func TestSecurityKeyApprovalVector(t *testing.T) {
+	binding := SecurityKeyBinding{AccountID: "ABC123", DeviceID: "device-1", CredentialID: countingBytes(0, 16)}
+	publicKey, err := OpenSecurityKeyCredentialPublicKey(countingBytes(64, 32), decodeHex(t, vectorSecurityKeySealedCredentialPublicKey), binding)
+	if err != nil || hex.EncodeToString(publicKey) != vectorSecurityKeyCredentialPublicKey {
+		t.Fatalf("public key = %x, %v", publicKey, err)
+	}
+	challenge := BuildSecurityKeyApprovalChallenge("ABC123", "device-1", "request-1", "allow \"iTerm2\" to push to github.com")
+	if hex.EncodeToString(challenge) != vectorSecurityKeyApprovalChallenge {
+		t.Fatalf("challenge = %x", challenge)
+	}
+}
+
+func TestSecurityKeySignatureVerifies(t *testing.T) {
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, _ := privateKey.PublicKey.Bytes()
+	binding := SecurityKeyBinding{AccountID: "ABC123", DeviceID: "device-1", CredentialID: []byte("credential")}
+	userKey := GenerateKey()
+	sealed, err := SealSecurityKeyCredentialPublicKey(userKey, publicKey, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenSecurityKeyCredentialPublicKey(GenerateKey(), sealed, binding); !errors.Is(err, ErrDecrypt) {
+		t.Errorf("opened without K_user: %v", err)
+	}
+	if _, err := OpenSecurityKeyCredentialPublicKey(userKey, sealed, SecurityKeyBinding{AccountID: "ABC123", DeviceID: "device-2", CredentialID: []byte("credential")}); !errors.Is(err, ErrDecrypt) {
+		t.Errorf("opened for another device: %v", err)
+	}
+	if _, err := SealSecurityKeyCredentialPublicKey(userKey, []byte("not a point"), binding); err == nil {
+		t.Error("sealed a malformed public key")
+	}
+
+	authenticatorData := []byte("authenticator data")
+	clientDataHash := BuildSecurityKeyApprovalChallenge("ABC123", "device-1", "request-1", "approve")
+	signed := sha256.Sum256(append(bytes.Clone(authenticatorData), clientDataHash...))
+	signature, err := ecdsa.SignASN1(rand.Reader, privateKey, signed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifySecurityKeySignature(publicKey, authenticatorData, clientDataHash, signature); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+	other := BuildSecurityKeyApprovalChallenge("ABC123", "device-1", "request-2", "approve")
+	if err := VerifySecurityKeySignature(publicKey, authenticatorData, other, signature); !errors.Is(err, ErrBadSecurityKeySignature) {
+		t.Errorf("a signature for another request verified: %v", err)
+	}
+	otherKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	otherPublicKey, _ := otherKey.PublicKey.Bytes()
+	if err := VerifySecurityKeySignature(otherPublicKey, authenticatorData, clientDataHash, signature); !errors.Is(err, ErrBadSecurityKeySignature) {
+		t.Errorf("another key's public key verified: %v", err)
 	}
 }

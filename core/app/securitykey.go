@@ -59,13 +59,18 @@ type SecurityKeySummary struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// IsUserVerified: this key asks for its PIN (or a fingerprint) at every unlock; otherwise a touch alone unlocks.
-	IsUserVerified bool      `json:"isUserVerified"`
-	AddedAt        time.Time `json:"addedAt"`
-	LastUsedAt     time.Time `json:"lastUsedAt,omitzero"`
+	IsUserVerified bool `json:"isUserVerified"`
+	// CanApprove: the key can also approve requests; a key added before approvals only unlocks until it is added again.
+	CanApprove bool      `json:"canApprove"`
+	AddedAt    time.Time `json:"addedAt"`
+	LastUsedAt time.Time `json:"lastUsedAt,omitzero"`
 }
 
 func summarizeSecurityKey(key localstate.SecurityKey) SecurityKeySummary {
-	return SecurityKeySummary{ID: key.ID, Name: key.Name, IsUserVerified: key.IsUserVerified, AddedAt: key.AddedAt, LastUsedAt: key.LastUsedAt}
+	return SecurityKeySummary{
+		ID: key.ID, Name: key.Name, IsUserVerified: key.IsUserVerified, CanApprove: len(key.SealedCredentialPublicKey) > 0,
+		AddedAt: key.AddedAt, LastUsedAt: key.LastUsedAt,
+	}
 }
 
 func (s *Service) isSecurityKeyAvailable() bool {
@@ -272,7 +277,17 @@ func (s *Service) AddSecurityKey(password, name, pin string) (SecurityKeySummary
 		return SecurityKeySummary{}, ErrSecurityKeyUnsupported
 	}
 	defer clear(prfOutput)
-	unlock, err := crypt.NewSecurityKeyUnlock(prfOutput, userKey, accountUnlockKey, buildSecurityKeyBinding(accountID, deviceID, credential.CredentialID))
+	binding := buildSecurityKeyBinding(accountID, deviceID, credential.CredentialID)
+	unlock, err := crypt.NewSecurityKeyUnlock(prfOutput, userKey, accountUnlockKey, binding)
+	if err != nil {
+		return SecurityKeySummary{}, err
+	}
+	// The credential's public key, from the creation's attested credential data, verifies the key's approvals.
+	credentialPublicKey, err := readCredentialPublicKey(credential.AuthenticatorData, credential.CredentialID)
+	if err != nil {
+		return SecurityKeySummary{}, err
+	}
+	sealedCredentialPublicKey, err := crypt.SealSecurityKeyCredentialPublicKey(userKey, credentialPublicKey, binding)
 	if err != nil {
 		return SecurityKeySummary{}, err
 	}
@@ -290,7 +305,7 @@ func (s *Service) AddSecurityKey(password, name, pin string) (SecurityKeySummary
 	key := localstate.SecurityKey{
 		ID: hex.EncodeToString(idBytes), Name: name, RelyingPartyID: relyingPartyID, CredentialID: credential.CredentialID,
 		PRFSalt: salt, IsUserVerified: isUserVerified, SealedSeed: unlock.SealedSeed, SealedPublicKey: unlock.SealedPublicKey,
-		SealedUnlockKey: unlock.SealedUnlockKey, AddedAt: s.config.Now().UTC(),
+		SealedUnlockKey: unlock.SealedUnlockKey, SealedCredentialPublicKey: sealedCredentialPublicKey, AddedAt: s.config.Now().UTC(),
 	}
 	s.state.SecurityKeys = append(s.state.SecurityKeys, key)
 	// The master password was just used, so it counts as a password unlock for the password interval.
@@ -333,12 +348,23 @@ func (s *Service) RemoveSecurityKey(id string) (Status, error) {
 		return s.buildStatus(), errSecurityKeyNotFound
 	}
 	s.state.SecurityKeys = slices.Delete(slices.Clone(s.state.SecurityKeys), index, index+1)
+	// Without a key that approves, approvals go back to Touch ID, the fingerprint or the dialog, as Settings then shows.
+	if !s.hasApprovingSecurityKey() {
+		s.state.ApprovalMethod = ApprovalMethodDefault
+	}
 	return s.buildStatus(), s.state.Save()
 }
 
 // UnlockWithSecurityKey asks a connected security key for the PRF output that opens this device's account unlock key.
 // pin is the key's PIN after ErrSecurityKeyPINRequired, on the desktop; the iPhone asks for it itself.
 func (s *Service) UnlockWithSecurityKey(pin string) (Status, error) {
+	return s.unlockWithSecurityKey(pin, nil)
+}
+
+// unlockWithSecurityKey unlocks with a security key's PRF output. With an approval, the same touch approves it too: the
+// assertion also signs the approval's challenge, which is verified once the unlock opened K_user, and only the keys
+// that can approve are asked.
+func (s *Service) unlockWithSecurityKey(pin string, approval *securityKeyApproval) (Status, error) {
 	s.mutex.Lock()
 	if !s.state.IsLoggedIn() {
 		s.mutex.Unlock()
@@ -360,8 +386,11 @@ func (s *Service) UnlockWithSecurityKey(pin string) (Status, error) {
 
 	relyingPartyID := authenticator.GetRelyingPartyID()
 	request := SecurityKeyAssertionRequest{RelyingPartyID: relyingPartyID, PIN: pin}
+	if approval != nil {
+		request.Challenge = crypt.BuildSecurityKeyApprovalChallenge(accountID, deviceID, approval.requestID, approval.description)
+	}
 	for _, key := range keys {
-		if key.RelyingPartyID == relyingPartyID {
+		if key.RelyingPartyID == relyingPartyID && (approval == nil || len(key.SealedCredentialPublicKey) > 0) {
 			request.Credentials = append(request.Credentials, SecurityKeyCredentialInput{CredentialID: key.CredentialID, PRFSalt: key.PRFSalt, IsUserVerificationRequired: key.IsUserVerified})
 		}
 	}
@@ -420,6 +449,12 @@ func (s *Service) UnlockWithSecurityKey(pin string) (Status, error) {
 	if current := slices.IndexFunc(s.state.SecurityKeys, func(candidate localstate.SecurityKey) bool { return candidate.ID == key.ID }); current >= 0 {
 		s.state.SecurityKeys[current].LastUsedAt = s.config.Now().UTC()
 		s.state.Save()
+	}
+	if approval != nil {
+		// Hisar is unlocked now either way: the PRF output proved the key. The approval still needs the signature.
+		if err := s.verifySecurityKeyApproval(request.Challenge, assertion); err != nil {
+			return s.buildStatus(), err
+		}
 	}
 	return s.buildStatus(), nil
 }

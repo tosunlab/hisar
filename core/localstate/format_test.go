@@ -65,7 +65,7 @@ func TestResetKeepsDevicePreferences(t *testing.T) {
 		"server": "", "email": "", "accountId": "", "token": "", "deviceId": "",
 		"automaticUpdateCheckDisabled": true, "commandLineIntegrationDisabled": true, "compactSSHApproval": true,
 		"autoLockSeconds": float64(300), "phoneApprovalDisabled": true, "signingRememberSeconds": float64(600),
-		"openAtLoginConfigured": true, "openAtLoginDisabled": true, "appearance": "dark", "color": "blue",
+		"approvalMethod": "security-key", "openAtLoginConfigured": true, "openAtLoginDisabled": true, "appearance": "dark", "color": "blue",
 		// The account's server stays as the one the sign-in form opens on.
 		"lastServer": "https://eu.tryhisar.com",
 	}

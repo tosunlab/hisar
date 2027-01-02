@@ -7,7 +7,9 @@ import {
   approvalStore,
   authorizeApproval,
   authorizeWithPassword,
+  authorizeWithSecurityKey,
   choosePassword,
+  chooseSecurityKey,
   denyApproval,
   failApproval,
   loadAllPendingApproval,
@@ -47,6 +49,9 @@ const allLauncherAllowance: { icon: IconName; text: string }[] = [
 ];
 
 const password = ref("");
+const securityKeyPIN = ref("");
+const securityKeyPINInput = ref<HTMLInputElement | null>(null);
+const securityKeyTouchCount = ref(0);
 const isAlwaysAgentAccessWhileLockedEnabled = ref(false);
 const promptSlot = ref<HTMLElement | null>(null);
 const passwordInput = ref<HTMLInputElement | null>(null);
@@ -81,8 +86,25 @@ const isSigning = computed(() => approval.value?.purpose === "sign-commit" || ap
 const isCompactShown = computed(() => approval.value?.isCompact === true && !approvalStore.isExpanded);
 // An agent request that requires presence shows the master password field on a Mac without Touch ID: a bare Approve
 // would be a click any program controlling the screen can make.
-const isPresenceByPassword = computed(() => approval.value?.requiresPresence === true && approval.value.isTouchIDApproval !== true);
-const isPasswordShown = computed(() => approval.value?.isPasswordUnlock === true || approvalStore.isPasswordChosen || isPresenceByPassword.value);
+// canUseSecurityKey: Settings chose the security key and the dialog did not fall back from it for want of a connected key.
+const canUseSecurityKey = computed(() => approval.value?.isSecurityKeyOffered === true && !approvalStore.isSecurityKeyDeclined);
+const isPresenceByPassword = computed(() => approval.value?.requiresPresence === true && approval.value.isTouchIDApproval !== true && !canUseSecurityKey.value);
+// With the security key chosen and none connected, the dialog takes Touch ID where it can, otherwise the master password:
+// a click alone never approves.
+const isSecurityKeyByPassword = computed(
+  () => approval.value?.isSecurityKeyApproval === true && approvalStore.isSecurityKeyDeclined && (approval.value.isTouchIDApproval !== true || approval.value.isUnlockRequired),
+);
+const isPasswordShown = computed(
+  () => approval.value?.isPasswordUnlock === true || approvalStore.isPasswordChosen || isPresenceByPassword.value || isSecurityKeyByPassword.value,
+);
+const isSecurityKeyUsed = computed(
+  () => canUseSecurityKey.value && !isPasswordShown.value && (approvalStore.isSecurityKeyChosen || approval.value?.isSecurityKeyApproval === true),
+);
+const isWaitingForSecurityKey = computed(() => approvalStore.isAuthorizing && isSecurityKeyUsed.value);
+// The PIN field shows once the key asked for its PIN, and hides while the key waits for the touch that follows it.
+const isSecurityKeyPINShown = computed(() => isSecurityKeyUsed.value && approvalStore.isSecurityKeyPINShown && !approvalStore.isAuthorizing);
+// canChooseSecurityKey offers "Use security key" where Touch ID starts first, or after the dialog fell back from it.
+const canChooseSecurityKey = computed(() => approval.value?.isSecurityKeyOffered === true && !isSecurityKeyUsed.value);
 const isSignIn = computed(() => isAgent.value && approval.value?.purpose === "sign-in");
 const allLogin = computed(() => approval.value?.allLogin ?? []);
 const allGrantDuration = computed(() => (isAgent.value ? (approval.value?.allGrantDuration ?? []) : []));
@@ -101,7 +123,7 @@ const agentGrantLifetime = computed(() => {
       return "";
   }
 });
-const isTouchIDUsed = computed(() => approval.value?.isTouchIDApproval === true && !isPasswordShown.value);
+const isTouchIDUsed = computed(() => approval.value?.isTouchIDApproval === true && !isPasswordShown.value && !isSecurityKeyUsed.value);
 const isWaitingForTouchID = computed(() => approvalStore.isAuthorizing && isTouchIDUsed.value);
 const canChoosePassword = computed(() => approval.value?.isTouchIDApproval === true && !isPasswordShown.value);
 const phoneNote = computed(() => {
@@ -291,6 +313,12 @@ const signInNote = computed(() =>
   isSignIn.value ? `Hisar enters the username, password and one-time code and submits them. ${approval.value?.agentName} gets no password or one-time code from Hisar.` : "",
 );
 
+const securityKeyLabel = computed(() => {
+  if (securityKeyTouchCount.value === 0) {
+    return "Connect your security key. Hisar is looking for it…";
+  }
+  return approval.value?.isUnlockRequired ? "Touch your security key to unlock and approve" : "Touch your security key to approve";
+});
 const touchIDLabel = computed(() => (approval.value?.isUnlockRequired ? `${biometricScanPrefix()} to unlock and approve` : `${biometricScanPrefix()} to approve`));
 const passwordButtonLabel = computed(() => (approval.value?.isUnlockRequired ? "Unlock" : "Approve"));
 const approveButtonLabel = computed(() => {
@@ -334,6 +362,11 @@ async function startAuthorizing(): Promise<void> {
   if (!current || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value) {
     return;
   }
+  if (isSecurityKeyUsed.value) {
+    securityKeyTouchCount.value = 0;
+    await authorizeWithSecurityKey(current.requestID, "");
+    return;
+  }
   if (isTouchIDUsed.value) {
     approvalStore.isAuthorizing = true;
     await sendPromptFrame();
@@ -355,8 +388,24 @@ async function submitPassword(): Promise<void> {
   await authorizeWithPassword(current.requestID, typedPassword);
 }
 
+async function submitSecurityKeyPIN(): Promise<void> {
+  const current = approval.value;
+  if (!current || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value || !securityKeyPIN.value) {
+    return;
+  }
+  const typedPIN = securityKeyPIN.value;
+  securityKeyPIN.value = "";
+  securityKeyTouchCount.value = 0;
+  await authorizeWithSecurityKey(current.requestID, typedPIN);
+}
+
+async function useSecurityKey(): Promise<void> {
+  await chooseSecurityKey();
+  await startAuthorizing();
+}
+
 async function usePassword(): Promise<void> {
-  await choosePassword();
+  await choosePassword(isSecurityKeyUsed.value);
   approvalStore.isExpanded = true;
   await nextTick();
   passwordInput.value?.focus();
@@ -378,6 +427,7 @@ watch(
   () => approval.value?.requestID,
   async (requestID) => {
     password.value = "";
+    securityKeyPIN.value = "";
     now.value = Date.now();
     clearInterval(countdownTimer);
     if (!requestID) {
@@ -397,15 +447,36 @@ watch(
       passwordInput.value?.focus();
     } else if (isForwarded.value) {
       denyButton.value?.focus();
-    } else if (approval.value?.isTouchIDApproval) {
+    } else if (isSecurityKeyUsed.value || approval.value?.isTouchIDApproval) {
       startAuthorizing();
     }
   },
   { immediate: true },
 );
 
+// With no security key connected, the dialog goes on with Touch ID where it can.
 watch(
-  () => [approval.value?.requestID, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, approvalStore.grantDuration, isAlwaysAgentAccessWhileLockedEnabled.value, isWaitingForTouchID.value, isExpired.value],
+  () => approvalStore.isSecurityKeyDeclined,
+  async (isDeclined) => {
+    if (isDeclined && isTouchIDUsed.value) {
+      await nextTick();
+      startAuthorizing();
+    } else if (isDeclined && isPasswordShown.value) {
+      await nextTick();
+      passwordInput.value?.focus();
+    }
+  },
+);
+
+watch(isSecurityKeyPINShown, async (isShown) => {
+  if (isShown) {
+    await nextTick();
+    securityKeyPINInput.value?.focus();
+  }
+});
+
+watch(
+  () => [approval.value?.requestID, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, approvalStore.grantDuration, isAlwaysAgentAccessWhileLockedEnabled.value, isWaitingForTouchID.value, isExpired.value, isWaitingForSecurityKey.value, isSecurityKeyPINShown.value],
   () => fitWindow(),
 );
 
@@ -432,6 +503,8 @@ function handleKey(event: KeyboardEvent): void {
   event.preventDefault();
   if (isPasswordShown.value) {
     submitPassword();
+  } else if (isSecurityKeyPINShown.value) {
+    submitSecurityKeyPIN();
   } else if (isForwarded.value) {
     deny();
   } else if (!approvalStore.isAuthorizing) {
@@ -444,7 +517,8 @@ onMounted(() => {
     startThemeSync(),
     Events.On("ssh-approval", (event) => addApproval(event.data)),
     Events.On("ssh-approval-closed", (event) => removeApproval(event.data)),
-    Events.On("ssh-approval-failed", (event) => failApproval(event.data.requestID, event.data.message)),
+    Events.On("ssh-approval-failed", (event) => failApproval(event.data.requestID, event.data.message, event.data.securityKeyReason ?? "")),
+    Events.On("security-key-touch", () => securityKeyTouchCount.value++),
   ];
   loadAllPendingApproval();
   window.addEventListener("keydown", handleKey);
@@ -689,6 +763,20 @@ onBeforeUnmount(() => {
           </p>
           <p v-if="approvalStore.failureMessage" class="failure" role="alert">{{ approvalStore.failureMessage }}</p>
 
+          <form v-if="isSecurityKeyPINShown" class="password-row" data-testid="approval-security-key-pin-form" @submit.prevent="submitSecurityKeyPIN">
+            <input
+              ref="securityKeyPINInput"
+              v-model="securityKeyPIN"
+              type="password"
+              name="approvalSecurityKeyPIN"
+              aria-label="Security key PIN"
+              placeholder="Security key PIN"
+              autocomplete="off"
+              data-testid="approval-security-key-pin"
+            />
+            <button type="submit" class="primary" data-testid="submit-security-key-pin" :disabled="approvalStore.isAuthorizing || !securityKeyPIN">Continue</button>
+          </form>
+
           <form v-if="isPasswordShown" class="password-row" @submit.prevent="submitPassword">
             <CredentialField>
             <input
@@ -709,13 +797,26 @@ onBeforeUnmount(() => {
           <p v-if="agentNote" class="muted note" data-testid="approval-agent-note">{{ agentNote }}</p>
 
           <footer class="footer-bar">
-            <div v-if="isWaitingForTouchID" class="touch-id" data-testid="approval-touch-id">
+            <div v-if="isWaitingForSecurityKey" class="touch-id" role="status" data-testid="approval-security-key">
+              <div class="prompt-slot">
+                <AppIcon name="securityKey" :size="26" />
+              </div>
+              <div class="touch-id-text">
+                <span>{{ securityKeyLabel }}</span>
+                <button class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
+              </div>
+            </div>
+            <div v-else-if="isSecurityKeyPINShown" class="touch-id manual">
+              <button class="link" data-testid="use-password" @click="usePassword">Use your master password instead</button>
+            </div>
+            <div v-else-if="isWaitingForTouchID" class="touch-id" data-testid="approval-touch-id">
               <div ref="promptSlot" class="prompt-slot">
                 <AppIcon v-if="!api.hasNativeTouchIDView" name="fingerprint" :size="26" />
               </div>
               <div class="touch-id-text">
                 <span>{{ touchIDLabel }}</span>
                 <button class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
+                <button v-if="canChooseSecurityKey" class="link" data-testid="use-security-key" @click="useSecurityKey">or use your security key</button>
               </div>
             </div>
             <div v-else-if="!isPasswordShown" class="touch-id manual">
@@ -725,10 +826,15 @@ onBeforeUnmount(() => {
                 :disabled="approvalStore.isAuthorizing"
                 @click="startAuthorizing"
               >
-                <AppIcon v-if="isTouchIDUsed" name="fingerprint" :size="16" />
+                <AppIcon v-if="isSecurityKeyUsed" name="securityKey" :size="16" />
+                <AppIcon v-else-if="isTouchIDUsed" name="fingerprint" :size="16" />
                 {{ approvalStore.failureMessage && !isForwarded ? "Try again" : approveButtonLabel }}
               </button>
-              <button v-if="canChoosePassword" class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
+              <button v-if="canChoosePassword || isSecurityKeyUsed" class="link" data-testid="use-password" @click="usePassword">or use your master password</button>
+              <button v-if="canChooseSecurityKey" class="link" data-testid="use-security-key" @click="useSecurityKey">or use your security key</button>
+            </div>
+            <div v-else-if="canChooseSecurityKey" class="touch-id manual">
+              <button class="link" data-testid="use-security-key" @click="useSecurityKey">Use your security key instead</button>
             </div>
             <span v-else class="footer-spacer"></span>
             <button ref="denyButton" :class="{ primary: isForwarded }" data-testid="deny-approval" @click="deny">Deny</button>

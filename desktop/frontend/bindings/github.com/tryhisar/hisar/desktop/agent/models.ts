@@ -36,6 +36,13 @@ export interface ApprovalEvent {
     "isRememberable": boolean;
     "isCompact": boolean;
     "isTouchIDApproval": boolean;
+
+    /**
+     * IsSecurityKeyApproval: the dialog asks a security key as soon as it shows the request (Settings chose Security
+     * key, or Either without Touch ID); IsSecurityKeyOffered: it offers the security key at all.
+     */
+    "isSecurityKeyApproval": boolean;
+    "isSecurityKeyOffered": boolean;
     "timeoutAt": string;
     "timeoutMilliseconds": number;
     "terminalName": string;
@@ -146,6 +153,13 @@ export interface Status {
     "isTouchIDApproval": boolean;
     "isCompactApproval": boolean;
     "isPhoneApproval": boolean;
+
+    /**
+     * ApprovalMethod is Settings → Security → "Approve requests with": "" (Touch ID, the fingerprint or the dialog),
+     * "security-key" or "either"; IsSecurityKeyApprovalAvailable says an added security key can approve, so it is offered.
+     */
+    "approvalMethod": string;
+    "isSecurityKeyApprovalAvailable": boolean;
     "signingRememberSeconds": number;
     "sshRememberSeconds": number;
     "backupPath": string;

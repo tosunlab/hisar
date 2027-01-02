@@ -83,7 +83,7 @@ Candidates are sorted by title, then username. The optional `login` argument sel
 
 **Approval.** The dialog ([Coding agents: hisar mcp](./coding-agents.md#mcp)) says "{agent} wants to sign in to {origin}". It shows the origin, browser, login's vault, title and username. With several candidates the user picks one on the Mac. That dialog never goes to the phone.
 
-Every agent dialog requires Touch ID, the master password or a verified phone answer (`RequiresPresence`). A click alone cannot approve it. Without Touch ID the dialog takes the master password. The Touch ID reason names the origin, username and duration, such as `allow "Hermes in Terminal" to sign in to https://tosunlab.com as user@example.com for 1 day`. Changing the login or duration cancels that check and starts a new one.
+Every agent dialog requires Touch ID, the master password, a security key touch where Settings chooses it ([Approving with a security key](./accounts.md#approving-with-a-security-key); the key signs the same sentence, so a changed login or duration asks the key again) or a verified phone answer (`RequiresPresence`). A click alone cannot approve it. Without Touch ID the dialog takes the master password. The Touch ID reason names the origin, username and duration, such as `allow "Hermes in Terminal" to sign in to https://tosunlab.com as user@example.com for 1 day`. Changing the login or duration cancels that check and starts a new one.
 
 Agent checks use the native-context serialization of [Unlock (known device)](./accounts.md#unlock). Changing a choice during a locked approval restarts protected-key preparation as well as the prompt.
 

@@ -113,7 +113,7 @@ func (keys *Keys) GetAssertion(ctx context.Context, request app.SecurityKeyAsser
 			if err != nil || !isHeld {
 				continue
 			}
-			if !key.info.hasExtension(hmacSecretExtension) {
+			if len(credential.PRFSalt) > 0 && !key.info.hasExtension(hmacSecretExtension) {
 				return app.SecurityKeyAssertion{}, app.ErrSecurityKeyUnsupported
 			}
 			var token []byte
@@ -127,11 +127,24 @@ func (keys *Keys) GetAssertion(ctx context.Context, request app.SecurityKeyAsser
 				}
 				defer clear(token)
 			}
-			authenticatorData, output, err := key.getAssertion(ctx, request.RelyingPartyID, credential.CredentialID, passkey.TransformPRFSalt(credential.PRFSalt), token, protocol)
+			// An approval signs WebAuthn client data around its challenge, as a browser would build it; an unlock signs
+			// nothing that is checked.
+			var clientDataJSON []byte
+			if request.Challenge != nil {
+				clientDataJSON = app.BuildApprovalClientDataJSON(request.Challenge, request.RelyingPartyID)
+			}
+			var salt []byte
+			if len(credential.PRFSalt) > 0 {
+				salt = passkey.TransformPRFSalt(credential.PRFSalt)
+			}
+			answer, err := key.getAssertion(ctx, request.RelyingPartyID, credential.CredentialID, salt, clientDataJSON, token, protocol)
 			if err != nil {
 				return app.SecurityKeyAssertion{}, convertStatus(err)
 			}
-			return app.SecurityKeyAssertion{CredentialID: credential.CredentialID, AuthenticatorData: authenticatorData, PRFOutput: output}, nil
+			return app.SecurityKeyAssertion{
+				CredentialID: credential.CredentialID, AuthenticatorData: answer.authenticatorData, PRFOutput: answer.prfOutput,
+				ClientDataJSON: clientDataJSON, Signature: answer.signature,
+			}, nil
 		}
 	}
 	return app.SecurityKeyAssertion{}, app.ErrSecurityKeyNotEnrolled

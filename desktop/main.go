@@ -155,6 +155,7 @@ func main() {
 		return approvalWindow.NativeWindow()
 	}, biometric.PromptSizeSmall)
 	approvalPreference := app.NewApprovalPreference(vaultService)
+	approvalUnlocker := app.NewApprovalUnlocker(vaultService, func() { wailsApp.Event.Emit(eventUnlocked, "approval") })
 	approver = agent.NewApprover(agent.ApproverConfig{
 		Biometric:       approvalTouchID,
 		CancelBiometric: approvalTouchID.CancelPrompt,
@@ -172,7 +173,8 @@ func main() {
 		GetAppIconPNG:      requesterResolver.GetIconPNG,
 		HomeDirectory:      homeDirectory,
 		IsCompactApproval:  approvalPreference.IsCompactSSHApproval,
-		Unlocker:           app.NewApprovalUnlocker(vaultService, func() { wailsApp.Event.Emit(eventUnlocked, "approval") }),
+		Unlocker:           approvalUnlocker,
+		SecurityKey:        approvalUnlocker,
 		PhoneApprover:      app.NewPhoneApprover(vaultService),
 		GetSigningRememberDuration: func() time.Duration {
 			return time.Duration(approvalPreference.GetSigningRememberSeconds()) * time.Second
