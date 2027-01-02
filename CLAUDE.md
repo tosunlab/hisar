@@ -349,11 +349,12 @@ check cache repair, concurrent reuse and Python failures.
   account as `HISAR_UI_TEST_<NAME>_INVITE_LINK` and `_EMAIL`, the iPhone's names; invites are single-use, so a new
   server test adds a `ui_test_add_account` line. The test orchestrator runs each test in a new process with the app's
   data cleared. `ANDROID_UI_TESTS=<class or test names>` or `ANDROID_UI_TESTS=smoke` runs a subset.
-- CI runs the iPhone UI tests in five parts and the Android instrumented tests in three, split by the test classes' measured
-  run times in `scripts/ui-test-parts.sh` (`IOS_UI_TEST_PART`, `ANDROID_UI_TEST_PART`); a class missing from its table runs
-  in the last part. All iPhone UI test jobs start alongside the build, boot their simulators and wait for its artifact.
-  The Android jobs build `HisarKit.aar` and the APKs in the background while the emulator boots
-  (`test-android-ui.sh --build-apks`, `ANDROID_UI_TEST_APK_BUILD`).
+- CI runs the iPhone UI tests in five parts, split by the test classes' measured run times in `scripts/ui-test-parts.sh`
+  (`IOS_UI_TEST_PART`); a class missing from its table runs in the last part. All iPhone UI test jobs start alongside the
+  build, boot their simulators and wait for its artifact.
+- The Android app is being deprecated: CI has no Android jobs and Dependabot no Gradle updates. Its build and tests run
+  only locally (`make build-android-aar build-android test-android test-android-ui`); `scripts/ui-test-parts.sh` still
+  splits its instrumented tests for `ANDROID_UI_TEST_PART`.
 - A failed iPhone UI test runs once more. `scripts/test-ios-ui.sh` reads the failed tests from the result bundle
   (`mobile/ios/scripts/failed-ui-tests.py`), empties the database with `psql` and starts a new server and partner
   (`ui_test_restart`), then runs only those tests. A test fails the job only when it fails both times. Every test that
