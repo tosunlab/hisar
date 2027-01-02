@@ -9,7 +9,7 @@ struct SecurityKeyPreviewView: View {
         case settings
         case add
         case lock
-        // A security key SSH key's page (design §9.6).
+        // A security key SSH key's page (docs/docs/security/ssh-agent.md#security-key-ssh-keys).
         case sshkey
     }
 

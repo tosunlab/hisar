@@ -46,7 +46,7 @@ export interface ApprovalEvent {
 
     /**
      * IsSecurityKeySSHKey: the request is for a security key SSH key, which the key must sign after the approval, and
-     * IsSecurityKeyPINRequired that it asks for its PIN too (design §9.6). A notice of Kind ApprovalKindSecurityKeySSH
+     * IsSecurityKeyPINRequired that it asks for its PIN too (docs/docs/security/ssh-agent.md#security-key-ssh-keys). A notice of Kind ApprovalKindSecurityKeySSH
      * then shows SecurityKeyStep: "pin" asks for the key's PIN, "touch" to touch the key, "connect" to plug it in.
      */
     "isSecurityKeySSHKey"?: boolean;

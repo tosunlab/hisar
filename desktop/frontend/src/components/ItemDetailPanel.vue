@@ -51,6 +51,7 @@ import {
 } from "../util";
 import AppIcon from "./AppIcon.vue";
 import CommitSigningPanel from "./CommitSigningPanel.vue";
+import SSHCertificatePanel from "./SSHCertificatePanel.vue";
 import ConfirmDeleteDialog from "./ConfirmDeleteDialog.vue";
 import ContextMenu, { type ContextMenuAction } from "./ContextMenu.vue";
 import ItemTile from "./ItemTile.vue";
@@ -428,6 +429,7 @@ function maskSecret(secret: string): string {
         </div>
       </section>
       <CommitSigningPanel v-if="store.selectedItem.publicKey" :public-key="store.selectedItem.publicKey" />
+      <SSHCertificatePanel :can-edit="canEdit" :vault-name="vaultName" />
     </template>
 
     <section

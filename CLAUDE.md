@@ -1,8 +1,11 @@
 # Hisar codebase map
 
 Hisar is an end-to-end encrypted password, SSH-key and secrets manager: the server stores only ciphertext, and keys are
-derived on devices from the master password and a Secret Key. Cryptography, protocols and product decisions are in
-[Design](docs/docs/design.md); this file says where code lives and where new code goes.
+derived on devices from the master password and a Secret Key. Cryptography, protocols and product decisions are in the
+docs site's Security section, `docs/docs/security/` (start with [How Hisar protects your data](docs/docs/security/how-hisar-protects-your-data.md),
+then [Threat model](docs/docs/security/threat-model.md), [Cryptography and keys](docs/docs/security/cryptography.md) and
+[Decisions](docs/docs/security/decisions.md)); code comments cite those pages by path and heading anchor, such as
+`docs/docs/security/ssh-agent.md#ssh-certificates`. This file says where code lives and where new code goes.
 
 ## Modules
 
@@ -19,7 +22,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 | `raycast/` | The Raycast extension (TypeScript), installed in Raycast's development mode; it talks to the desktop app on `cli.sock` as a launcher | none |
 | `omp/` | The Hisar plugin for omp (TypeScript, Bun), which `omp plugin link` loads: an extension, the `hisar` skill and the `hisar mcp --no-reveal` MCP server; it runs `hisar` and never imports Hisar code | none |
 | `admin/` | The admin dashboard (Vue, TypeScript) that `hisar-server` embeds and serves at `/admin` | none; its crypto is `server/cmd/hisar-admin-wasm` |
-| `docs/` | The documentation site at docs.tryhisar.com (Docusaurus, TypeScript), built into the `hisar-docs` image by `docs/Dockerfile`. Every document is a page under `docs/docs/`: `design.md` (the security model and design), `self-hosting.md`, one page per app under `apps/`, and `development/` (releasing, the copy glossary, the logo) | none |
+| `docs/` | The documentation site at docs.tryhisar.com (Docusaurus, TypeScript), built into the `hisar-docs` image by `docs/Dockerfile`. Every document is a page under `docs/docs/`, in the hand-written `docs/sidebars.ts` order: `get-started/`, `everyday/`, `ssh-and-git/`, `developers/` (with `cli-reference.md`, which `docs/scripts/cli-reference.mjs` generates from `cli/cmd/hisar/testdata/usage.golden`), `self-host/`, `security/` (the plain-language overview, then the technical design: threat model, cryptography, accounts, sync, the server, each feature and app), and `contribute/` (building, tests, CI and releases, app internals, the copy glossary, the logo, store submissions). The build writes `llms.txt` and fails on a broken link | none |
 | `mobile/ios/` | The iOS app (Swift), on top of HisarKit | none |
 | `mobile/android/` | The Android app (Kotlin, Jetpack Compose, Gradle) on top of `HisarKit.aar`: `:model`, a JVM module with the app model and its tests, and `:app`, the Android app | none |
 
@@ -51,6 +54,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 | `localsocket` | Unix sockets only the user can reach, and the process on the other end |
 | `sshagent` | The read-only SSH agent with approvals and session binding |
 | `sshkey` | SSH key generation, import and parsing, and security key SSH keys (`securitykey.go`: OpenSSH's `sk-` key files and signatures, `PROTOCOL.u2f`); `sshkeytest` is a software security key for tests |
+| `sshcert` | SSH certificate authorities (`docs/docs/security/ssh-agent.md#ssh-certificates`): the CA policy in an SSH key item's named fields, issuing user and host certificates with x/crypto/ssh, the certificates kept on a key item, the `TrustedUserCAKeys` and `@cert-authority` lines. Golden certificates in `testdata` (`go test ./sshcert -run TestGolden -update`) |
 | `passkey` | The WebAuthn authenticator |
 | `approval` | Phone approval requests and signed answers |
 | `sharelink` | Building, sealing and opening share links |
@@ -67,9 +71,9 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 `invitations.go`, `sharelink.go`, `browser.go` (extension pairing), `logins.go` (login matching, for pages and Android apps), `androidapps.go` (linking logins to Android apps), `passkey*.go`,
 `platformpasskey.go` (iOS), `commandline*.go`, `codingagent.go` and `launcher.go` (the CLI socket handler), `agentgrants.go` (what
 agent harnesses may do without asking, sealed into `state.json` with a head that `desktop/granthead` keeps), `agentsignin.go` (Website sign-in for agents), `approvals.go`,
-`phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `sshkey.go` and `sshsecuritykey.go` (SSH key items; security key SSH keys made on the desktop's connected key), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `history.go` (an item's versions and restoring one; `core/session/history.go` opens them), `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
+`phoneapproval.go` (Mac side), `phoneapproval_answer.go` (phone side), `sshkey.go` and `sshsecuritykey.go` (SSH key items; security key SSH keys made on the desktop's connected key), `sshcertificate.go` (SSH certificate authorities and issuing; `commandline_sshcertificates.go` answers `hisar ssh` and describes issuance for its approval), `import.go`, `hisarexport.go` (importing Hisar's own export, with its passphrase step), `export.go`, `settings.go`, `favorites.go`, `history.go` (an item's versions and restoring one; `core/session/history.go` opens them), `websiteicons.go` (the sealed website icon cache and its setting), `addresses.go` (addresses and identities for the extension), `cards.go` (cards for the extension),
 `browseritems.go` (the extension popup's vault: items, vaults, new items), `browserunlock.go` (the popup's master password unlock),
-`attachments.go` (item attachments: upload, download, remove, through native dialogs on the Mac), `trash.go` (recently deleted items, §7.6), `securitykey.go` (security key unlock, §5.4: adding, listing, renaming, removing and unlocking with FIDO2 keys through the platform's `SecurityKeyAuthenticator`, and resealing them on a credential change), `securitykeyapproval.go` (approving with a security key: the approval method setting, the challenge a key signs for one request and its verification with the credential's sealed public key, for the desktop's approval dialogs through `ApprovalUnlocker` and the iPhone's phone approvals), `organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `watchtower.go` (Password health and its breach check setting), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server).
+`attachments.go` (item attachments: upload, download, remove, through native dialogs on the Mac), `trash.go` (recently deleted items, `docs/docs/security/sync.md#recently-deleted-items`), `securitykey.go` (security key unlock, `docs/docs/security/accounts.md#security-keys`: adding, listing, renaming, removing and unlocking with FIDO2 keys through the platform's `SecurityKeyAuthenticator`, and resealing them on a credential change), `securitykeyapproval.go` (approving with a security key, `docs/docs/security/accounts.md#approving-with-a-security-key`: the approval method setting, the challenge a key signs for one request and its verification with the credential's sealed public key, for the desktop's approval dialogs through `ApprovalUnlocker` and the iPhone's phone approvals), `organizations.go` (organizations, teams, organization vaults, and delivering and rotating their keys on every sync), `watchtower.go` (Password health and its breach check setting), `push.go` (the iPhone's push token, registered with the push relay and the server, and the Android phone's Web Push subscription, registered with the server), `liveactivity.go` (the iPhone's Live Activity tokens for waiting approvals: package functions, so the desktop UI cannot call them).
 `emergencykit.go` owns the installed account's memory-only kit grant, export-bound delivery recording, postponement and reminders.
 `pendingrecovery.go` owns separately protected unfinished operations and their kit exports. `auth.go` exposes `GetSignUpPolicy`;
 `Status.emergencyKit` distinguishes an installed account's owed kit from operations that need Finish account setup.
@@ -84,11 +88,11 @@ replaces it with the device's Face ID or Touch ID), "biometric" on Android.
 | `cmd/hisar-server` | `serve`, `migrate`, `invite`, `push-relay` (Hisar's push relay, no database); `setup.go` reads `HISAR_*` and wires everything |
 | `cmd/hisar-admin-wasm` | The admin dashboard's crypto (`js && wasm`, imports only `core`): `signIn`, `reauthenticate` and the first admin's `signUp` on `globalThis.hisar` |
 | `internal/api` | HTTP only: routes, sessions, per-IP limits, event stream, invite and share-link pages, the admin dashboard (`adminpage.go` serves the embedded `adminpage/dist`) and the `/api/v1/admin` routes, each behind `requireSession` and `requireAdmin`; handlers parse and call the service |
-| `internal/service` | The rules: rights, validation, store calls, audit, events, email. One `Service` type, a file per domain (`vaults`, `auth`, `accounts`, `lifecycle`, `invitations`, `sharelinks`, `approvals`, `preferences`, `organizations`, `setup`, and `admin_server`, `admin_settings`, `admin_health`, `admin_accounts`, `admin_invites`, `admin_audit` for the dashboard; `audit.go` is the table of audit event types and their labels) |
+| `internal/service` | The rules: rights, validation, store calls, audit, events, email. One `Service` type, a file per domain (`vaults`, `auth`, `accounts`, `lifecycle`, `invitations`, `sharelinks`, `approvals`, `preferences`, `organizations`, `setup`, `liveactivity`, and `admin_server`, `admin_settings`, `admin_health`, `admin_accounts`, `admin_invites`, `admin_audit` for the dashboard; `audit.go` is the table of audit event types and their labels) |
 | `internal/store` | Postgres with raw SQL (pgx) and embedded goose migrations |
 | `internal/realtime` | The per-account event broker behind `GET /api/v1/events` |
 | `internal/ratelimit` | Per-key token buckets |
-| `internal/pushrelay` | The push relay, for iPhones only: a phone trades its APNs token for a sealed handle, servers send a push kind to a handle. Android phones get Web Push from the server directly (`service/push.go`) |
+| `internal/pushrelay` | The push relay, for iPhones only: a phone trades its APNs token for a sealed handle, servers send a push kind to a handle, or start and end an approval's Live Activity (`POST /v1/live-activity`, a payload the relay writes itself). Android phones get Web Push from the server directly (`service/push.go`) |
 | `internal/settings` | The instance settings admins edit: defaults, the stored document, `HISAR_*` overrides, `Validate` |
 | `internal/mail`, `internal/desktopupdate`, `internal/serverupdate` | SMTP; the Sparkle appcast from GitHub Releases; the newest server release for Overview |
 | `cmd/hisar-fake-github`, `cmd/hisar-smtp-sink`, `cmd/hisar-share-link-page-fixture`, `cmd/hisar-admin-page-fixture`, `cmd/hisar-sign-in-site-fixture` (the sign-in pages `desktop/axfill`'s real-browser test fills), `internal/desktopupdate/fakegithub`, `internal/mail/mailtest` | Fakes and fixtures for the end-to-end and browser tests; `internal/fixturedatabase` keeps the two page fixtures' secrets, one file per database, so a restart on the same database works |
@@ -203,7 +207,8 @@ derives the partner's keys once and the UI tests never run the `hisar` CLI.
   `IosTestParityTest`'s `renamed` table) and delete its line from the expected-missing list in the same commit.
 - **A new CLI command:** a function `func(ctx, access backend, flags, args) error` in `cli/cmd/hisar`, a `withBackend`
   row in the command table, and the `backend` methods it needs in both implementations. Standalone-only commands use
-  `run`. Update `testdata/usage.golden` with `go test ./cmd/hisar -run TestUsageGolden -update`.
+  `run`. Update `testdata/usage.golden` with `go test ./cmd/hisar -run TestUsageGolden -update`, then regenerate the docs' CLI
+  reference with `npm run cli-reference` in `docs/`.
 - **A new item type:** the category and its named-field schema in `core/item` (a record struct and its `NamedField` list,
   as `card.go` and `identity.go`: fields with fixed names, so older apps keep them), `Item.OmitsLoginData` if its form has no login data, its rules in `core/app` `applyCategory`, a row in the CLI's `itemTypes` table, a `cliprotocol`
   feature in `GetCategoryFeature`, the importers, then the desktop, iPhone and Android screens.
@@ -274,7 +279,7 @@ make test-agent-sign-in  # local Mac only, not CI; terminal Accessibility and Sc
 make test-agent-sign-in-linux # as root on Debian, as in CI: Chromium on Xvfb with openbox and a session bus
 make test-extension-firefox-end-to-end # the extension in a pinned Firefox through geckodriver; HISAR_TEST_FIREFOX=esr_140.17.0esr for the oldest supported
 make test-raycast        # the Raycast extension's typecheck, tests, lint and build; it never installs into Raycast
-make test-docs           # the docs site's typecheck and build; make build-docs builds it alone
+make test-docs           # the docs site's typecheck, CLI reference check and build (broken links fail); make build-docs builds it alone
 make test-omp            # the omp plugin's typecheck, tests and format check (needs Bun)
 make test-admin          # the admin dashboard's typecheck and unit tests; make build-admin builds it alone
 make test-admin-end-to-end # the dashboard in Chromium; needs HISAR_DATABASE_URL and Playwright's Chromium
@@ -319,7 +324,7 @@ releases and admin/image CI.
 The iPhone app releases outside that workflow: `make package-ios VERSION=<patch|minor|major|X.Y.Z>` archives it with the
 version and build number of an `ios-X.Y.Z` tag (`scripts/package-ios.sh`) for a manual upload, and the Hisar target refuses
 any other archive.
-Release verification and the build-image digest update procedure are in `docs/docs/development/releasing.md`.
+Release verification and the build-image digest update procedure are in `docs/docs/contribute/ci-and-releases.md`.
 `python3 scripts/check-build-images.py` rejects unpinned build images. `--registry` verifies pinned registry manifest bytes
 and both Linux architectures without pulling layers. `python3 scripts/test-release-evidence.py` exercises fail-closed
 test evidence, tag movement, artifact substitution, and repository/workflow-bound attestation verification.
@@ -349,11 +354,12 @@ check cache repair, concurrent reuse and Python failures.
   account as `HISAR_UI_TEST_<NAME>_INVITE_LINK` and `_EMAIL`, the iPhone's names; invites are single-use, so a new
   server test adds a `ui_test_add_account` line. The test orchestrator runs each test in a new process with the app's
   data cleared. `ANDROID_UI_TESTS=<class or test names>` or `ANDROID_UI_TESTS=smoke` runs a subset.
-- CI runs the iPhone UI tests in five parts and the Android instrumented tests in three, split by the test classes' measured
-  run times in `scripts/ui-test-parts.sh` (`IOS_UI_TEST_PART`, `ANDROID_UI_TEST_PART`); a class missing from its table runs
-  in the last part. All iPhone UI test jobs start alongside the build, boot their simulators and wait for its artifact.
-  The Android jobs build `HisarKit.aar` and the APKs in the background while the emulator boots
-  (`test-android-ui.sh --build-apks`, `ANDROID_UI_TEST_APK_BUILD`).
+- CI runs the iPhone UI tests in five parts, split by the test classes' measured run times in `scripts/ui-test-parts.sh`
+  (`IOS_UI_TEST_PART`); a class missing from its table runs in the last part. All iPhone UI test jobs start alongside the
+  build, boot their simulators and wait for its artifact.
+- The Android app is being deprecated: CI has no Android jobs and Dependabot no Gradle updates. Its build and tests run
+  only locally (`make build-android-aar build-android test-android test-android-ui`); `scripts/ui-test-parts.sh` still
+  splits its instrumented tests for `ANDROID_UI_TEST_PART`.
 - A failed iPhone UI test runs once more. `scripts/test-ios-ui.sh` reads the failed tests from the result bundle
   (`mobile/ios/scripts/failed-ui-tests.py`), empties the database with `psql` and starts a new server and partner
   (`ui_test_restart`), then runs only those tests. A test fails the job only when it fails both times. Every test that

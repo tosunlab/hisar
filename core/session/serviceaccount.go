@@ -19,7 +19,7 @@ import (
 	"github.com/tryhisar/hisar/core/snapshot"
 )
 
-// serviceAccountTokenPrefix starts every service account token, so secret scanners can recognize one (§5.12).
+// serviceAccountTokenPrefix starts every service account token, so secret scanners can recognize one (docs/docs/security/service-accounts.md).
 const serviceAccountTokenPrefix = "hisar_sa1."
 
 var (
@@ -92,7 +92,7 @@ var (
 	ErrServiceAccountApprovalExpired = errors.New("nobody approved this sign-in in time; nothing was read. Start it again and approve it on one of the creator's devices")
 )
 
-// ServiceAccountSignInOptions are what a sign-in that waits for approval (§5.12) tells the approver and its caller.
+// ServiceAccountSignInOptions are what a sign-in that waits for approval (docs/docs/security/service-accounts.md) tells the approver and its caller.
 type ServiceAccountSignInOptions struct {
 	// Context is what the runner says about itself, such as its CI provider, repository and run.
 	Context string
@@ -390,7 +390,7 @@ func (s *Session) RevokeServiceAccountVault(ctx context.Context, serviceAccountI
 	return s.Client.RevokeServiceAccountVault(ctx, serviceAccountID, vaultID)
 }
 
-// RequireServiceAccountApproval turns approval on for every later sign-in; it cannot be turned off (§5.12).
+// RequireServiceAccountApproval turns approval on for every later sign-in; it cannot be turned off (docs/docs/security/service-accounts.md).
 func (s *Session) RequireServiceAccountApproval(ctx context.Context, serviceAccountID string) error {
 	return s.Client.RequireServiceAccountApproval(ctx, serviceAccountID)
 }

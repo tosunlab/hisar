@@ -207,14 +207,37 @@ final class AppModel: ObservableObject {
     )
     private let notificationCenter: NotificationScheduling
     private let registerForRemoteNotifications: @MainActor () -> Void
+    /// liveActivities holds the Lock Screen's waiting approvals (Live Activities) and their setting.
+    private(set) lazy var liveActivities = ApprovalActivityModel(
+        center: approvalActivityCenter, getBackend: { [weak self] in self?.backend }, isPreviewShown: isLiveActivityPreviewShown
+    )
+    private let approvalActivityCenter: ApprovalActivityCenter
+    private let isLiveActivityPreviewShown: @Sendable () async -> Bool
+    /// pendingLiveActivityAction is what a Live Activity asked for while Hisar was locked: the request's sheet (Approve)
+    /// or its denial (Deny), done once the next listing after unlocking shows the request.
+    private(set) var pendingLiveActivityAction: LiveActivityAction?
+
+    struct LiveActivityAction: Equatable {
+        enum Kind: Equatable {
+            case review
+            case deny
+        }
+
+        var requestID: String
+        var kind: Kind
+    }
 
     init(
         credentialIdentityStore: CredentialIdentityUpdating, getCurrentDate: @escaping () -> Date = Date.init,
         receiveExportedCredentials: @escaping @MainActor (UUID) async throws -> Data = { try await AppModel.importExportedCredentials(token: $0) },
         notificationCenter: NotificationScheduling = SystemNotificationCenter(),
         registerForRemoteNotifications: @escaping @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() },
-        checkAutoFillEnabled: @escaping @MainActor () async -> Bool = { await AutoFillSettings.checkIsEnabled() }
+        checkAutoFillEnabled: @escaping @MainActor () async -> Bool = { await AutoFillSettings.checkIsEnabled() },
+        approvalActivityCenter: ApprovalActivityCenter = NoApprovalActivityCenter(),
+        isLiveActivityPreviewShown: @escaping @Sendable () async -> Bool = ApprovalActivityModel.isSystemPreviewShown
     ) {
+        self.approvalActivityCenter = approvalActivityCenter
+        self.isLiveActivityPreviewShown = isLiveActivityPreviewShown
         self.credentialIdentityStore = credentialIdentityStore
         self.getCurrentDate = getCurrentDate
         self.receiveExportedCredentials = receiveExportedCredentials
@@ -245,6 +268,7 @@ final class AppModel: ObservableObject {
             isExactHostMatch = backend.isExactHostMatch()
             isWebsiteIconsEnabled = backend.isWebsiteIconsEnabled()
             theme = backend.getTheme()
+            liveActivities.start()
             applyStatus(backend.getStatus())
             clearIdentitiesWhenSignedOut()
             let firstRefresh = status.isUnlocked ? Task { await refreshAll() } : nil
@@ -324,6 +348,8 @@ final class AppModel: ObservableObject {
         status = newStatus
         if wasSignedIn && !newStatus.isSignedIn {
             settingsAfterUnlock = nil
+            pendingLiveActivityAction = nil
+            liveActivities.endAll()
             Task { await credentialIdentityStore.removeAllIdentity() }
         }
         switch newStatus.state {
@@ -1136,7 +1162,7 @@ final class AppModel: ObservableObject {
         count == 1 ? "1 item" : "\(count) items"
     }
 
-    // Organizations (§5.11). A change that fails leaves the server's sentence in errorMessage, which the screens show in an
+    // Organizations (docs/docs/security/organizations.md). A change that fails leaves the server's sentence in errorMessage, which the screens show in an
     // alert; changes that move access reload the vaults through the event stream, like any other remote change.
     @discardableResult
     func loadOrganizations() async -> Organizations? {
@@ -1869,7 +1895,39 @@ final class AppModel: ObservableObject {
         await perform(isBusyShown: false) { try $0.listAllDevice() }
     }
 
-    // MARK: Service accounts (§5.12)
+    // MARK: SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates)
+
+    /// Makes an SSH key a certificate authority with policy, or changes its policy, and returns the key.
+    func setSSHCertificateAuthority(vaultID: String, key: ItemDetail, policy: SSHCertificatePolicy) async -> ItemDetail? {
+        guard let saved = await perform({ try $0.setSSHCertificateAuthority(vaultID: vaultID, itemID: key.id, policy: policy) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: saved)
+        showNotice(key.certificateAuthority == nil ? "This key is now a certificate authority." : "Policy saved.")
+        return saved
+    }
+
+    /// Stops an SSH key issuing certificates; those it issued stay valid until they expire.
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let saved = await perform(onFailure: onFailure, { try $0.removeSSHCertificateAuthority(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: saved)
+        showNotice("This key is no longer a certificate authority.")
+        return saved
+    }
+
+    /// The certificate authorities of every vault the user can open, those they may issue with first.
+    func loadAllSSHCertificateAuthority() async -> [SSHCertificateAuthoritySummary]? {
+        await perform(isBusyShown: false) { try $0.listAllSSHCertificateAuthority() }
+    }
+
+    /// Issues a user certificate for an SSH key. Like editing an item, it is the user's own action in the unlocked app
+    /// and asks nothing more; the sheet shows what the certificate will say before the tap.
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) async -> IssuedSSHCertificate? {
+        guard let issued = await perform({ try $0.issueSSHCertificate(issue) }) else { return nil }
+        if issued.isSaved { storeItemSummary(vaultID: issue.keyVaultID, item: issued.key) }
+        showNotice("Certificate issued.")
+        return issued
+    }
+
+    // MARK: Service accounts (docs/docs/security/service-accounts.md)
 
     func loadAllServiceAccount() async -> [ServiceAccount]? {
         await perform(isBusyShown: false) { try $0.listAllServiceAccount() }
@@ -2244,6 +2302,7 @@ final class AppModel: ObservableObject {
             allAnnouncedApproval = []
             shownApprovalList = startedApprovalListCount
             presentedApproval = nil
+            liveActivities.endAll()
         }
         return true
     }
@@ -2328,6 +2387,60 @@ final class AppModel: ObservableObject {
         openAnnouncedApproval(listedIn: approvalList)
         closeSheetOfFinishedApproval()
         startApprovalExpiryCheck()
+        await liveActivities.sync(allPending: allPendingApproval)
+        await performLiveActivityAction()
+    }
+
+    // Live Activities: Approve opens the request's sheet and Deny denies it, once Hisar is unlocked and has listed it.
+
+    /// openApprovalLink handles hisar://approval/<request ID>, a Live Activity's Approve: the Approvals tab with that
+    /// request's sheet, where Face ID approves it as always. A locked Hisar shows it after the unlock.
+    func openApprovalLink(requestID: String) {
+        pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .review)
+        guard status.isUnlocked else { return }
+        Task { await refreshPendingApproval() }
+    }
+
+    /// denyFromLiveActivity is a Live Activity's Deny. A denial needs no Face ID but is signed with the account's key:
+    /// while Hisar is unlocked it denies at once, even from the background; a locked Hisar denies after the next unlock.
+    func denyFromLiveActivity(requestID: String) async -> ApprovalActivityActions.DenyOutcome {
+        guard status.isUnlocked, let backend else {
+            pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+            return .needsApp
+        }
+        do {
+            try await runInBackground { try backend.denyApproval(requestID: requestID) }
+        } catch {
+            guard Self.classifyApprovalError(describeError(error)) == .gone else {
+                pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+                return .needsApp
+            }
+        }
+        removeApproval(requestID: requestID)
+        liveActivities.end(requestID: requestID)
+        return .denied
+    }
+
+    /// takeLiveActivityDeny takes a Deny that came before the model started.
+    func takeLiveActivityDeny(requestID: String) {
+        pendingLiveActivityAction = LiveActivityAction(requestID: requestID, kind: .deny)
+    }
+
+    private func performLiveActivityAction() async {
+        guard let action = pendingLiveActivityAction, status.isUnlocked, approvalListState == .loaded else { return }
+        pendingLiveActivityAction = nil
+        guard let approval = allPendingApproval.first(where: { $0.requestID == action.requestID }) else {
+            liveActivities.end(requestID: action.requestID)
+            showNotice("The request is no longer waiting")
+            return
+        }
+        switch action.kind {
+        case .review:
+            selectedTab = .approvals
+            presentApproval(approval)
+        case .deny:
+            await deny(approval)
+        }
     }
 
     private func recordAnnouncedApproval(requestID: String) {
@@ -2376,6 +2489,7 @@ final class AppModel: ObservableObject {
     }
 
     private func removeApproval(requestID: String) {
+        liveActivities.end(requestID: requestID)
         allFinishedApprovalID.insert(requestID)
         approvalRememberChoices.removeValue(forKey: requestID)
         allPendingApproval.removeAll { $0.requestID == requestID }
@@ -2462,7 +2576,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// approvePendingApprovalWithSecurityKey confirms with an added security key instead of Face ID (design §5.4).
+    /// approvePendingApprovalWithSecurityKey confirms with an added security key instead of Face ID (docs/docs/security/accounts.md#approving-with-a-security-key).
     func approvePendingApprovalWithSecurityKey(isRemembered: Bool? = nil) async {
         guard let approval = presentedApproval, status.securityKeyApprovalReady else { return }
         if let isRemembered { setRememberChoice(isRemembered, for: approval) }

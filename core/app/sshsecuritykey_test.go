@@ -130,3 +130,18 @@ func TestImportSecurityKeySSHKeyFile(t *testing.T) {
 		t.Fatalf("the stored key is still encrypted: %v", err)
 	}
 }
+
+// TestSecurityKeySSHKeyCannotBeACertificateAuthority: Hisar signs certificates with the authority's private key, which a
+// security key SSH key keeps on the security key.
+func TestSecurityKeySSHKeyCannotBeACertificateAuthority(t *testing.T) {
+	keys := &fakeSSHSecurityKeys{device: sshkeytest.New()}
+	test := createUnlockedTestService(t, func(config *Config) { config.SecurityKeys = keys })
+	service := test.service
+	detail, err := service.CreateSecurityKeySSHKey(CreateSecurityKeySSHKeyRequest{VaultID: test.personalID, Title: "YubiKey", KeyType: "ed25519"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetSSHCertificateAuthority(test.personalID, detail.ID, SSHCertificatePolicy{DefaultPrincipals: []string{"alper"}}); err == nil {
+		t.Fatal("a security key SSH key became a certificate authority")
+	}
+}

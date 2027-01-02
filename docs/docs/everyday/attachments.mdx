@@ -1,0 +1,55 @@
+---
+title: "Attachments"
+description: "Attach encrypted files of up to 100 MB to any item, and open, save or remove them."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Attachments
+
+Keep files with an item, such as a recovery-code PDF, a licence file or a scanned document, encrypted like the rest of the item.
+
+## Limits
+
+- A file can be at most **100 MB**, and an item can have at most **64** files.
+- A vault's attachments share **1 GB** on the server.
+- People who can only read a vault can see and save its attachments, but not add or remove them.
+- **Duplicate** doesn't copy attachments, and [exports](../security/import-and-export.md#export) leave them out: keep your own copy of files you can't lose.
+
+The server knows each file's size and when it was added, not its name, type or contents.
+
+## Attach, open and remove
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Open the item. In its **Attachments** card, choose **Attach a file…**, or drop files on the card and confirm "Attach files?".
+2. To open one, choose its download button and pick where to save it. The saved file is readable only by you; **Show in Finder** (**Show in folder** on Linux) selects it.
+3. To remove one, choose **Remove attachment** and confirm.
+
+Uploads and downloads show their progress on the card.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open the item and tap **Attach a file…**, then **Choose file…** or **Choose photo…**.
+2. Tap a file to open it in Quick Look; its share button saves or sends it. Hisar deletes its temporary copy when Quick Look closes.
+3. To remove one, swipe left on it, tap **Remove** and confirm **Remove attachment**.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar attach "Bank" statement.pdf                 # --name renames it
+hisar attachments "Bank"                          # list them
+hisar attachment get "Bank" statement.pdf -o ~/Downloads/statement.pdf
+hisar attachment rm "Bank" statement.pdf
+```
+
+`attachment get` never writes over an existing file. Through the desktop app, `hisar attach` takes files of at most 8 MB; attach larger ones in the app or with `hisar --standalone`.
+
+</TabItem>
+</Tabs>
+
+Next: [Password health](./password-health.md).

@@ -13,7 +13,7 @@ func (hisar *Hisar) ListAllPendingApproval() (string, error) {
 		if !isServiceAccountApprovalListed {
 			return "[]", nil
 		}
-		// Service accounts' sign-ins still come through: no Mac is asking (§5.12). When they can't be listed (locked,
+		// Service accounts' sign-ins still come through: no Mac is asking (docs/docs/security/service-accounts.md). When they can't be listed (locked,
 		// signed out, offline), the list stays empty as it always was with approving turned off.
 		requests, err := hisar.service.ListServiceAccountApprovals()
 		if err != nil {
@@ -65,7 +65,7 @@ func (hisar *Hisar) ApproveApprovalWithPassword(requestID, password string, isRe
 }
 
 // ApproveApprovalWithSecurityKey asks an added security key instead of Face ID, then signs and sends the approval. The
-// key signs a challenge that names this request and core verifies it with the key's public key (design §5.4); the
+// key signs a challenge that names this request and core verifies it with the key's public key (docs/docs/security/accounts.md#approving-with-a-security-key); the
 // phone's own account keys still sign the answer. A cancelled check fails with the security-key-cancelled code.
 func (hisar *Hisar) ApproveApprovalWithSecurityKey(requestID string, isRemembered bool) error {
 	if !hisar.IsMacApprovalAllowed() && !hisar.isServiceAccountApproval(requestID) {

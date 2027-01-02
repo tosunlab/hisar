@@ -175,7 +175,7 @@ func (access accountVaultAccess) isDeletedWithAccount() bool {
 	return access.role == "owner" && !access.hasOtherOwner
 }
 
-// accountMembership is an organization the account is a member of, as its deletion changes it (§5.11).
+// accountMembership is an organization the account is a member of, as its deletion changes it (docs/docs/security/organizations.md).
 type accountMembership struct {
 	organizationID   string
 	name             string
@@ -408,12 +408,12 @@ func (s *Store) DeleteAccount(ctx context.Context, accountID string, tokenHash, 
 
 // deleteAccount runs the deletion steps after lockAccount locked the account row and returned its email and name.
 // Vaults with another owner stay with them; only this account's access is removed, and an organization vault it held a
-// key to is marked for rotation, as after a team removal (§5.11). In its organizations the remaining member who joined
+// key to is marked for rotation, as after a team removal (docs/docs/security/organizations.md). In its organizations the remaining member who joined
 // earliest becomes admin after their last admin, and an organization left without members is deleted.
 func (s *Store) deleteAccount(ctx context.Context, accountID, planVersion string, lockAccount func(transaction pgx.Tx) (email, name string, err error)) (*DeletedAccount, error) {
 	deleted := &DeletedAccount{}
 	err := s.runInTransaction(ctx, func(transaction pgx.Tx) error {
-		// Organizations are locked before the account, in ID order, like every other change to them (§5.11).
+		// Organizations are locked before the account, in ID order, like every other change to them (docs/docs/security/organizations.md).
 		if _, err := transaction.Exec(ctx, `
 		SELECT 1 FROM organizations o JOIN organization_members m ON m.organization_id = o.id
 		WHERE m.account_id = $1 ORDER BY o.id FOR UPDATE OF o`, accountID); err != nil {

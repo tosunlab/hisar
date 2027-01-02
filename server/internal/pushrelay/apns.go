@@ -132,7 +132,70 @@ func apnsPayload(kind apitypes.PushKind, payload string) []byte {
 	return encoded
 }
 
+// ApprovalActivityAttributesType is the Swift type of the approval Live Activity's attributes
+// (mobile/ios/Shared/LiveActivity/ApprovalActivityAttributes.swift), which a push-to-start names.
+const ApprovalActivityAttributesType = "ApprovalActivityAttributes"
+
+// liveActivityEndLinger is how long an ended activity stays on the Lock Screen, showing that the request closed.
+const liveActivityEndLinger = 5 * time.Second
+
+// liveActivityPayload is the ActivityKit push for an approval: its content-state has only the expiry, in seconds since
+// 1970, and its attributes only the request ID; the phone writes every sentence. A start alerts with the app's own
+// localized sentence and no sound: the approval's own notification already rang. It goes stale at the expiry, when the
+// phone shows it expired.
+func liveActivityPayload(push apitypes.RelayLiveActivityRequest, now time.Time) []byte {
+	aps := map[string]any{
+		"timestamp":     now.Unix(),
+		"event":         string(push.Event),
+		"content-state": map[string]any{"expiresAt": float64(push.ExpiresAt.UnixMilli()) / 1000},
+	}
+	switch push.Event {
+	case apitypes.LiveActivityStart:
+		aps["attributes-type"] = ApprovalActivityAttributesType
+		aps["attributes"] = map[string]string{"requestId": push.RequestID}
+		aps["alert"] = map[string]any{
+			"title": map[string]string{"loc-key": "liveactivity.approval.title"},
+			"body":  map[string]string{"loc-key": "liveactivity.approval.body"},
+		}
+		aps["stale-date"] = push.ExpiresAt.Unix()
+		// Asks iOS for the new activity's own token, which the app registers so the server can end it.
+		aps["input-push-token"] = 1
+	case apitypes.LiveActivityEnd:
+		aps["dismissal-date"] = now.Add(liveActivityEndLinger).Unix()
+	}
+	encoded, _ := json.Marshal(map[string]any{"aps": aps})
+	return encoded
+}
+
+// SendLiveActivity sends an approval Live Activity push: push type liveactivity, to the app's liveactivity topic, at
+// high priority, since a start and an end are the only two pushes an activity gets. A start expires with its request;
+// an end is kept for the hour after, so a phone that was offline still clears its Lock Screen.
+func (sender *APNsSender) SendLiveActivity(ctx context.Context, platform apitypes.PushPlatform, token string, push apitypes.RelayLiveActivityRequest) error {
+	now := sender.config.Now()
+	expiration := push.ExpiresAt
+	if push.Event == apitypes.LiveActivityEnd {
+		expiration = now.Add(time.Hour)
+	}
+	return sender.post(ctx, platform, token, liveActivityPayload(push, now), map[string]string{
+		"apns-topic":      sender.config.Topic + ".push-type.liveactivity",
+		"apns-push-type":  "liveactivity",
+		"apns-priority":   "10",
+		"apns-expiration": strconv.FormatInt(expiration.Unix(), 10),
+	})
+}
+
 func (sender *APNsSender) Send(ctx context.Context, platform apitypes.PushPlatform, token string, kind apitypes.PushKind, payload string) error {
+	return sender.post(ctx, platform, token, apnsPayload(kind, payload), map[string]string{
+		"apns-topic":       sender.config.Topic,
+		"apns-push-type":   "alert",
+		"apns-priority":    "10",
+		"apns-collapse-id": string(kind),
+		"apns-expiration":  strconv.FormatInt(sender.config.Now().Add(kind.GetTimeToLive()).Unix(), 10),
+	})
+}
+
+// post sends one push to APNs with its headers and the provider token.
+func (sender *APNsSender) post(ctx context.Context, platform apitypes.PushPlatform, token string, body []byte, allHeader map[string]string) error {
 	baseURL := sender.config.BaseURL
 	if platform == apitypes.PushPlatformAPNsSandbox {
 		baseURL = sender.config.SandboxBaseURL
@@ -141,16 +204,14 @@ func (sender *APNsSender) Send(ctx context.Context, platform apitypes.PushPlatfo
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/3/device/"+token, bytes.NewReader(apnsPayload(kind, payload)))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/3/device/"+token, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	request.Header.Set("authorization", "bearer "+providerToken)
-	request.Header.Set("apns-topic", sender.config.Topic)
-	request.Header.Set("apns-push-type", "alert")
-	request.Header.Set("apns-priority", "10")
-	request.Header.Set("apns-collapse-id", string(kind))
-	request.Header.Set("apns-expiration", strconv.FormatInt(sender.config.Now().Add(kind.GetTimeToLive()).Unix(), 10))
+	for name, value := range allHeader {
+		request.Header.Set(name, value)
+	}
 	response, err := sender.config.Client.Do(request)
 	if err != nil {
 		return err

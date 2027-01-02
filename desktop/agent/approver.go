@@ -78,7 +78,7 @@ const (
 	ApprovalMethodEither      = "either"
 )
 
-// SecurityKeyConfirmer confirms approvals with a security key touch (design §5.4): GetApprovalMethod is the Settings
+// SecurityKeyConfirmer confirms approvals with a security key touch (docs/docs/security/accounts.md#approving-with-a-security-key): GetApprovalMethod is the Settings
 // choice in effect ("" for Touch ID, the fingerprint or the dialog), IsSecurityKeyApprovalReady whether an added key can
 // approve now (while locked, only when the same touch can unlock). ConfirmWithSecurityKey asks a connected key to sign
 // the approval of requestID described as description, verifies it, and unlocks a locked Hisar with the same touch;
@@ -152,7 +152,7 @@ type ApprovalEvent struct {
 	IsSecurityKeyApproval bool `json:"isSecurityKeyApproval"`
 	IsSecurityKeyOffered  bool `json:"isSecurityKeyOffered"`
 	// IsSecurityKeySSHKey: the request is for a security key SSH key, which the key must sign after the approval, and
-	// IsSecurityKeyPINRequired that it asks for its PIN too (design §9.6). A notice of Kind ApprovalKindSecurityKeySSH
+	// IsSecurityKeyPINRequired that it asks for its PIN too (docs/docs/security/ssh-agent.md#security-key-ssh-keys). A notice of Kind ApprovalKindSecurityKeySSH
 	// then shows SecurityKeyStep: "pin" asks for the key's PIN, "touch" to touch the key, "connect" to plug it in.
 	IsSecurityKeySSHKey      bool   `json:"isSecurityKeySSHKey,omitempty"`
 	IsSecurityKeyPINRequired bool   `json:"isSecurityKeyPINRequired,omitempty"`

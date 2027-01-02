@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/tryhisar/hisar/core/approval"
 	"github.com/tryhisar/hisar/core/clisocket"
+	"github.com/tryhisar/hisar/core/sshcert"
 )
 
 const (
@@ -41,6 +43,9 @@ func (approver *Approver) buildCommandLineEvent(requestID string, request clisoc
 	}
 	if request.ServiceAccount != nil {
 		applyServiceAccount(&event, request.ServiceAccount)
+	}
+	if request.SSHCertificate != nil {
+		applySSHCertificate(&event, request.SSHCertificate)
 	}
 	if request.Export != nil {
 		event.Action = "export all your vaults"
@@ -83,7 +88,7 @@ func applyShareLink(event *ApprovalEvent, shareLink *clisocket.ShareLinkDescript
 	event.Warning = shareLinkWarning
 }
 
-// applyServiceAccount says what a service account creation or grant lets its token read without the user (§5.12), in
+// applyServiceAccount says what a service account creation or grant lets its token read without the user (docs/docs/security/service-accounts.md), in
 // the purpose sentence and the warning, which every phone shows, older ones included.
 func applyServiceAccount(event *ApprovalEvent, serviceAccount *clisocket.ServiceAccountDescription) {
 	name := truncateText(serviceAccount.Name, maximumSecretNameCount)
@@ -99,6 +104,71 @@ func applyServiceAccount(event *ApprovalEvent, serviceAccount *clisocket.Service
 	vaultName := truncateText(serviceAccount.VaultName, maximumSecretNameCount)
 	event.Action = fmt.Sprintf("give the service account “%s” the vault “%s”", name, vaultName)
 	event.Warning = fmt.Sprintf("Its token can then read %s without you until it expires or is deleted. %s", vaultName, approvalSentence)
+}
+
+// applySSHCertificate says what a certificate about to be signed lets its key do (docs/docs/security/ssh-agent.md#ssh-certificates): the purpose names the key, the
+// principals, the validity and the authority; the detail line its restrictions, and the warning that it can't be taken
+// back before it expires. The phone shows all three, older phones included.
+func applySSHCertificate(event *ApprovalEvent, certificate *clisocket.SSHCertificateDescription) {
+	authority := truncateText(certificate.AuthorityTitle, maximumSecretNameCount)
+	principals := describePrincipals(certificate.Principals)
+	validity := sshcert.FormatValidity(certificate.Validity)
+	if certificate.IsHost {
+		event.Action = fmt.Sprintf("issue a host certificate for %s, valid for %s, signed by “%s”", principals, validity, authority)
+		event.CommandLine = "Host key " + certificate.HostFingerprint
+		event.Warning = fmt.Sprintf("Computers that trust “%s” will accept this host key as %s until the certificate expires.", authority, principals)
+		return
+	}
+	event.Action = fmt.Sprintf("issue a certificate for “%s” as %s, valid for %s, signed by “%s”",
+		truncateText(certificate.KeyTitle, maximumSecretNameCount), principals, validity, authority)
+	event.CommandLine = describeCertificateRestrictions(certificate)
+	event.Warning = fmt.Sprintf("This key can then sign in as %s on every server that trusts “%s”, until the certificate expires; it can't be taken back sooner.", principals, authority)
+}
+
+// describePrincipals lists at most 4 principals: "alper", "alper and deploy", "a, b, c, d and 2 more".
+func describePrincipals(principals []string) string {
+	shown := principals
+	if len(shown) > 4 {
+		shown = shown[:4]
+	}
+	truncated := make([]string, 0, len(shown))
+	for _, principal := range shown {
+		truncated = append(truncated, truncateText(principal, maximumSecretNameCount))
+	}
+	if more := len(principals) - len(shown); more > 0 {
+		return strings.Join(truncated, ", ") + fmt.Sprintf(" and %d more", more)
+	}
+	if len(truncated) <= 1 {
+		return strings.Join(truncated, "")
+	}
+	return strings.Join(truncated[:len(truncated)-1], ", ") + " and " + truncated[len(truncated)-1]
+}
+
+var certificateExtensionNames = map[string]string{
+	sshcert.ExtensionPTY: "terminal", sshcert.ExtensionPortForwarding: "port forwarding", sshcert.ExtensionAgentForwarding: "agent forwarding",
+	sshcert.ExtensionX11Forwarding: "X11 forwarding", sshcert.ExtensionUserRC: "~/.ssh/rc",
+}
+
+// describeCertificateRestrictions is the dialog's detail line: what the certificate allows, where from, and the one
+// command it runs.
+func describeCertificateRestrictions(certificate *clisocket.SSHCertificateDescription) string {
+	allowed := []string{}
+	for _, extension := range sshcert.ListExtensions() {
+		if slices.Contains(certificate.Extensions, extension) {
+			allowed = append(allowed, certificateExtensionNames[extension])
+		}
+	}
+	parts := []string{"No terminal or forwarding"}
+	if len(allowed) > 0 {
+		parts = []string{"Allows " + strings.Join(allowed, ", ")}
+	}
+	if len(certificate.SourceAddresses) > 0 {
+		parts = append(parts, "Only from "+strings.Join(certificate.SourceAddresses, ", "))
+	}
+	if certificate.ForceCommand != "" {
+		parts = append(parts, "Runs only "+truncateText(certificate.ForceCommand, 80))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func describeDays(days int) string {

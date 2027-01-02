@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/tryhisar/hisar/core/agentharness"
+	"github.com/tryhisar/hisar/core/sshcert"
 	"github.com/tryhisar/hisar/core/sshkey"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -42,13 +43,16 @@ type Key struct {
 	VaultID       string
 	Title         string
 	PrivateKeyPEM []byte
+	// Certificates are the OpenSSH certificates issued for the key (docs/docs/security/ssh-agent.md#ssh-certificates), in the authorized_keys format; the agent
+	// offers each one that is current as an identity of its own, before the plain key.
+	Certificates []string
 }
 
 type KeySource interface {
 	ListKeys(ctx context.Context) ([]Key, error)
 }
 
-// SecurityKeySigner signs with a security key SSH key (design §9.6): it asks a connected security key for an assertion
+// SecurityKeySigner signs with a security key SSH key (docs/docs/security/ssh-agent.md#security-key-ssh-keys): it asks a connected security key for an assertion
 // over the data (OpenSSH's PROTOCOL.u2f), which waits for the touch and, for a verify-required key, the key's PIN, and
 // returns the sk- signature. It runs only after the approval allowed the signature; the agent checks what it returns.
 type SecurityKeySigner interface {
@@ -270,6 +274,12 @@ func (s *Server) remember(request ApprovalRequest, epoch uint64) {
 	s.approvedAt[cacheKey] = s.getNow()
 }
 
+func (s *Server) now() time.Time {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.getNow()
+}
+
 func (s *Server) getApprovalEpoch() uint64 {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -345,10 +355,13 @@ type resolvedKey struct {
 	publicKey   ssh.PublicKey
 	signer      ssh.Signer
 	securityKey *sshkey.SecurityKey
+	// certificates are the key's current certificates, newest first.
+	certificates []*ssh.Certificate
 }
 
-// resolveKey reads a stored key; a key this version cannot read is skipped, as a newer app's key type would be.
-func resolveKey(key Key) (resolvedKey, bool) {
+// resolveKey reads a stored key and its current certificates; a key this version cannot read is skipped, as a newer
+// app's key type would be.
+func resolveKey(key Key, now time.Time) (resolvedKey, bool) {
 	if sshkey.IsSecurityKeyFile(key.PrivateKeyPEM) {
 		securityKey, err := sshkey.ParseSecurityKey(key.PrivateKeyPEM)
 		if err != nil {
@@ -358,13 +371,16 @@ func resolveKey(key Key) (resolvedKey, bool) {
 		if err != nil {
 			return resolvedKey{}, false
 		}
-		return resolvedKey{key: key, publicKey: publicKey, securityKey: securityKey}, true
+		certificates := sshcert.FilterCurrentCertificates(publicKey, key.Certificates, now)
+		return resolvedKey{key: key, publicKey: publicKey, securityKey: securityKey, certificates: certificates}, true
 	}
 	signer, err := sshkey.ParseKeyMaterial(key.PrivateKeyPEM)
 	if err != nil {
 		return resolvedKey{}, false
 	}
-	return resolvedKey{key: key, publicKey: signer.PublicKey(), signer: signer}, true
+	publicKey := signer.PublicKey()
+	certificates := sshcert.FilterCurrentCertificates(publicKey, key.Certificates, now)
+	return resolvedKey{key: key, publicKey: publicKey, signer: signer, certificates: certificates}, true
 }
 
 // listResolvedKeys lists the keys the key source offers this connection; an agent session that gets none is told once
@@ -376,7 +392,7 @@ func (connection *connectionAgent) listResolvedKeys() ([]resolvedKey, error) {
 	}
 	resolvedKeys := make([]resolvedKey, 0, len(keys))
 	for _, key := range keys {
-		if resolved, isResolved := resolveKey(key); isResolved {
+		if resolved, isResolved := resolveKey(key, connection.server.now()); isResolved {
 			resolvedKeys = append(resolvedKeys, resolved)
 		}
 	}
@@ -450,6 +466,15 @@ func (connection *connectionAgent) List() ([]*agent.Key, error) {
 	}
 	agentKeys := make([]*agent.Key, 0, len(resolvedKeys))
 	for _, resolved := range resolvedKeys {
+		// A server that trusts the authority takes the certificate at the first try, so it comes before the plain key:
+		// servers allow only a few attempts (MaxAuthTries).
+		for _, certificate := range resolved.certificates {
+			agentKeys = append(agentKeys, &agent.Key{
+				Format:  certificate.Type(),
+				Blob:    certificate.Marshal(),
+				Comment: resolved.key.Title + " (certificate)",
+			})
+		}
 		publicKey := resolved.publicKey
 		agentKeys = append(agentKeys, &agent.Key{
 			Format:  publicKey.Type(),
@@ -467,7 +492,15 @@ func (connection *connectionAgent) Sign(publicKey ssh.PublicKey, data []byte) (*
 func (connection *connectionAgent) SignWithFlags(publicKey ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	request := connection.buildRequest()
 	epoch := connection.server.getApprovalEpoch()
-	request.Fingerprint = ssh.FingerprintSHA256(publicKey)
+	// A certificate signs with its key, so the approval names and remembers the key itself.
+	// The agent protocol hands over the blob (an *agent.Key), so it is parsed to tell a certificate apart.
+	fingerprintKey := publicKey
+	if parsed, err := ssh.ParsePublicKey(publicKey.Marshal()); err == nil {
+		if certificate, isCertificate := parsed.(*ssh.Certificate); isCertificate {
+			fingerprintKey = certificate.Key
+		}
+	}
+	request.Fingerprint = ssh.FingerprintSHA256(fingerprintKey)
 	request.SignatureNamespace, _ = parseSignatureNamespace(data)
 	if err := connection.checkSessionBinding(data); err != nil {
 		return nil, err
@@ -476,14 +509,7 @@ func (connection *connectionAgent) SignWithFlags(publicKey ssh.PublicKey, data [
 	if err != nil {
 		return nil, err
 	}
-	wantedBlob := publicKey.Marshal()
-	var match *resolvedKey
-	for index := range resolvedKeys {
-		if bytes.Equal(resolvedKeys[index].publicKey.Marshal(), wantedBlob) {
-			match = &resolvedKeys[index]
-			break
-		}
-	}
+	match := findResolvedKey(resolvedKeys, publicKey)
 	if match == nil {
 		return nil, ErrKeyNotFound
 	}
@@ -538,6 +564,24 @@ func (connection *connectionAgent) signWithSecurityKey(match resolvedKey, data [
 		return nil, errors.New("sshagent: the security key's signature does not verify")
 	}
 	return signature, nil
+}
+
+// findResolvedKey finds the key publicKey names: its plain public key, or one of its current certificates, for which the
+// key's own private key (or security key) signs. An expired certificate names no key.
+func findResolvedKey(resolvedKeys []resolvedKey, publicKey ssh.PublicKey) *resolvedKey {
+	wantedBlob := publicKey.Marshal()
+	for index := range resolvedKeys {
+		resolved := &resolvedKeys[index]
+		if bytes.Equal(resolved.publicKey.Marshal(), wantedBlob) {
+			return resolved
+		}
+		for _, certificate := range resolved.certificates {
+			if bytes.Equal(certificate.Marshal(), wantedBlob) {
+				return resolved
+			}
+		}
+	}
+	return nil
 }
 
 // parseSignatureNamespace reads the namespace of SSHSIG data, which ssh-keygen -Y sign asks the agent to sign.

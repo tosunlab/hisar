@@ -16,7 +16,7 @@ type fakeAttachment struct {
 	chunks map[int64][]byte
 }
 
-// addAttachmentRoutes plays the server's attachment routes (§8.2), without roles or budgets.
+// addAttachmentRoutes plays the server's attachment routes (docs/docs/security/server.md#api), without roles or budgets.
 func (server *fakeAPIServer) addAttachmentRoutes(mux *http.ServeMux) {
 	find := func(writer http.ResponseWriter, request *http.Request) *fakeAttachment {
 		attachment := server.attachmentsByID[request.PathValue("attachmentID")]

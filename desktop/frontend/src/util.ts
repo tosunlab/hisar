@@ -573,7 +573,7 @@ export function formatKeyType(keyType: string): string {
   return allKeyTypeLabel[keyType] ?? keyType;
 }
 
-// isSecurityKeySSHKeyType: the key lives on a FIDO2 security key (ssh-keygen -t ed25519-sk or ecdsa-sk), design §9.6.
+// isSecurityKeySSHKeyType: the key lives on a FIDO2 security key (ssh-keygen -t ed25519-sk or ecdsa-sk), docs/docs/security/ssh-agent.md#security-key-ssh-keys.
 export function isSecurityKeySSHKeyType(keyType: string): boolean {
   return keyType.startsWith("sk-");
 }

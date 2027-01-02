@@ -31,7 +31,7 @@ var (
 )
 
 // UploadAttachment seals size bytes read from content in chunks under a new K_file and uploads them for the item, which
-// must be live on the server (§4.6). It returns the attachment for the item's details; until the item is saved with it,
+// must be live on the server (docs/docs/security/items.md#attachments). It returns the attachment for the item's details; until the item is saved with it,
 // nobody can read it. On failure it deletes what it uploaded.
 func (s *Session) UploadAttachment(ctx context.Context, vault *Vault, itemID, name string, size int64, content io.Reader) (item.Attachment, error) {
 	name, err := item.NormalizeAttachmentName(name)

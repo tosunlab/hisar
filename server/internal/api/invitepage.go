@@ -136,12 +136,12 @@ func (s *Server) sendInvitePage(c fiber.Ctx) error {
 			case strings.Contains(userAgent, "iPhone"):
 				data.PhoneInstallation = invitePagePhoneInstallation{
 					Label: "iPhone build instructions",
-					URL:   project.GitHubURL + "/blob/main/docs/docs/apps/ios.md",
+					URL:   "https://docs.tryhisar.com/contribute/build-from-source/#iphone",
 				}
 			case strings.Contains(userAgent, "Android"):
 				data.PhoneInstallation = invitePagePhoneInstallation{
 					Label: "Android build instructions",
-					URL:   project.GitHubURL + "/blob/main/docs/docs/apps/mobile.md",
+					URL:   project.GitHubURL + "/blob/main/CLAUDE.md#commands",
 				}
 			}
 		case !errors.Is(err, service.ErrNotFound):

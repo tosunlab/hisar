@@ -93,7 +93,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       baseRef: ""
-      # Only the jobs that test what this app is built from; a server release does not wait on the Android emulators.
+      # Only the jobs that test what this app is built from; a server release does not wait on the desktop builds.
       releaseApp: ${{ inputs.app }}
 
   macos:

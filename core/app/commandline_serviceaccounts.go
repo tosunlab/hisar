@@ -9,7 +9,7 @@ import (
 	"github.com/tryhisar/hisar/core/session"
 )
 
-// answerServiceAccountRequest answers the requests of FeatureServiceAccounts (§5.12); isHandled is false for every other
+// answerServiceAccountRequest answers the requests of FeatureServiceAccounts (docs/docs/security/service-accounts.md); isHandled is false for every other
 // type. These are methods of the bridge, not of Service, so the UI has no binding that hands out a token.
 func (bridge *CommandLineBridge) answerServiceAccountRequest(request *cliprotocol.Request) (result any, isHandled bool, err error) {
 	s := bridge.service

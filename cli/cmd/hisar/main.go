@@ -78,6 +78,7 @@ var commands = []command{
 	{name: "emergency-kit", argumentUsage: "[-o file]", summary: "save your Emergency Kit PDF (sign-in address, email, Secret Key)", run: runEmergencyKit, appAlternative: "save it in the Hisar app under Settings → Security → Emergency Kit"},
 	{name: "devices", summary: "list your signed-in devices", withBackend: runListDevices},
 	{name: "revoke-device", argumentUsage: "<id>", summary: "sign out a device", withBackend: runRevokeDevice},
+	{name: "ssh", argumentUsage: "ca|cert|host-cert <action>", summary: "run SSH certificate authorities in your vaults: servers trust the authority, and you issue short-lived certificates for your keys, asked in the app each time (" + sshUsage + ")", withBackend: runSSH},
 	{name: "service-account", argumentUsage: "<action> [arguments]", summary: "create, list, grant, revoke, require approval for or delete service accounts, whose token lets CI read vaults (" + serviceAccountUsage + ")", withBackend: runServiceAccount},
 }
 

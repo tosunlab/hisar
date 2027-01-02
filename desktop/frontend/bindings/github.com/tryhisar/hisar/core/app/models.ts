@@ -423,6 +423,16 @@ export interface InviteLink {
 }
 
 /**
+ * IssuedSSHCertificate is a new certificate and the key item it was saved on; IsSaved is false when the key's vault is
+ * one the user may not edit, so only this answer holds the certificate.
+ */
+export interface IssuedSSHCertificate {
+    "certificate": ItemSSHCertificate;
+    "isSaved": boolean;
+    "key": ItemDetail;
+}
+
+/**
  * ItemAPICredential is an API key; the secret is concealed. ExpiryWarning says when the expiry has passed.
  */
 export interface ItemAPICredential {
@@ -607,6 +617,14 @@ export interface ItemDetail {
      * category's icon or the initials.
      */
     "icon"?: ItemIcon | null;
+
+    /**
+     * CertificateAuthority is set for an SSH key that is a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates), whose policy is stored as named
+     * custom fields; SSHCertificates are an SSH key's current certificates, stored as custom fields too. Fields then
+     * holds only the others.
+     */
+    "certificateAuthority"?: ItemSSHCertificateAuthority | null;
+    "sshCertificates"?: ItemSSHCertificate[] | null;
 }
 
 export interface ItemField {
@@ -665,6 +683,41 @@ export interface ItemPasskey {
     "userName": string;
     "userDisplayName": string;
     "createdAt": string;
+}
+
+/**
+ * ItemSSHCertificate is a certificate as the apps show it. Serial is decimal (JavaScript cannot hold 64 bits); times are
+ * RFC 3339. AuthorityTitle names the certificate authority when this account can see it.
+ */
+export interface ItemSSHCertificate {
+    "text": string;
+    "type": string;
+    "keyId": string;
+    "serial": string;
+    "principals": string[] | null;
+    "validAfter": string;
+    "validBefore": string;
+    "extensions": string[] | null;
+    "forceCommand"?: string;
+    "sourceAddresses"?: string[] | null;
+    "keyFingerprint": string;
+    "authorityFingerprint": string;
+    "authorityTitle"?: string;
+}
+
+/**
+ * ItemSSHCertificateAuthority is what an SSH key that is a certificate authority shows: its policy, or PolicyError when
+ * the stored policy does not read, and the lines servers and clients trust it with.
+ */
+export interface ItemSSHCertificateAuthority {
+    "policy": SSHCertificatePolicy;
+    "policyError"?: string;
+
+    /**
+     * TrustedUserCAKeysLine goes into the file sshd_config's TrustedUserCAKeys names; KnownHostsLine into known_hosts.
+     */
+    "trustedUserCAKeysLine": string;
+    "knownHostsLine": string;
 }
 
 /**
@@ -915,7 +968,7 @@ export interface PhoneApprovalRequest {
     "context"?: string;
 
     /**
-     * ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, §5.12): the
+     * ServiceAccountName and VaultNames are set for a service account's sign-in (kind service-account, docs/docs/security/service-accounts.md): the
      * name this account gave it and the vaults the sign-in would read, as this device names them.
      */
     "serviceAccountName"?: string;
@@ -973,6 +1026,58 @@ export interface RevealedSecretKey {
     "secretKey": string;
     "qrPayload": string;
     "qrCode": string;
+}
+
+/**
+ * SSHCertificateAuthoritySummary is one certificate authority the user can see; CanIssue says whether they may edit its
+ * vault, which issuing needs.
+ */
+export interface SSHCertificateAuthoritySummary {
+    "vaultId": string;
+    "vaultName": string;
+    "itemId": string;
+    "title": string;
+    "fingerprint": string;
+    "keyType": string;
+    "policy": SSHCertificatePolicy;
+    "policyError"?: string;
+    "canIssue": boolean;
+
+    /**
+     * TrustedUserCAKeysLine and KnownHostsLine are the authority's trust lines, as on its item.
+     */
+    "trustedUserCAKeysLine": string;
+    "knownHostsLine": string;
+}
+
+/**
+ * SSHCertificateIssue asks for a user certificate for the key item with the authority item. Empty Principals are the
+ * policy's defaults, 0 seconds its default validity, nil Extensions its extensions.
+ */
+export interface SSHCertificateIssue {
+    "authorityVaultId": string;
+    "authorityItemId": string;
+    "keyVaultId": string;
+    "keyItemId": string;
+    "principals": string[] | null;
+    "validitySeconds": number;
+    "extensions": string[] | null;
+    "forceCommand": string;
+    "sourceAddresses": string[] | null;
+}
+
+/**
+ * SSHCertificatePolicy is a certificate authority's policy (docs/docs/security/ssh-agent.md#ssh-certificates) as the UI edits it; validities are in seconds, and
+ * nil Extensions are the defaults.
+ */
+export interface SSHCertificatePolicy {
+    "defaultPrincipals": string[] | null;
+    "allowedPrincipals": string[] | null;
+    "defaultValiditySeconds": number;
+    "maximumValiditySeconds": number;
+    "extensions": string[] | null;
+    "forceCommand": string;
+    "sourceAddresses": string[] | null;
 }
 
 /**
@@ -1206,7 +1311,7 @@ export interface Status {
     "securityKeyReady": boolean;
 
     /**
-     * SecurityKeyApprovalReady: an added security key can approve requests now (§5.4, Approving with a security key).
+     * SecurityKeyApprovalReady: an added security key can approve requests now (docs/docs/security/accounts.md#approving-with-a-security-key).
      */
     "securityKeyApprovalReady": boolean;
 

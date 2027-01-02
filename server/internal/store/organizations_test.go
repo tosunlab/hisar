@@ -109,7 +109,7 @@ func TestReconcileGivesTheStrongestTeamRole(t *testing.T) {
 	}
 }
 
-// Item writes change no access, so they lock only their vault (§5.11): a write held open in one vault of an organization
+// Item writes change no access, so they lock only their vault (docs/docs/security/organizations.md): a write held open in one vault of an organization
 // does not hold up a write to another of its vaults.
 func TestItemWritesToOrganizationVaultsRunConcurrently(t *testing.T) {
 	database := createTestStore(t)

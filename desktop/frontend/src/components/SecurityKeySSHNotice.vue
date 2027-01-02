@@ -4,7 +4,7 @@ import { api, type ApprovalEvent } from "../api";
 import { approvalStore } from "../approval";
 import AppIcon from "./AppIcon.vue";
 
-// The approval window's notice while a security key SSH key signs (design §9.6): after the approval, or when a remembered
+// The approval window's notice while a security key SSH key signs (docs/docs/security/ssh-agent.md#security-key-ssh-keys): after the approval, or when a remembered
 // approval covered the request, the security key needs its PIN, a touch, or to be plugged in. Cancel ends the signature.
 const props = defineProps<{ approval: ApprovalEvent }>();
 const emit = defineEmits<{ deny: [] }>();

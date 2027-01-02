@@ -14,7 +14,7 @@ import (
 )
 
 // registerServiceAccountRoutes adds the routes people manage service accounts with, behind requireSession, and the
-// routes service accounts read with, behind requireServiceAccountSession, which no other route accepts (§5.12).
+// routes service accounts read with, behind requireServiceAccountSession, which no other route accepts (docs/docs/security/service-accounts.md).
 func (s *Server) registerServiceAccountRoutes(apiGroup fiber.Router) {
 	apiGroup.Post("/service-accounts", s.requireSession, s.handleCreateServiceAccount)
 	apiGroup.Get("/service-accounts", s.requireSession, s.handleListServiceAccounts)

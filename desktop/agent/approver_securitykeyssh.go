@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ApprovalKindSecurityKeySSH is the notice the approval window shows while a security key SSH key signs (design §9.6):
+// ApprovalKindSecurityKeySSH is the notice the approval window shows while a security key SSH key signs (docs/docs/security/ssh-agent.md#security-key-ssh-keys):
 // after the approval, or when a remembered approval covered the request, the key waits for its PIN, a touch, or to be
 // plugged in. Deny cancels it.
 const ApprovalKindSecurityKeySSH = "security-key-ssh"

@@ -97,7 +97,7 @@ type header struct {
 func ConvertVault(vaultID, name, vaultType string, items []item.Item) Vault {
 	vault := Vault{ID: vaultID, Name: name, Type: vaultType, Items: make([]Item, 0, len(items))}
 	for _, vaultItem := range items {
-		// Attachments are not exported (§9.11): their keys would name files that stay on the server.
+		// Attachments are not exported (docs/docs/security/import-and-export.md#export): their keys would name files that stay on the server.
 		details := vaultItem.Details
 		details.Attachments = nil
 		vault.Items = append(vault.Items, Item{ID: vaultItem.ID, Overview: vaultItem.Overview, Details: details})

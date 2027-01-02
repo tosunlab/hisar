@@ -3,7 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { allTestVault, createApiMock, createSSHKeyItem, createStatus } from "../testing";
 import type { ApprovalEvent } from "../api";
 
-// Security key SSH keys (design §9.6): made on the connected key from New SSH key, shown as on the key, and signed after
+// Security key SSH keys (docs/docs/security/ssh-agent.md#security-key-ssh-keys): made on the connected key from New SSH key, shown as on the key, and signed after
 // the approval with a touch (and PIN) the approval window asks for.
 const apiMock = vi.hoisted(() => ({ current: {} as ReturnType<typeof createApiMock> }));
 const eventListener = vi.hoisted(() => ({ allByName: {} as Record<string, (event: { data: unknown }) => void> }));

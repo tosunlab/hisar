@@ -14,8 +14,13 @@ struct ItemDetailView: View {
     @State private var passkeyToDelete: ItemPasskey?
     @State private var actionErrorMessage: String?
     @State private var isMoveShown = false
+    @State private var sshCertificateSheet: SSHCertificateSheet?
+    @State private var isAuthorityRemovalShown = false
+    /// previewItem and previewVault, set only by the debug screenshot preview, replace loading.
+    var previewItem: ItemDetail? = nil
+    var previewVault: VaultSummary? = nil
 
-    private var vault: VaultSummary? { model.findVault(vaultID: vaultID) }
+    private var vault: VaultSummary? { previewVault ?? model.findVault(vaultID: vaultID) }
 
     private var isWritable: Bool {
         guard let vault else { return false }
@@ -86,6 +91,37 @@ struct ItemDetailView: View {
                 .environmentObject(model)
             }
         }
+        .sheet(item: $sshCertificateSheet) { sheet in
+            if let item {
+                NavigationStack {
+                    switch sheet {
+                    case .policy:
+                        SSHCertificatePolicyEditorView(vaultID: vaultID, key: item, vaultName: vault?.name ?? "") { saved in
+                            self.item = saved
+                            sshCertificateSheet = nil
+                        }
+                    case .issue:
+                        SSHCertificateIssueView(vaultID: vaultID, key: item) { savedKey in
+                            if let savedKey { self.item = savedKey }
+                            sshCertificateSheet = nil
+                        }
+                    }
+                }
+                .environmentObject(model)
+            }
+        }
+        .confirmationDialog(
+            "Stop using “\(item?.title ?? "")” as a certificate authority?",
+            isPresented: $isAuthorityRemovalShown,
+            titleVisibility: .visible
+        ) {
+            Button("Stop issuing", role: .destructive) {
+                Task { await removeCertificateAuthority() }
+            }
+            .accessibilityIdentifier("ssh-remove-authority-confirm")
+        } message: {
+            Text("Hisar stops issuing certificates with it. Certificates it issued stay valid until they expire, and servers trust the key until you take it out of TrustedUserCAKeys.")
+        }
         .confirmationDialog(
             "Delete this passkey?",
             isPresented: Binding(get: { passkeyToDelete != nil }, set: { if !$0 { passkeyToDelete = nil } }),
@@ -126,6 +162,10 @@ struct ItemDetailView: View {
     }
 
     private func loadItem() async {
+        if let previewItem {
+            item = previewItem
+            return
+        }
         model.clearError()
         item = await model.loadItem(vaultID: vaultID, itemID: itemID)
     }
@@ -159,6 +199,10 @@ struct ItemDetailView: View {
             }
             if item.isSSHKey {
                 buildSSHKeySection(item: item)
+                SSHCertificateSections(
+                    item: item, vaultName: vault?.name ?? "", isWritable: isWritable,
+                    openSheet: { model.clearError(); sshCertificateSheet = $0 }, removeAuthority: { isAuthorityRemovalShown = true }
+                )
             } else if item.isSecureNote {
                 buildSecureNoteSection(item: item)
             } else if item.isCreditCard {
@@ -593,6 +637,11 @@ struct ItemDetailView: View {
         }
     }
 
+    private func removeCertificateAuthority() async {
+        guard let item, let plainKey = await model.removeSSHCertificateAuthority(vaultID: vaultID, itemID: item.id, onFailure: { actionErrorMessage = $0 }) else { return }
+        self.item = plainKey
+    }
+
     private func convertToSecureNote() async {
         guard let item, let convertedItem = await model.convertToSecureNote(vaultID: vaultID, itemID: item.id, onFailure: { actionErrorMessage = $0 }) else { return }
         self.item = convertedItem
@@ -688,7 +737,7 @@ struct ItemDetailView: View {
 }
 
 /// An SSH key's type, fingerprint and public key; a security key SSH key also says it is on the key and that the iPhone
-/// does not sign with it (design §9.6).
+/// does not sign with it (docs/docs/security/ssh-agent.md#security-key-ssh-keys).
 struct SSHKeySection: View {
     var item: ItemDetail
     var copy: (_ fieldName: String, _ label: String) -> Void

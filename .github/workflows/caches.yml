@@ -24,10 +24,9 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
-  # setup-go (the go job's cache: the module cache and the compiled packages of every test) and the Android caches
-  # (Gradle, read-only on pull requests, and HisarKit.aar).
+  # setup-go (the go job's cache: the module cache and the compiled packages of every test).
   linux:
-    name: Go and Android caches
+    name: Go caches
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -38,50 +37,6 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - name: Compile every Go test, as make test does, without running one
         run: make test TESTFLAGS=-run=^NONE
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      - name: Install the pinned Android SDK packages
-        run: |
-          scripts/install-android-sdk.sh --build-only
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
-      # android-build's HisarKit.aar and the instrumented tests' one (HISAR_FAST_TEST_KDF) share a path, so each is restored
-      # and saved explicitly, before the other replaces it.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: hisarkit
-        with:
-          path: mobile/build/HisarKit.aar
-          key: hisarkit-android-${{ hashFiles('go.work', 'core/**', 'mobile/go.mod', 'mobile/go.sum', 'mobile/hisarkit/**', 'mobile/build-android-aar.sh', 'mobile/fast-test-kdf.sh', 'scripts/install-android-sdk.sh') }}
-      - if: steps.hisarkit.outputs.cache-hit != 'true'
-        run: make build-android-aar
-      - if: steps.hisarkit.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: mobile/build/HisarKit.aar
-          key: ${{ steps.hisarkit.outputs.cache-primary-key }}
-      - run: make build-android
-      - run: rm mobile/build/HisarKit.aar
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: hisarkit-fast-test-kdf
-        with:
-          path: mobile/build/HisarKit.aar
-          key: hisarkit-android-fast-test-kdf-${{ hashFiles('go.work', 'core/**', 'mobile/go.mod', 'mobile/go.sum', 'mobile/hisarkit/**', 'mobile/build-android-aar.sh', 'mobile/fast-test-kdf.sh', 'scripts/install-android-sdk.sh') }}
-      - if: steps.hisarkit-fast-test-kdf.outputs.cache-hit != 'true'
-        env:
-          HISAR_FAST_TEST_KDF: "1"
-        run: make build-android-aar
-      - if: steps.hisarkit-fast-test-kdf.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: mobile/build/HisarKit.aar
-          key: ${{ steps.hisarkit-fast-test-kdf.outputs.cache-primary-key }}
-      # The instrumented test jobs build with other Gradle flags, so their configuration cache entry is its own.
-      - name: Build the instrumented tests' APKs as their jobs do
-        run: ./scripts/test-android-ui.sh --build-apks
 
   ios:
     name: HisarKit.xcframework cache

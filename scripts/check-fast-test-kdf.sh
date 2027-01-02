@@ -14,7 +14,8 @@ allowed=(
   Makefile
   core/crypt/newaccount.go
   core/crypt/newaccount_fast_test_kdf.go
-  docs/docs/development/releasing.md
+  docs/docs/contribute/ci-and-releases.md
+  docs/docs/contribute/tests.md
   mobile/fast-test-kdf.sh
   scripts/check-fast-test-kdf.sh
 )

@@ -16,7 +16,7 @@ func (serviceAccountDescribingHandler) DescribeServiceAccountGrant(request *clip
 	return "GitHub deploy", "Staging", true
 }
 
-// Creating a service account or giving it a vault lets a token read vaults without the user (§5.12): both ask even in an
+// Creating a service account or giving it a vault lets a token read vaults without the user (docs/docs/security/service-accounts.md): both ask even in an
 // approved session, say what they do, and are refused without what they describe.
 func TestServiceAccountRequestsAlwaysAskAndDescribeThemselves(t *testing.T) {
 	fixture := createServerFixture(t)

@@ -8,7 +8,7 @@ import AppIcon from "./AppIcon.vue";
 import ItemTile from "./ItemTile.vue";
 
 type Mode = "generate" | "import" | "security-key";
-// The security key's steps while it makes the key (design §9.6): waiting for the touch, or for the key's PIN.
+// The security key's steps while it makes the key (docs/docs/security/ssh-agent.md#security-key-ssh-keys): waiting for the touch, or for the key's PIN.
 type SecurityKeyStep = "details" | "waiting" | "pin";
 
 const restored = takeRestoredDraft()?.sshKey;

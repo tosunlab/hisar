@@ -264,7 +264,7 @@ struct CreateOrganizationView: View {
     }
 }
 
-// One organization: its members, invitations and teams, and for admins every change to them (§5.11 Screens).
+// One organization: its members, invitations and teams, and for admins every change to them (docs/docs/security/organizations.md, Screens).
 struct OrganizationView: View {
     var organizationID: String
 
@@ -1145,7 +1145,7 @@ struct GiveVaultSheet: View {
     }
 }
 
-// An organization vault's sheet: the teams that have it replace Invite by email and the member list (§5.11 Screens).
+// An organization vault's sheet: the teams that have it replace Invite by email and the member list (docs/docs/security/organizations.md, Screens).
 struct OrganizationVaultSharingView: View {
     var vaultID: String
     var organizationID: String

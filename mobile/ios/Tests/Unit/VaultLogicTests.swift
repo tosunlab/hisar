@@ -425,7 +425,7 @@ final class ModelDecodingTests: XCTestCase {
 }
 
 extension VaultLogicTests {
-    /// A security key SSH key (design §9.6) decodes from Go with what signing takes, and names its type as ssh-keygen does.
+    /// A security key SSH key (docs/docs/security/ssh-agent.md#security-key-ssh-keys) decodes from Go with what signing takes, and names its type as ssh-keygen does.
     func testSecurityKeySSHKeyDecodesAndSaysWhereItSigns() throws {
         let json = #"{"id":"k1","category":"ssh-key","title":"YubiKey","keyType":"sk-ssh-ed25519@openssh.com","publicKey":"sk-ssh-ed25519@openssh.com AAAA YubiKey","sshSecurityKey":{"application":"ssh:","isTouchRequired":true,"isPINRequired":true,"isResident":true}}"#
         let item = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))

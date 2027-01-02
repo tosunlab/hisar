@@ -38,7 +38,6 @@ jobs:
     timeout-minutes: 5
     outputs:
       isDesktopChanged: ${{ steps.changes.outputs.isDesktopChanged }}
-      isAndroidChanged: ${{ steps.changes.outputs.isAndroidChanged }}
       isAdminChanged: ${{ steps.changes.outputs.isAdminChanged }}
       isGoChanged: ${{ steps.changes.outputs.isGoChanged }}
       isServerChanged: ${{ steps.changes.outputs.isServerChanged }}
@@ -360,14 +359,15 @@ jobs:
           make test-desktop-frontend
       - name: Docs site typecheck
         if: ${{ !cancelled() && env.IS_DOCS_CHANGED == 'true' }}
-        run: cd docs && npm ci --no-audit --no-fund && npm run typecheck
+        run: cd docs && npm ci --no-audit --no-fund && npm run typecheck && npm run check:cli-reference
       - name: Build the docs image and check that it serves the site
         if: ${{ !cancelled() && env.IS_DOCS_CHANGED == 'true' }}
         run: |
           docker build --quiet --tag hisar-docs docs
           docker run --detach --rm --name hisar-docs --publish 127.0.0.1:8082:8080 hisar-docs
           for _ in $(seq 20); do curl --silent --fail --output /dev/null http://127.0.0.1:8082/ && break; sleep 1; done
-          curl --silent --fail --output /dev/null http://127.0.0.1:8082/apps/cli/
+          curl --silent --fail --output /dev/null http://127.0.0.1:8082/developers/cli-reference/
+          curl --silent --fail --output /dev/null http://127.0.0.1:8082/llms.txt
           docker stop hisar-docs
       # Firefox 140 is the oldest the add-on supports and lacks location.ancestorOrigins, so it runs the frame rule's
       # fallback; 153 is the extended support release. The runner's own Firefox brings the libraries the pinned builds need.
@@ -425,162 +425,11 @@ jobs:
         run: node scripts/themes/generate.ts && git config --global --add safe.directory "$GITHUB_WORKSPACE" && git diff --exit-code -- admin/src/themes.css
       - run: HISAR_DATABASE_URL="postgres://postgres:hisar@postgres:5432/hisar?sslmode=disable" make test-admin-end-to-end
 
-  android-build:
-    name: Android app build, lint and JVM tests
-    needs: changes
-    # The skip-android label skips every Android job, for a pull request whose Android build and tests already passed locally
-    # (make build-android-aar build-android test-android test-android-ui); a run reads the labels the pull request has when it
-    # starts.
-    if: needs.changes.outputs.isAndroidChanged == 'true' && !contains(github.event.pull_request.labels.*.name, 'skip-android')
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache-dependency-path: "**/go.sum"
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      # The configuration cache is saved only with GRADLE_ENCRYPTION_KEY (openssl rand -base64 16), and only from main.
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      - name: Install the pinned Android SDK packages
-        run: |
-          scripts/install-android-sdk.sh --build-only
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
-      # HisarKit.aar is built from the Go code alone, so a pull request whose push left that code as it was reuses the one its
-      # earlier run built. A pull request can only reuse what it or main saved, so its first run builds it.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: hisarkit
-        with:
-          path: mobile/build/HisarKit.aar
-          key: hisarkit-android-${{ hashFiles('go.work', 'core/**', 'mobile/go.mod', 'mobile/go.sum', 'mobile/hisarkit/**', 'mobile/build-android-aar.sh', 'mobile/fast-test-kdf.sh', 'scripts/install-android-sdk.sh') }}
-      - if: steps.hisarkit.outputs.cache-hit != 'true'
-        run: make build-android-aar
-      - name: Check that ThemePalettes.kt matches assets/themes/themes.json
-        run: node scripts/themes/generate.ts && git diff --exit-code
-      - run: make build-android
-      - run: make test-android
-      - name: Check that the Android app has no Firebase
-        run: bash scripts/check-android-no-firebase.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || cancelled()
-        with:
-          name: android-build-reports
-          path: mobile/android/*/build/reports
-          retention-days: 7
-
-  android:
-    name: Android instrumented tests (part ${{ matrix.part }} of 3)
-    needs: changes
-    if: needs.changes.outputs.isAndroidChanged == 'true' && !contains(github.event.pull_request.labels.*.name, 'skip-android')
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # Each part runs about a third of the instrumented tests on its own emulator (ANDROID_UI_TEST_PART in
-    # scripts/test-android-ui.sh) and builds only HisarKit.aar and the debug and test APKs they need, while the emulator boots.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
-    services:
-      postgres:
-        image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
-        env:
-          POSTGRES_PASSWORD: hisar
-          POSTGRES_DB: hisar
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.work
-          cache-dependency-path: "**/go.sum"
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      - name: Install the pinned Android SDK packages
-        run: |
-          scripts/install-android-sdk.sh --build-only
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
-      # Not android-build's HisarKit.aar: this one gives the accounts the tests create the minimum Argon2 parameters
-      # (HISAR_FAST_TEST_KDF, mobile/fast-test-kdf.sh), so it has a cache of its own.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: hisarkit
-        with:
-          path: mobile/build/HisarKit.aar
-          key: hisarkit-android-fast-test-kdf-${{ hashFiles('go.work', 'core/**', 'mobile/go.mod', 'mobile/go.sum', 'mobile/hisarkit/**', 'mobile/build-android-aar.sh', 'mobile/fast-test-kdf.sh', 'scripts/install-android-sdk.sh') }}
-      # HisarKit.aar and the APKs build in the background while the emulator boots and the script starts the server; the
-      # script waits for ANDROID_UI_TEST_APK_BUILD before the tests.
-      - name: Start building HisarKit.aar and the APKs
-        env:
-          IS_HISARKIT_CACHED: ${{ steps.hisarkit.outputs.cache-hit }}
-          STATUS_FILE: ${{ runner.temp }}/apk-build
-          HISAR_FAST_TEST_KDF: "1"
-        run: |
-          echo "ANDROID_UI_TEST_APK_BUILD=$STATUS_FILE" >> "$GITHUB_ENV"
-          {
-            status=0
-            if [ "$IS_HISARKIT_CACHED" != true ]; then make build-android-aar || status=$?; fi
-            if [ "$status" = 0 ]; then ./scripts/test-android-ui.sh --build-apks || status=$?; fi
-            echo "$status" > "$STATUS_FILE.tmp" && mv "$STATUS_FILE.tmp" "$STATUS_FILE"
-          } > "$STATUS_FILE.log" 2>&1 &
-      - name: Let the emulator use KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Instrumented tests on an API 36 emulator
-        env:
-          HISAR_DATABASE_URL: postgres://postgres:hisar@127.0.0.1:5432/hisar?sslmode=disable
-          ANDROID_UI_TEST_PART: ${{ matrix.part }}
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          # The x86_64 API 37 image crash-loops on these runners: surfaceflinger aborts on "Assertion failed:
-          # !rcEnc->featureInfo()->hasReadColorBufferDma" about every 30 seconds with every GPU mode, so API 37 runs locally.
-          api-level: "36"
-          target: google_apis
-          arch: x86_64
-          # The action's default device has a low-memory profile on which the emulator never comes online.
-          profile: pixel_6
-          cores: 4
-          ram-size: 4096M
-          heap-size: 576M
-          disk-size: 8192M
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
-          # An app's "isn't responding" dialog takes the window focus from the app under test, and this image's Pixel Launcher
-          # sometimes stops responding about 27 seconds after boot; with error dialogs hidden, Android closes such an app
-          # instead. The background step builds mobile/build/HisarKit.aar, which `make test-android-ui` would build again.
-          script: |
-            adb shell settings put global hide_error_dialogs 1
-            ./scripts/test-android-ui.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # A job stopped at its timeout is cancelled rather than failed; its reports explain why.
-        if: failure() || cancelled()
-        with:
-          name: android-reports-${{ matrix.part }}
-          path: |
-            mobile/android/*/build/reports
-            mobile/android/*/build/outputs/androidTest-results
-          retention-days: 7
-
   # The one check of this workflow that the main branch ruleset requires, so auto-merge waits for every job above. It passes
   # when each job passed or was skipped; scripts/check-ci-result-needs.py fails a job missing from its needs.
   result:
     name: CI result
-    needs: [changes, go, go-build, server-image-check, desktop-linux, desktop-flatpak, extension, web, admin, android-build, android]
+    needs: [changes, go, go-build, server-image-check, desktop-linux, desktop-flatpak, extension, web, admin]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -14,7 +14,7 @@ const (
 	vectorOrganizationNames             = "017c9ab6a538ef3c44f1f6af003b730805ae603f3347db0f7e210fa46d8688c4ee01c41a9104f793dd52688232c294ee2267fda9d128507ead68f6784e47ef8716342c63aca6"
 )
 
-// Attachments (§4.6): the last chunk (index 1) of attachment "attachment-1" of item "item-1", sealed with the K_file
+// Attachments (docs/docs/security/items.md#attachments): the last chunk (index 1) of attachment "attachment-1" of item "item-1", sealed with the K_file
 // 0..31 over "the last chunk", and the associated data it is bound to.
 const (
 	vectorAttachmentChunk        = "0107e9e257f845a8d283a53e9e178d51cd4e7823d90dba180d0cbfc96659cdad832c5df7b1c0ef6dc2532d13393960a0fd1ac50ed2ec3d"
@@ -55,7 +55,7 @@ const (
 	vectorWebPushMessage      = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
 )
 
-// Service accounts (§5.12): the token secret is the bytes 0..31; the service account's keyset has the seeds 0..95 and
+// Service accounts (docs/docs/security/service-accounts.md): the token secret is the bytes 0..31; the service account's keyset has the seeds 0..95 and
 // its creator, account ABC123, the seeds 96..191; the name is sealed with the bytes 0..31 as the creator's K_user.
 const (
 	vectorServiceAccountID            = "0190a1b2-c3d4-4e5f-8a6b-7c8d9e0f1a2b"
@@ -67,7 +67,7 @@ const (
 	vectorServiceAccountName          = "017ea931e1749bf201c194cac14659fb4e5bcc22f69a8de21b45b353eb0562d404ca5bdf8344634dffd60f04c82db5"
 )
 
-// Argon2 for other apps' files (argon2.go): RFC 9106 §5 test vectors, password 32×0x01, salt 16×0x02, secret 8×0x03,
+// Argon2 for other apps' files (argon2.go): RFC 9106 docs/docs/security/accounts.md test vectors, password 32×0x01, salt 16×0x02, secret 8×0x03,
 // associated data 12×0x04, 3 passes, 32 KiB, 4 lanes, 32-byte tag, version 0x13.
 const (
 	vectorArgon2dTag  = "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb"
@@ -75,7 +75,7 @@ const (
 	vectorArgon2idTag = "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
 )
 
-// Security key unlock (§5.4): the PRF output is the bytes 0..31, account ABC123, device "device-1", the credential ID
+// Security key unlock (docs/docs/security/accounts.md#security-keys): the PRF output is the bytes 0..31, account ABC123, device "device-1", the credential ID
 // the bytes 0..15; K_user is the bytes 64..95 and the sealed account unlock key the bytes 32..63.
 const (
 	vectorSecurityKeyWrappingKey     = "99bb00924dbca869dc723bf4450b5119513add9300ace07a7e970418e016bb28"
@@ -84,7 +84,7 @@ const (
 	vectorSecurityKeySealedUnlockKey = "01ab83c8cf4dffb98f227977c32aafab01b00c5e0e8983469a16cdb7efee662f1028c007b62ad156b890b921fe4c81b5b56b790c507db5a7b49edc9704945d2f559a92edcf6211fc929e70494e842576c30094ed98f553fe002ec465453728497db67be6e991bc67d0416f6b008a41e8d9f0320b6afc88ab14eea04c450540a3d74e2989c3fd59c6e64c90db464478e269972b71b7ba46f87f5dd545bdfdbce9a93590005c404d8088bc3b92a157ada3b77a0a4e456f92826132f8d1f975c67d3a57a155009e7e19343ed0109d7daf88a80ab75213a4a000e1d24f799fac15518fda61019ac44e1cfe4da2725185ccebf3427ea5e350edc85f6c8ed48d59134eecb82a129e6eb07eb1f652f10d8ceafd5379b53a51f72c163553097b682addbec1c3a9e0922c5f55e3af6094cfa141e8dbc9ed59827fa688e0a7a0075ebdf30975ff999b89064d0b1c4c5490c6367a7804069d029ff1e8de6d01a943e2611ebffe04a78190ff77b35b175783ff6f71426b3ed29b9da0d781d902da1a6da1fce1bfe9589d0cdbda7edd098caa1b07513a2632d9cd75e14b89bbb03958f1b1a40c0b29ae879347747138288719aecb5af9cfbd6290be4b4840a37f5b7f868349866de29b4fd6758f6c534671060ee9b45462f71d88d812059e637169593c8a4fc54f06a8e51e19d0bf6b263d411465397be58ef62a30bc81f1102ea734c3bd9e902645ed2a3e5a81952b1eba898735b54a8a14c8987e5b18fdac3cb490a5c94cd19183b1ed472c04ab68f00c93599494ae15d9230b3314451e7296c1c1efedfef0e72a4b75ec99a6e9c8ca80bf6a1694a8b63ae79d8d8fdfdbd9c795f3a418b54d55f8a72185482eb95b41f42b3426cb43e05baba3195de7c448ca44a461d53446f1b3a980f595620474b2bf543c25436703a3b2300f9a96b8754d68b107936d9960f73377fba694f3c842390b2bbb08a342c73e681d12d32ec894f035d5307217f6067cf880db0392ef1fe73fe1b63cea517649e3a5a12badaf886ab7df2e1f721f44c3820402683a31044ff833db411a44018174e1fe629df7e7d8503ee2d1dbe43751725c42c7b0eda862e44fda87ec37f9f0fb8d27708642d389d7780dd53cd828439e92c372511e48497c56dffbf5f6fed90b82114f7abc1ea77773643dc447b469526faa60edcff1268535e505f3580f1040488cd0144323ea1236c67736cd3e96ad1e107902fcbc394223c6f106e96e20316954569000acc16e5929a0e8d9a40cbafe1779dfac8ec2406680109c14392d5927916d390254d6dbf28d1a2b9e443e8766834e6d166088394019f1839ac7d8832c7cbf788a84e287f5e4ebfd4bc8cf688e8d8d587e7894560c5b948c8b128622b742a8ca14423b8784709cc65a2ed408a7ca3fbe5b228c1edc2fb369e1f8a67469a33f7198585f2d29a37b8cfc64216302cab9c20d718690a11740b0cfe66ba13cb3010549d859ab2d0992d7a8ba21b6753cf1849b92773f6b45947ea5c4e761590ec257faf35a1409f05dc63ad5167fe2911940de4ee563c71d7008b7df5d6ef922cef8f32316772f11d2746c3b81d247d65b713ad7ec7acdf9bc7f01285146392baf7eebaf61adaba6d5efc2c8561c6c2f173d0f65d68540cf33d4fd"
 )
 
-// Approving with a security key (§5.4): the credential public key is d·G for d the bytes 1..32, sealed with K_user the
+// Approving with a security key (docs/docs/security/accounts.md#approving-with-a-security-key): the credential public key is d·G for d the bytes 1..32, sealed with K_user the
 // bytes 64..95 for the binding above; the challenge approves request "request-1" with the reason below.
 const (
 	vectorSecurityKeyCredentialPublicKey       = "04515c3d6eb9e396b904d3feca7f54fdcd0cc1e997bf375dca515ad0a6c3b4035f4536be3a50f318fbf9a5475902a221502bef0d57e08c53b2cc0a56f17d9f9354"

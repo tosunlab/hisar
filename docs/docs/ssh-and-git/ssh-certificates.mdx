@@ -1,0 +1,104 @@
+---
+title: "SSH certificates"
+description: "Make an SSH key in a shared vault a certificate authority, trust it on your servers, and issue short-lived certificates for your keys."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# SSH certificates
+
+Let your servers trust one certificate authority instead of everyone's keys, and give each person access that expires on its own.
+
+With SSH certificates, a server trusts an authority's public key once. Each person then gets a certificate for their own key, signed by the authority, naming the users they may sign in as and for how long. Hisar can be that authority: the authority's key stays in a vault, and Hisar issues certificates under a policy you set.
+
+## 1. Create the authority
+
+Make the authority in a small shared vault for this purpose: anyone who can read the vault could sign certificates with its key, and everyone who may edit the vault can issue them in Hisar.
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. In the vault, choose **+ → SSH key → Generate**, and name it, for example "Prod CA".
+2. Open it and choose **Use as certificate authority**.
+3. Set the policy: the **principals** (user names on your servers) certificates name by default and those they may also ask for (**Also allowed**), how long they last (**Valid for**, 8 hours by default, **At most** 24 hours), what they allow (**Terminal**, **Port forwarding** and `~/.ssh/rc` by default; **Agent forwarding** and **X11 forwarding** if you want them), and optionally **Only this command** and **Only from** addresses.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+Open an SSH key in a vault you can edit and tap **Use as certificate authority**, then set the same policy. **Edit policy** changes it later.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar ssh ca create "Prod CA" -v Platform --principal alper --allow deploy --valid 8h --max-valid 24h
+hisar ssh ca show "Prod CA"                           # the policy and both trust lines
+hisar ssh ca set "Prod CA" --source-address 10.0.0.0/8  # change only what you name
+```
+
+</TabItem>
+</Tabs>
+
+Hisar's SSH agent stops offering the authority's own key, so it signs only the certificates Hisar issues under its policy.
+
+## 2. Trust it on your servers
+
+1. Copy the line under "On servers, in the file `TrustedUserCAKeys` names", or run `hisar ssh ca trust-line "Prod CA"`.
+2. On each server, put it in a file such as `/etc/ssh/trusted_user_ca_keys`, and add to `sshd_config`:
+
+   ```
+   TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys
+   ```
+
+3. Reload `sshd`. The users a certificate names must exist on the server.
+
+## 3. Issue a certificate for your key
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Open your own SSH key and choose **Issue certificate**.
+2. Pick the authority, who to **Sign in as** and how long it is valid, and choose **Issue certificate**.
+3. The key lists the certificate with its expiry, for example "Expires in 7 hours (18:42)".
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+Open your SSH key, tap **Issue certificate**, and choose the authority, principals and validity. The sheet shows the sentence the certificate is issued as and warns that it can't be taken back before it expires. **Copy certificate** and **Share** hand it out; your computers' agents offer it once the key syncs.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar ssh cert issue laptop --ca "Prod CA" --principal deploy --valid 1h
+hisar ssh cert list
+```
+
+The Hisar app asks every time: "hisar in Terminal wants to issue a certificate for “laptop” as deploy, valid for 1 hour, signed by “Prod CA”". `-o` also writes the certificate to a file for tools that read `id_ed25519-cert.pub`.
+
+</TabItem>
+</Tabs>
+
+## 4. Connect
+
+`ssh deploy@server` signs in with the certificate; Hisar's agent offers it first, and each use asks as the key does. When it expires, issue another.
+
+## Host certificates
+
+Admins can also sign a server's host key, so your computers trust the host without a first-connection prompt:
+
+```sh
+hisar ssh host-cert issue ssh_host_ed25519_key.pub --ca "Prod CA" --host build.example.com -o ssh_host_ed25519_key-cert.pub
+hisar ssh ca trust-line "Prod CA" --hosts '*.example.com' >> ~/.ssh/known_hosts
+```
+
+The authority's page also shows the `@cert-authority` line for `~/.ssh/known_hosts`. Host certificates are issued on a computer only.
+
+## Stop and revoke
+
+Certificates can't be revoked one by one; they expire, which is why they should be short-lived. **Stop being a certificate authority** (`hisar ssh ca remove`) stops Hisar issuing, but certificates already issued stay valid until they expire, and servers trust the authority until you remove its line from `TrustedUserCAKeys`.
+
+How the authority's policy is stored and checked: [SSH agent and SSH certificates](../security/ssh-agent.md#ssh-certificates).
+
+Next: [The hisar CLI in five minutes](../developers/cli.md).

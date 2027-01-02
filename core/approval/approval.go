@@ -20,7 +20,7 @@ const (
 	// KindLauncher is an app such as Raycast asking to search Hisar until it locks. A phone older than this kind cannot
 	// open the request and skips it.
 	KindLauncher = "launcher"
-	// KindServiceAccount is a service account's sign-in waiting for its creator (§5.12). The server writes and seals it,
+	// KindServiceAccount is a service account's sign-in waiting for its creator (docs/docs/security/service-accounts.md). The server writes and seals it,
 	// and checks the answer, which the answering device also sends in the clear.
 	KindServiceAccount = "service-account"
 
@@ -194,7 +194,7 @@ func SealRequest(keyset *crypt.Keyset, accountID string, request Request) ([]byt
 }
 
 // SealRequestToKey seals a request to an account's KEM public key, as SealRequest does; the server uses it for the
-// service-account requests it writes (§5.12).
+// service-account requests it writes (docs/docs/security/service-accounts.md).
 func SealRequestToKey(accountKEMPublicKey []byte, accountID string, request Request) ([]byte, error) {
 	if err := checkRequest(request); err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func SealRequestToKey(accountKEMPublicKey []byte, accountID string, request Requ
 }
 
 // VerifyClearAnswer checks an answer the server received in the clear for a request it sealed: the request ID, the hash
-// of the exact sealed request, the decision and the account's signature (§5.12). It returns the decision.
+// of the exact sealed request, the decision and the account's signature (docs/docs/security/service-accounts.md). It returns the decision.
 func VerifyClearAnswer(signingPublicKey []byte, accountID, requestID string, sealedRequest []byte, answer Answer) (string, error) {
 	if answer.RequestID != requestID || subtle.ConstantTimeCompare(answer.RequestHash, crypt.HashApprovalRequest(sealedRequest)) != 1 {
 		return "", ErrRequestMismatch
@@ -301,7 +301,7 @@ func CreateRememberingAnswer(keyset *crypt.Keyset, accountID string, sealedReque
 }
 
 // CreateAnswerWithClearCopy is CreateRememberingAnswer that also returns the signed answer itself, which a device sends
-// in the clear only for a service-account request, so the server can check it (§5.12).
+// in the clear only for a service-account request, so the server can check it (docs/docs/security/service-accounts.md).
 func CreateAnswerWithClearCopy(keyset *crypt.Keyset, accountID string, sealedRequest []byte, request Request, decision string, isRemembered bool, answeringDeviceID, answeringDeviceName string, now time.Time) ([]byte, Answer, error) {
 	if decision != DecisionApprove && decision != DecisionDeny {
 		return nil, Answer{}, ErrUnknownDecision

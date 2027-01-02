@@ -11,7 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Security key SSH keys (design §9.6): an ssh-key item whose private key is an OpenSSH sk- key file, which holds the
+// Security key SSH keys (docs/docs/security/ssh-agent.md#security-key-ssh-keys): an ssh-key item whose private key is an OpenSSH sk- key file, which holds the
 // key handle of a credential on a FIDO2 security key instead of a private key. Only a computer the key is plugged into
 // signs with it.
 

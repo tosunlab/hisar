@@ -12,7 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// Security key SSH keys (design §9.6), as OpenSSH's sk-usbhid middleware makes and uses them: the relying party ID is
+// Security key SSH keys (docs/docs/security/ssh-agent.md#security-key-ssh-keys), as OpenSSH's sk-usbhid middleware makes and uses them: the relying party ID is
 // the key's application ("ssh:"), creation signs a random challenge, and a signature is an assertion whose client data
 // hash is SHA-256 of the data ssh signs (PROTOCOL.u2f).
 const (

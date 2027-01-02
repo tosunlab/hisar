@@ -22,7 +22,7 @@ import (
 	"github.com/tryhisar/hisar/core/session"
 )
 
-// Security key unlock (design §5.4): a FIDO2 security key, touched (and its PIN entered), unlocks this device instead
+// Security key unlock (docs/docs/security/accounts.md#security-keys): a FIDO2 security key, touched (and its PIN entered), unlocks this device instead
 // of the master password. It is a local unlock like Touch ID, never a recovery method: the Secret Key and the master
 // password still sign in on a new device.
 

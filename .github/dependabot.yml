@@ -60,18 +60,6 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  - package-ecosystem: gradle
-    directory: /mobile/android
-    schedule: { interval: monthly }
-    cooldown: { default-days: 7 }
-    open-pull-requests-limit: 1
-    groups:
-      gradle: { applies-to: version-updates, update-types: [minor, patch] }
-      gradle-security: { applies-to: security-updates, patterns: ["*"] }
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
