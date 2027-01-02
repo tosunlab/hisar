@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import { createApiMock, createStatus } from "../testing";
+import { createApiMock, createSSHAgentStatus, createStatus } from "../testing";
 
 const apiMock = vi.hoisted(() => ({ current: {} as ReturnType<typeof createApiMock> }));
 const runtime = vi.hoisted(() => ({ listenerByName: new Map<string, () => void>() }));
@@ -188,6 +188,44 @@ describe("Settings → Security keys", () => {
     await wrapper.get('[data-testid="add-security-key-form"]').trigger("submit");
     await flushPromises();
     expect(wrapper.get('[data-testid="add-security-key-error"]').text()).toBe("The master password is incorrect.");
+    wrapper.unmount();
+  });
+
+  it("offers approving with a key once one can, and stores the choice", async () => {
+    api.listSecurityKeys.mockResolvedValue([{ id: "k1", name: "YubiKey", isUserVerified: true, canApprove: true, addedAt: "2027-01-02T09:30:00Z" }]);
+    api.getSSHAgentStatus.mockResolvedValue(createSSHAgentStatus({ isTouchIDApproval: true, isSecurityKeyApprovalAvailable: true }));
+    const wrapper = mount(SecurityKeysSetting);
+    await flushPromises();
+    const menu = wrapper.get('[data-testid="approval-method-menu"]');
+    expect(menu.findAll("option").map((option) => option.text())).toEqual(["Touch ID", "Security key", "Touch ID or security key"]);
+    await menu.setValue("security-key");
+    await flushPromises();
+    expect(api.setApprovalMethod).toHaveBeenCalledWith("security-key");
+    expect(wrapper.get('[data-testid="security-key-approval-method"]').text()).toContain("Approval dialogs ask your security key.");
+    wrapper.unmount();
+  });
+
+  it("offers no Either without Touch ID, and says which keys only unlock", async () => {
+    api.listSecurityKeys.mockResolvedValue([
+      { id: "k1", name: "YubiKey", isUserVerified: false, canApprove: true, addedAt: "2027-01-02T09:30:00Z" },
+      { id: "k2", name: "Old key", isUserVerified: false, canApprove: false, addedAt: "2026-12-02T09:30:00Z" },
+    ]);
+    api.getSSHAgentStatus.mockResolvedValue(createSSHAgentStatus({ isTouchIDApproval: false, isSecurityKeyApprovalAvailable: true }));
+    const wrapper = mount(SecurityKeysSetting);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-method-menu"]').findAll("option").map((option) => option.text())).toEqual(["Approve button", "Security key"]);
+    const rows = wrapper.findAll('[data-testid="security-key-row"]');
+    expect(rows[0].find('[data-testid="security-key-unlock-only"]').exists()).toBe(false);
+    expect(rows[1].get('[data-testid="security-key-unlock-only"]').text()).toBe("Unlocks only. Remove it and add it again to approve requests with it.");
+    wrapper.unmount();
+  });
+
+  it("hides the approval choice without a key that can approve", async () => {
+    api.listSecurityKeys.mockResolvedValue([]);
+    api.getSSHAgentStatus.mockResolvedValue(createSSHAgentStatus({ isSecurityKeyApprovalAvailable: false }));
+    const wrapper = mount(SecurityKeysSetting);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="security-key-approval-method"]').exists()).toBe(false);
     wrapper.unmount();
   });
 });

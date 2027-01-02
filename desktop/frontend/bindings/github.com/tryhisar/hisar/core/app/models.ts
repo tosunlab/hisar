@@ -955,6 +955,11 @@ export interface SecurityKeySummary {
      * IsUserVerified: this key asks for its PIN (or a fingerprint) at every unlock; otherwise a touch alone unlocks.
      */
     "isUserVerified": boolean;
+
+    /**
+     * CanApprove: the key can also approve requests; a key added before approvals only unlocks until it is added again.
+     */
+    "canApprove": boolean;
     "addedAt": string;
     "lastUsedAt"?: string;
 }
@@ -1168,6 +1173,11 @@ export interface Status {
     "securityKeyAvailable": boolean;
     "securityKeyCount": number;
     "securityKeyReady": boolean;
+
+    /**
+     * SecurityKeyApprovalReady: an added security key can approve requests now (§5.4, Approving with a security key).
+     */
+    "securityKeyApprovalReady": boolean;
 }
 
 export interface Team {

@@ -46,7 +46,10 @@ function pressKey(key: string): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(approvalStore, { allApproval: [], failureMessage: "", isAuthorizing: false, isRemembered: true, isPasswordChosen: false, isExpanded: false });
+  Object.assign(approvalStore, {
+    allApproval: [], failureMessage: "", isAuthorizing: false, isRemembered: true, isPasswordChosen: false, isExpanded: false,
+    isSecurityKeyChosen: false, isSecurityKeyDeclined: false, isSecurityKeyPINShown: false,
+  });
   api.listAllPendingSSHApproval.mockResolvedValue([]);
   api.getAlwaysAgentAccessWhileLocked.mockResolvedValue({ isAvailable: true, isEnabled: false });
 });
@@ -1063,6 +1066,94 @@ describe("SSHApprovalWindow app attribution", () => {
     sendEvent("ssh-approval", createForwardedApprovalEvent());
     await flushPromises();
     expect(wrapper.find('[data-testid="approval-requester"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+});
+
+describe("SSHApprovalWindow with a security key", () => {
+  it("asks the key at once and says when to touch it", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ isSecurityKeyApproval: true, isSecurityKeyOffered: true }));
+    await flushPromises();
+    expect(api.respondApprovalWithSecurityKey).toHaveBeenCalledWith("request-1", "", true);
+    expect(api.respondSSHApproval).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="approval-touch-id"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="approval-security-key"]').text()).toContain("Hisar is looking for it");
+    sendEvent("security-key-touch", null);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="approval-security-key"]').text()).toContain("Touch your security key to approve");
+    wrapper.unmount();
+  });
+
+  it("asks for the key's PIN, then approves with it", async () => {
+    const wrapper = mount(SSHApprovalWindow, { attachTo: document.body });
+    sendEvent("ssh-approval", createApprovalEvent({ isSecurityKeyApproval: true, isSecurityKeyOffered: true }));
+    await flushPromises();
+    sendEvent("ssh-approval-failed", { requestID: "request-1", message: "Enter your security key's PIN.", securityKeyReason: "pin" });
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="approval-security-key-pin"]').element);
+    await wrapper.get('[data-testid="approval-security-key-pin"]').setValue("123456");
+    pressKey("Enter");
+    await flushPromises();
+    expect(api.respondApprovalWithSecurityKey).toHaveBeenLastCalledWith("request-1", "123456", true);
+    sendEvent("ssh-approval-failed", { requestID: "request-1", message: "The security key's PIN is incorrect: 6 tries left.", securityKeyReason: "pin" });
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toBe("The security key's PIN is incorrect: 6 tries left.");
+    expect(wrapper.find('[data-testid="approval-security-key-pin"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("falls back to Touch ID when no key is connected", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ isSecurityKeyApproval: true, isSecurityKeyOffered: true }));
+    await flushPromises();
+    sendEvent("ssh-approval-failed", { requestID: "request-1", message: "Connect your security key and try again.", securityKeyReason: "missing" });
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenCalledWith("request-1", true, true);
+    expect(wrapper.find('[data-testid="approval-touch-id"]').exists()).toBe(true);
+    await wrapper.get('[data-testid="use-security-key"]').trigger("click");
+    await flushPromises();
+    expect(api.cancelApprovalTouchID).toHaveBeenCalled();
+    expect(api.respondApprovalWithSecurityKey).toHaveBeenCalledTimes(2);
+    wrapper.unmount();
+  });
+
+  it("falls back to the master password without Touch ID, never to a click", async () => {
+    const wrapper = mount(SSHApprovalWindow, { attachTo: document.body });
+    sendEvent("ssh-approval", createApprovalEvent({ isTouchIDApproval: false, isSecurityKeyApproval: true, isSecurityKeyOffered: true }));
+    await flushPromises();
+    sendEvent("ssh-approval-failed", { requestID: "request-1", message: "Connect your security key and try again.", securityKeyReason: "missing" });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="authorize-approval"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="approval-password"]').element);
+    expect(wrapper.get('[data-testid="use-security-key"]').text()).toBe("Use your security key instead");
+    expect(api.respondSSHApproval).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("starts Touch ID and offers the key when Settings chose either", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createApprovalEvent({ isSecurityKeyOffered: true }));
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenCalledWith("request-1", true, true);
+    await wrapper.get('[data-testid="use-security-key"]').trigger("click");
+    await flushPromises();
+    expect(api.respondApprovalWithSecurityKey).toHaveBeenCalledWith("request-1", "", true);
+    expect(wrapper.find('[data-testid="approval-security-key"]').exists()).toBe(true);
+    await wrapper.get('[data-testid="use-password"]').trigger("click");
+    await flushPromises();
+    expect(api.cancelSecurityKey).toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="approval-password"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("asks the key for an agent instead of the master password", async () => {
+    const wrapper = mount(SSHApprovalWindow);
+    sendEvent("ssh-approval", createAgentRevealApprovalEvent({ isTouchIDApproval: false, isSecurityKeyApproval: true, isSecurityKeyOffered: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="approval-password"]').exists()).toBe(false);
+    expect(api.respondApprovalWithSecurityKey).toHaveBeenCalledWith("agent-reveal-1", "", false);
     wrapper.unmount();
   });
 });

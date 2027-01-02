@@ -603,4 +603,32 @@ final class PhoneApprovalTests: XCTestCase {
         XCTAssertEqual(AppModel.classifyApprovalError("Incorrect master password."), .other)
         XCTAssertEqual(AppModel.classifyApprovalError("Cannot reach the Hisar server"), .other)
     }
+
+    func testSheetApprovesWithASecurityKeyInsteadOfFaceID() async {
+        backend.allSecurityKey = [SecurityKeySummary(id: "k1", name: "YubiKey", isUserVerified: true, addedAt: "2026-11-02T09:30:00Z", canApprove: true)]
+        let model = await createReviewingModel(allApproval: [createRememberingApproval()])
+        XCTAssertTrue(model.status.securityKeyApprovalReady)
+        await model.approvePendingApprovalWithSecurityKey(isRemembered: true)
+        XCTAssertEqual(backend.allApprovalAnswer, ["approve remembered 0123456789abcdef0123456789abcdef"])
+        XCTAssertFalse(backend.allCallName.contains("approveApproval"), "Face ID was not asked")
+    }
+
+    func testCancelledSecurityKeyKeepsTheRequestWithoutAnError() async {
+        backend.allSecurityKey = [SecurityKeySummary(id: "k1", name: "YubiKey", isUserVerified: false, addedAt: "2026-11-02T09:30:00Z", canApprove: true)]
+        backend.isSecurityKeyApprovalSucceeding = false
+        let model = await createReviewingModel(allApproval: [createApproval()])
+        await model.approvePendingApprovalWithSecurityKey()
+        XCTAssertTrue(backend.allApprovalAnswer.isEmpty)
+        XCTAssertEqual(model.presentedApproval?.requestID, "0123456789abcdef0123456789abcdef")
+        XCTAssertNil(model.approvalErrorMessage)
+    }
+
+    func testSecurityKeyAddedBeforeApprovalsDoesNotApprove() async {
+        backend.allSecurityKey = [SecurityKeySummary(id: "k1", name: "Old key", isUserVerified: false, addedAt: "2026-11-02T09:30:00Z", canApprove: false)]
+        let model = await createReviewingModel(allApproval: [createApproval()])
+        XCTAssertFalse(model.status.securityKeyApprovalReady)
+        await model.approvePendingApprovalWithSecurityKey()
+        XCTAssertFalse(backend.allCallName.contains("approveApprovalWithSecurityKey"))
+        XCTAssertTrue(backend.allApprovalAnswer.isEmpty)
+    }
 }

@@ -151,6 +151,8 @@ protocol VaultBackend: AnyObject {
     func listAllPendingApproval() throws -> [PhoneApproval]
     func approveApproval(requestID: String, isRemembered: Bool) throws
     func approveApprovalWithPassword(requestID: String, password: String, isRemembered: Bool) throws
+    /// approveApprovalWithSecurityKey asks an added security key instead of Face ID; the phone still signs the answer.
+    func approveApprovalWithSecurityKey(requestID: String, isRemembered: Bool) throws
     func denyApproval(requestID: String) throws
     func reconnectEvents()
     func setAutoLock(seconds: Int) throws -> VaultStatus

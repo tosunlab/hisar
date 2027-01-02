@@ -224,28 +224,43 @@ func (key *authenticator) hasCredential(ctx context.Context, relyingPartyID stri
 	return err == nil, err
 }
 
-// getAssertion asks for an assertion with credentialID and evaluates hmac-secret on salt, the PRF input already
-// transformed for hmac-secret. token is nil unless the credential needs the PIN.
-func (key *authenticator) getAssertion(ctx context.Context, relyingPartyID string, credentialID, salt, token []byte, protocol int) ([]byte, []byte, error) {
-	secret, err := key.getSharedSecret(ctx)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer secret.wipe()
-	saltEncrypted, err := secret.encrypt(salt)
-	if err != nil {
-		return nil, nil, err
-	}
-	hmacSecret := map[int]any{1: secret.platformKey, 2: saltEncrypted, 3: authenticate(secret.protocol, secret.hmacKey, saltEncrypted)}
-	if secret.protocol != 1 {
-		hmacSecret[4] = secret.protocol
-	}
+// assertionAnswer is what getAssertion returns: the authenticator data, the signature over it and the client data hash,
+// and the decrypted hmac-secret output when one was asked for.
+type assertionAnswer struct {
+	authenticatorData []byte
+	signature         []byte
+	prfOutput         []byte
+}
+
+// getAssertion asks for an assertion with credentialID. It evaluates hmac-secret on salt, the PRF input already
+// transformed for hmac-secret, when salt is set; the key signs SHA-256 of clientDataJSON when that is set (an approval),
+// else of the salt. token is nil unless the credential needs the PIN.
+func (key *authenticator) getAssertion(ctx context.Context, relyingPartyID string, credentialID, salt, clientDataJSON, token []byte, protocol int) (assertionAnswer, error) {
 	clientDataHash := sha256.Sum256(salt)
+	if clientDataJSON != nil {
+		clientDataHash = sha256.Sum256(clientDataJSON)
+	}
 	request := map[int]any{
 		1: relyingPartyID,
 		2: clientDataHash[:],
 		3: []credentialDescriptor{{Type: "public-key", ID: credentialID}},
-		4: map[string]any{hmacSecretExtension: hmacSecret},
+	}
+	var secret *sharedSecret
+	if salt != nil {
+		var err error
+		if secret, err = key.getSharedSecret(ctx); err != nil {
+			return assertionAnswer{}, err
+		}
+		defer secret.wipe()
+		saltEncrypted, err := secret.encrypt(salt)
+		if err != nil {
+			return assertionAnswer{}, err
+		}
+		hmacSecret := map[int]any{1: secret.platformKey, 2: saltEncrypted, 3: authenticate(secret.protocol, secret.hmacKey, saltEncrypted)}
+		if secret.protocol != 1 {
+			hmacSecret[4] = secret.protocol
+		}
+		request[4] = map[string]any{hmacSecretExtension: hmacSecret}
 	}
 	if token != nil {
 		request[6] = authenticate(protocol, token, clientDataHash[:])
@@ -253,19 +268,25 @@ func (key *authenticator) getAssertion(ctx context.Context, relyingPartyID strin
 	}
 	var answer struct {
 		AuthenticatorData []byte `cbor:"2,keyasint"`
+		Signature         []byte `cbor:"3,keyasint"`
 	}
 	if err := key.call(ctx, ctapGetAssertion, request, &answer, touchCommandLimit); err != nil {
-		return nil, nil, err
+		return assertionAnswer{}, err
+	}
+	result := assertionAnswer{authenticatorData: answer.AuthenticatorData, signature: answer.Signature}
+	if secret == nil {
+		return result, nil
 	}
 	encryptedOutput, err := readHMACSecretOutput(answer.AuthenticatorData)
 	if err != nil {
-		return nil, nil, err
+		return assertionAnswer{}, err
 	}
 	output, err := secret.decrypt(encryptedOutput)
 	if err != nil || len(output) != 32 {
-		return nil, nil, errors.New("securitykey: the key sent a malformed hmac-secret output")
+		return assertionAnswer{}, errors.New("securitykey: the key sent a malformed hmac-secret output")
 	}
-	return answer.AuthenticatorData, output, nil
+	result.prfOutput = output
+	return result, nil
 }
 
 // readHMACSecretOutput reads the encrypted hmac-secret output from an assertion's authenticator data, which has no

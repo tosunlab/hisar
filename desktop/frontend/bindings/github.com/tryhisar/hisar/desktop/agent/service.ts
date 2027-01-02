@@ -56,10 +56,25 @@ export function RespondApprovalWithPassword(requestID: string, password: string,
 }
 
 /**
+ * RespondApprovalWithSecurityKey approves with a security key touch (and pin, the key's PIN once it asked for one),
+ * which also unlocks a locked Hisar.
+ */
+export function RespondApprovalWithSecurityKey(requestID: string, pin: string, isRemembered: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3002796555, requestID, pin, isRemembered);
+}
+
+/**
  * RespondSSHApproval answers the approval window: approve (then Touch ID when available) or Deny.
  */
 export function RespondSSHApproval(requestID: string, isAuthorized: boolean, isRemembered: boolean): $CancellablePromise<void> {
     return $Call.ByID(1303786858, requestID, isAuthorized, isRemembered);
+}
+
+/**
+ * SetApprovalMethod stores Settings → Security → "Approve requests with" for dialogs that open from now on.
+ */
+export function SetApprovalMethod(method: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(1837395474, method);
 }
 
 export function SetCompactSSHApproval(isCompact: boolean): $CancellablePromise<$models.Status> {

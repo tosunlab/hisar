@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Events } from "@wailsio/runtime";
 import { api, getErrorMessage, type SecurityKeySummary } from "../api";
 import { isSecurityKeyPINRequest, showNotice, store } from "../store";
-import { describeSecurityKeyVerification, getThisDeviceName, securityKeyTouchStatus } from "../util";
+import { describeApprovalMethod, describeSecurityKeyVerification, getThisDeviceName, listApprovalMethod, securityKeyTouchStatus } from "../util";
 import AppIcon from "./AppIcon.vue";
 import CredentialField from "./CredentialField.vue";
 
@@ -24,6 +24,32 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const pinInput = ref<HTMLInputElement | null>(null);
 let removeTouchListener: (() => void) | null = null;
 let generation = 0;
+// The approval method (design §5.4): which confirms approval dialogs, once a key that can approve is added.
+const approvalMethod = ref("");
+const isSecurityKeyApprovalAvailable = ref(false);
+const isBiometricApproval = ref(false);
+
+async function loadApprovalMethod(): Promise<void> {
+  try {
+    const status = await api.getSSHAgentStatus();
+    approvalMethod.value = status.approvalMethod;
+    isSecurityKeyApprovalAvailable.value = status.isSecurityKeyApprovalAvailable;
+    isBiometricApproval.value = status.isTouchIDApproval;
+  } catch {
+    isSecurityKeyApprovalAvailable.value = false;
+  }
+}
+
+async function changeApprovalMethod(method: string): Promise<void> {
+  try {
+    const status = await api.setApprovalMethod(method);
+    approvalMethod.value = status.approvalMethod;
+    isSecurityKeyApprovalAvailable.value = status.isSecurityKeyApprovalAvailable;
+  } catch (error) {
+    store.errorMessage = getErrorMessage(error);
+    await loadApprovalMethod();
+  }
+}
 
 async function load(): Promise<void> {
   const current = ++generation;
@@ -33,6 +59,7 @@ async function load(): Promise<void> {
       allKey.value = listed;
       loadError.value = "";
     }
+    await loadApprovalMethod();
   } catch (error) {
     if (current === generation) loadError.value = getErrorMessage(error);
   }
@@ -158,6 +185,7 @@ onBeforeUnmount(() => {
           <span class="muted">
             {{ describeSecurityKeyVerification(key.isUserVerified) }} · Added {{ formatDate(key.addedAt) }}<template v-if="key.lastUsedAt"> · Last used {{ formatDate(key.lastUsedAt) }}</template>
           </span>
+          <span v-if="!key.canApprove" class="muted" data-testid="security-key-unlock-only">Unlocks only. Remove it and add it again to approve requests with it.</span>
         </div>
         <template v-if="renamingID !== key.id">
           <template v-if="removingID === key.id">
@@ -171,6 +199,22 @@ onBeforeUnmount(() => {
         </template>
       </li>
     </ul>
+
+    <div v-if="isSecurityKeyApprovalAvailable" class="setting approval-method" data-testid="security-key-approval-method">
+      <div class="setting-text">
+        <strong id="approval-method-label">Approve requests with</strong>
+        <p class="muted">{{ describeApprovalMethod(approvalMethod, isBiometricApproval) }} A key with a PIN asks for it each time. Your phone can still approve.</p>
+      </div>
+      <select
+        name="approvalMethod"
+        aria-labelledby="approval-method-label"
+        data-testid="approval-method-menu"
+        :value="approvalMethod"
+        @change="changeApprovalMethod(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-for="method in listApprovalMethod(isBiometricApproval)" :key="method.value" :value="method.value">{{ method.label }}</option>
+      </select>
+    </div>
 
     <form v-if="addStep === 'details'" class="settings-group-form add-form" data-testid="add-security-key-form" @submit.prevent="submitAdd">
       <label>
@@ -226,6 +270,10 @@ onBeforeUnmount(() => {
   padding-top: 10px;
   border-top: 1px solid var(--color-border);
   border-bottom: none;
+}
+
+.security-keys > .approval-method {
+  border-top: 1px solid var(--color-border);
 }
 
 .key-list {

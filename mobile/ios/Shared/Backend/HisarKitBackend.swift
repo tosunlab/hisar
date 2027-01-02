@@ -635,6 +635,10 @@ final class HisarKitBackend: VaultBackend {
         try callReturningNothing { try hisar.approveApproval(withPassword: requestID, password: password, isRemembered: isRemembered) }
     }
 
+    func approveApprovalWithSecurityKey(requestID: String, isRemembered: Bool) throws {
+        try callReturningNothing { try hisar.approveApproval(withSecurityKey: requestID, isRemembered: isRemembered) }
+    }
+
     func denyApproval(requestID: String) throws {
         try callReturningNothing { try hisar.denyApproval(requestID) }
     }

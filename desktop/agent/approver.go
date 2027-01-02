@@ -35,7 +35,13 @@ var (
 	errPasswordRequired = errors.New("Enter your master password to unlock Hisar.")
 	// errPresenceRequired refuses a bare Approve for an agent on a Mac without Touch ID: a computer-use agent can click it.
 	errPresenceRequired = errors.New("Enter your master password to approve.")
-	errPasswordCheck    = errors.New("Hisar cannot check the master password here.")
+	// errSecurityKeyRequired refuses a bare Approve when Settings chose the security key: a click never approves then.
+	errSecurityKeyRequired = errors.New("Touch your security key, or use your master password to approve.")
+	// errSecurityKeyNotOffered refuses a security key answer for a request the dialog did not offer it for (passkeys).
+	errSecurityKeyNotOffered = errors.New("This request cannot be approved with a security key.")
+	// errSecurityKeyCheckEnded ends a security key check whose request was answered, denied or expired meanwhile.
+	errSecurityKeyCheckEnded = errors.New("This request has ended.")
+	errPasswordCheck         = errors.New("Hisar cannot check the master password here.")
 	// Locking closes the session a passkey ceremony belongs to, so its approval cannot unlock Hisar instead.
 	errPasskeyCeremonyEnded = errors.New("Hisar locked, so this passkey request has ended. Try again in your browser.")
 )
@@ -64,6 +70,40 @@ type Unlocker interface {
 	ConfirmWithTouchID(authenticate func() error) error
 	UnlockWithPassword(password string) error
 	VerifyPassword(password string) error
+}
+
+// The approval methods of Settings → Security, as app.ApprovalPreference stores them.
+const (
+	ApprovalMethodSecurityKey = "security-key"
+	ApprovalMethodEither      = "either"
+)
+
+// SecurityKeyConfirmer confirms approvals with a security key touch (design §5.4): GetApprovalMethod is the Settings
+// choice in effect ("" for Touch ID, the fingerprint or the dialog), IsSecurityKeyApprovalReady whether an added key can
+// approve now (while locked, only when the same touch can unlock). ConfirmWithSecurityKey asks a connected key to sign
+// the approval of requestID described as description, verifies it, and unlocks a locked Hisar with the same touch;
+// errors with a GetSecurityKeyReason method say what the dialog does next. CancelSecurityKey ends a check that waits.
+type SecurityKeyConfirmer interface {
+	GetApprovalMethod() string
+	IsSecurityKeyApprovalReady() bool
+	ConfirmWithSecurityKey(requestID, description, pin string) error
+	CancelSecurityKey()
+}
+
+// The reasons a security key check failed, as app.SecurityKeyApprovalError gives them and the dialog reads them.
+const (
+	SecurityKeyReasonPIN       = "pin"
+	SecurityKeyReasonMissing   = "missing"
+	SecurityKeyReasonCancelled = "cancelled"
+)
+
+// getSecurityKeyReason reads the reason of a failed security key check.
+func getSecurityKeyReason(err error) string {
+	var reasoned interface{ GetSecurityKeyReason() string }
+	if errors.As(err, &reasoned) {
+		return reasoned.GetSecurityKeyReason()
+	}
+	return ""
 }
 
 // PhoneApprover sends an open dialog to the account's phones; decide gets a verified answer at most once,
@@ -107,9 +147,13 @@ type ApprovalEvent struct {
 	IsRememberable         bool           `json:"isRememberable"`
 	IsCompact              bool           `json:"isCompact"`
 	IsTouchIDApproval      bool           `json:"isTouchIDApproval"`
-	TimeoutAt              string         `json:"timeoutAt"`
-	TimeoutMilliseconds    int64          `json:"timeoutMilliseconds"`
-	TerminalName           string         `json:"terminalName"`
+	// IsSecurityKeyApproval: the dialog asks a security key as soon as it shows the request (Settings chose Security
+	// key, or Either without Touch ID); IsSecurityKeyOffered: it offers the security key at all.
+	IsSecurityKeyApproval bool   `json:"isSecurityKeyApproval"`
+	IsSecurityKeyOffered  bool   `json:"isSecurityKeyOffered"`
+	TimeoutAt             string `json:"timeoutAt"`
+	TimeoutMilliseconds   int64  `json:"timeoutMilliseconds"`
+	TerminalName          string `json:"terminalName"`
 	// Coverage is what approving a command-line or launcher request covers: clisocket's terminal-session, app or
 	// connection. Allowance is what approving it lets the requester do, which the dialog and the phones show after
 	// "Allows". Lifetime is how long a command-line approval of it lasts, "until 10 minutes after …", which they show
@@ -173,6 +217,9 @@ type ApprovalLogin struct {
 type ApprovalFailedEvent struct {
 	RequestID string `json:"requestID"`
 	Message   string `json:"message"`
+	// SecurityKeyReason is set when a security key check failed: SecurityKeyReasonPIN asks for the key's PIN,
+	// SecurityKeyReasonMissing falls back to Touch ID or the master password.
+	SecurityKeyReason string `json:"securityKeyReason,omitempty"`
 }
 
 type ApproverConfig struct {
@@ -197,6 +244,8 @@ type ApproverConfig struct {
 	// IsCompactApproval is the Settings switch for the compact layout.
 	IsCompactApproval func() bool
 	Unlocker          Unlocker
+	// SecurityKey confirms approvals with a security key when Settings asks for it; nil offers none.
+	SecurityKey SecurityKeyConfirmer
 	// PhoneApprover lets the account's phones answer while Hisar is unlocked; nil keeps approvals on this Mac.
 	PhoneApprover PhoneApprover
 	Timeout       time.Duration
@@ -213,6 +262,9 @@ type ApproverConfig struct {
 type approvalResponse struct {
 	isAuthorized bool
 	password     string
+	// isSecurityKey asks the security key (with pin, the key's PIN once it asked for one) instead of Touch ID.
+	isSecurityKey bool
+	pin           string
 }
 
 type pendingApproval struct {
@@ -237,14 +289,19 @@ type pendingApproval struct {
 	approvedChoice     agentChoice
 	isAuthenticating   bool
 	isTouchIDCancelled bool
-	isDenied           bool
-	isFinished         bool
+	// isSecurityKeyWaiting and isSecurityKeyCancelled, guarded by Approver.mutex, are the security key check's.
+	isSecurityKeyWaiting   bool
+	isSecurityKeyCancelled bool
+	isDenied               bool
+	isFinished             bool
 }
 
 // Approver shows the approval window for each request; approving then asks for Touch ID when the Mac has it.
 type Approver struct {
 	config         ApproverConfig
 	biometricMutex sync.Mutex
+	// securityKeyMutex keeps one security key check at a time, like biometricMutex for Touch ID.
+	securityKeyMutex sync.Mutex
 	// authorizing counts authorize goroutines, which may outlive their request while another Touch ID check holds biometricMutex.
 	authorizing     sync.WaitGroup
 	mutex           sync.Mutex
@@ -291,10 +348,32 @@ func (approver *Approver) isLocked() bool {
 	return approver.config.Unlocker != nil && approver.config.Unlocker.IsLocked()
 }
 
+// setUnlockState sets how the dialog confirms the request: the security key per Settings, and whether it unlocks Hisar
+// first, with Touch ID, the security key or the master password.
 func (approver *Approver) setUnlockState(event *ApprovalEvent) {
+	approver.setSecurityKeyState(event)
 	if !approver.isLocked() {
 		return
 	}
 	event.IsUnlockRequired = true
-	event.IsPasswordUnlock = !event.IsTouchIDApproval || !approver.config.Unlocker.IsTouchIDUnlockReady()
+	isTouchIDReady := event.IsTouchIDApproval && approver.config.Unlocker.IsTouchIDUnlockReady()
+	event.IsPasswordUnlock = !isTouchIDReady && !event.IsSecurityKeyOffered
+	if event.IsSecurityKeyOffered && !isTouchIDReady {
+		event.IsSecurityKeyApproval = true
+	}
+}
+
+// setSecurityKeyState offers the security key when Settings chose it and a key can approve now. Passkeys never take it:
+// their user verification must verify the person, which a touch alone does not.
+func (approver *Approver) setSecurityKeyState(event *ApprovalEvent) {
+	confirmer := approver.config.SecurityKey
+	if confirmer == nil || event.Kind == ApprovalKindPasskey {
+		return
+	}
+	method := confirmer.GetApprovalMethod()
+	if (method != ApprovalMethodSecurityKey && method != ApprovalMethodEither) || !confirmer.IsSecurityKeyApprovalReady() {
+		return
+	}
+	event.IsSecurityKeyOffered = true
+	event.IsSecurityKeyApproval = method == ApprovalMethodSecurityKey || !event.IsTouchIDApproval
 }

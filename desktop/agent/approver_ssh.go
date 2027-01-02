@@ -59,7 +59,7 @@ func (approver *Approver) buildApprovalEvent(requestID string, request sshagent.
 	}
 	approver.setUnlockState(&event)
 	event.IsCompact = approver.config.IsCompactApproval != nil && approver.config.IsCompactApproval() &&
-		event.IsTouchIDApproval && !event.IsUnlockRequired && !event.IsForwarded
+		event.IsTouchIDApproval && !event.IsSecurityKeyApproval && !event.IsUnlockRequired && !event.IsForwarded
 	return event
 }
 

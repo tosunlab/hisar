@@ -40,6 +40,15 @@ still needed after every start and at least every 14 days. A security key is not
 ([Design](../design.md) §5.4). On Linux the key's `/dev/hidraw*` device must be readable by the user, which systemd's
 `uaccess` rule does on current distributions; the Flatpak cannot reach security keys.
 
+Once a key is added, **Approve requests with** below the keys chooses what confirms the approval dialogs (SSH, commit
+signing, the command-line tool, coding agents, website sign-in and launchers): **Touch ID** (on Linux **Fingerprint**,
+or **Approve button** without either), **Security key**, or **Touch ID or security key**. With Security key, the dialog
+asks a connected key at once and asks for its PIN when it has one; with no key connected it uses Touch ID or the
+fingerprint, otherwise the master password, and a click alone never approves. On Linux without a fingerprint reader this
+makes approvals a real presence check. Passkey verification keeps Touch ID or the master password. The key signs a
+challenge naming the request, which Hisar verifies with the key's public key ([Design](../design.md) §5.4, *Approving with
+a security key*). A key added before this release only unlocks until it is removed and added again.
+
 ## Browsing
 
 Vault actions, item actions, and **New item** menus stay inside an 8-pixel window margin and refit when the window or
@@ -140,6 +149,7 @@ cd desktop/frontend && npm run preview:ui
 # SSH: &item=raspberry (SSH key) &settings=1 &noTouchID=1 (in-app approval note) &compact=1 (compact approvals on) &agent=error &sshConfigured=1
 # sharing: &sharing=1 (sharing panel; add &vault=work for the read-only view) &code=elif (security code) &remove=deniz
 # security keys: &securityKeys=1 (two keys added; with &state=locked the lock screen asks one) &securityKeyPin=1 (the key asks for its PIN, 123456) &securityKeyWait=1 (it waits for a touch)
+# security key approvals: &approvalMethod=security-key|either (with &securityKeys=1 &settings=1 &settingsSection=security) &securityKeyOld=1 (the second key only unlocks); ?window=ssh-approval&approval=…&approvalKey=1|either (the dialog asks the key) with &securityKeyPin=1, &securityKeyWait=1 or &securityKeyMissing=1 (no key connected)
 # settings: &settings=1 &invite=form|1 (invite form, or a sent invite) &revoke=mac-mini &settingsSection=general|security|ssh|developer|browser|people|devices|account|help &settingsSearch=<text>
 # offline: &offline=1 (offline notice)
 # import: &import=choose | preview | saving (stops halfway) | done | deleted, &importVault=team (target vault), &newItemMenu=1 (open the + menu)

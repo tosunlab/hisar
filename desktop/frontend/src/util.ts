@@ -141,6 +141,35 @@ export function describeSecurityKeyVerification(isUserVerified: boolean): string
   return isUserVerified ? "Asks for its PIN" : "Touch only";
 }
 
+// listApprovalMethod is Settings → Security → "Approve requests with": the default first, named for what confirms
+// approvals without a key (Touch ID on the Mac, the fingerprint on Linux, or the dialog's Approve button), then the
+// security key, and Either only where there is Touch ID or a fingerprint to choose from.
+export function listApprovalMethod(isBiometricApproval: boolean): { value: string; label: string }[] {
+  const biometricLabel = isMacPlatform() ? "Touch ID" : "Fingerprint";
+  const allMethod = [
+    { value: "", label: isBiometricApproval ? biometricLabel : "Approve button" },
+    { value: "security-key", label: "Security key" },
+  ];
+  if (isBiometricApproval) {
+    allMethod.push({ value: "either", label: `${biometricLabel} or security key` });
+  }
+  return allMethod;
+}
+
+// describeApprovalMethod explains the chosen approval method below the menu.
+export function describeApprovalMethod(method: string, isBiometricApproval: boolean): string {
+  const biometric = isMacPlatform() ? "Touch ID" : "your fingerprint";
+  switch (method) {
+    case "security-key":
+      return isBiometricApproval
+        ? `Approval dialogs ask your security key. Without one connected, they use ${biometric} or your master password.`
+        : "Approval dialogs ask your security key. Without one connected, they ask for your master password; a click alone never approves.";
+    case "either":
+      return `Approval dialogs start ${biometric}, and you can use your security key instead.`;
+  }
+  return isBiometricApproval ? `Approval dialogs use ${biometric}.` : "Approval dialogs are approved with their Approve button; coding agents need your master password.";
+}
+
 // securityKeyTouchStatus is the live status while a security key is asked: touchCount counts the key's requests for a
 // touch. Adding a key on the desktop takes two touches, one to create the credential and one to check it.
 export function securityKeyTouchStatus(touchCount: number, isAdding: boolean): string {

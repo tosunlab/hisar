@@ -23,6 +23,7 @@
       "sealedSeed": "BQY=",
       "sealedPublicKey": "Bwg=",
       "sealedUnlockKey": "CQo=",
+      "sealedCredentialPublicKey": "CwwN",
       "addedAt": "2026-01-02T03:04:05Z",
       "lastUsedAt": "2026-01-03T03:04:05Z"
     }
@@ -43,6 +44,7 @@
   "autoLockSeconds": 300,
   "phoneApprovalDisabled": true,
   "signingRememberSeconds": 600,
+  "approvalMethod": "security-key",
   "agentVaults": [
     "v1"
   ],

@@ -31,11 +31,28 @@ func (approver *Approver) Respond(requestID string, isAuthorized, isRemembered b
 	isSent := approver.sendResponse(pending, approvalResponse{isAuthorized: isAuthorized})
 	pending.isDenied = isSent && !isAuthorized
 	isCancellingTouchID := !isAuthorized && approver.markTouchIDCancelled(pending)
+	isCancellingSecurityKey := !isAuthorized && approver.markSecurityKeyCancelled(pending)
 	approver.mutex.Unlock()
 	if isCancellingTouchID {
 		approver.config.CancelBiometric()
 	}
+	if isCancellingSecurityKey {
+		approver.cancelSecurityKey()
+	}
 	return isSent
+}
+
+// RespondWithSecurityKey approves with a touch on a security key, which also unlocks a locked Hisar; pin is the key's
+// PIN after the check asked for it. The dialog offers it only as Settings chose (ApprovalEvent.IsSecurityKeyOffered).
+func (approver *Approver) RespondWithSecurityKey(requestID, pin string, isRemembered bool) bool {
+	approver.mutex.Lock()
+	defer approver.mutex.Unlock()
+	pending := approver.findPending(requestID)
+	if pending == nil || pending.isDenied {
+		return false
+	}
+	pending.isRemembered = isRemembered
+	return approver.sendResponse(pending, approvalResponse{isAuthorized: true, isSecurityKey: true, pin: pin})
 }
 
 // RespondWithPassword approves with the master password: it unlocks a locked Hisar, or is checked against the account.
@@ -86,24 +103,32 @@ func (approver *Approver) respondFromPhone(pending *pendingApproval, answer appr
 		}
 	}
 	isCancellingTouchID := isSent && approver.markTouchIDCancelled(pending)
+	isCancellingSecurityKey := isSent && approver.markSecurityKeyCancelled(pending)
 	approver.mutex.Unlock()
 	if isCancellingTouchID {
 		approver.config.CancelBiometric()
+	}
+	if isCancellingSecurityKey {
+		approver.cancelSecurityKey()
 	}
 }
 
 // DenyAll answers every pending approval with Deny, e.g. when the approval window is closed.
 func (approver *Approver) DenyAll() {
 	approver.mutex.Lock()
-	isCancellingTouchID := false
+	isCancellingTouchID, isCancellingSecurityKey := false, false
 	for _, pending := range approver.pendingRequests {
 		if approver.sendResponse(pending, approvalResponse{}) {
 			pending.isDenied = true
 		}
 		isCancellingTouchID = approver.markTouchIDCancelled(pending) || isCancellingTouchID
+		isCancellingSecurityKey = approver.markSecurityKeyCancelled(pending) || isCancellingSecurityKey
 	}
 	approver.mutex.Unlock()
 	if isCancellingTouchID {
 		approver.config.CancelBiometric()
+	}
+	if isCancellingSecurityKey {
+		approver.cancelSecurityKey()
 	}
 }

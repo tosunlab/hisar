@@ -3,15 +3,20 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/fxamacker/cbor/v2"
 
 	"github.com/tryhisar/hisar/core/crypt"
 	"github.com/tryhisar/hisar/core/localstate"
@@ -23,6 +28,8 @@ import (
 type fakeSecurityKey struct {
 	pin         string
 	credentials map[string][2][]byte
+	// signers are the credentials' ES256 private keys, which sign assertions.
+	signers map[string]*ecdsa.PrivateKey
 }
 
 // fakeSecurityKeys is a SecurityKeyAuthenticator with one connected key whose PRF output is deterministic.
@@ -36,7 +43,7 @@ type fakeSecurityKeys struct {
 }
 
 func newFakeSecurityKey(pin string) *fakeSecurityKey {
-	return &fakeSecurityKey{pin: pin, credentials: map[string][2][]byte{}}
+	return &fakeSecurityKey{pin: pin, credentials: map[string][2][]byte{}, signers: map[string]*ecdsa.PrivateKey{}}
 }
 
 func (keys *fakeSecurityKeys) IsAvailable() bool         { return true }
@@ -82,6 +89,25 @@ func buildFakeAuthenticatorData(relyingPartyID string, isUserVerified bool) []by
 	return append(append(hash[:], flags), 0, 0, 0, 1)
 }
 
+// buildFakeAttestedData is a creation's authenticator data: attested credential data with the COSE ES256 public key.
+func buildFakeAttestedData(relyingPartyID string, isUserVerified bool, credentialID []byte, publicKey *ecdsa.PublicKey) []byte {
+	authenticatorData := buildFakeAuthenticatorData(relyingPartyID, isUserVerified)
+	authenticatorData[32] |= 0x40
+	authenticatorData = append(authenticatorData, make([]byte, 16)...)
+	authenticatorData = binary.BigEndian.AppendUint16(authenticatorData, uint16(len(credentialID)))
+	authenticatorData = append(authenticatorData, credentialID...)
+	point, _ := publicKey.Bytes()
+	coseKey, _ := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]})
+	return append(authenticatorData, coseKey...)
+}
+
+func signFakeAssertion(signer *ecdsa.PrivateKey, authenticatorData, clientDataJSON []byte) []byte {
+	clientDataHash := sha256.Sum256(clientDataJSON)
+	signed := sha256.Sum256(append(bytes.Clone(authenticatorData), clientDataHash[:]...))
+	signature, _ := ecdsa.SignASN1(rand.Reader, signer, signed[:])
+	return signature
+}
+
 func evaluateFakePRF(secrets [2][]byte, isUserVerified bool, salt []byte) []byte {
 	secret := secrets[0]
 	if isUserVerified {
@@ -108,7 +134,9 @@ func (keys *fakeSecurityKeys) CreateCredential(ctx context.Context, request Secu
 	rand.Read(credentialID)
 	secrets := [2][]byte{crypt.GenerateKey(), crypt.GenerateKey()}
 	key.credentials[string(credentialID)] = secrets
-	credential := SecurityKeyCredential{CredentialID: credentialID, AuthenticatorData: buildFakeAuthenticatorData(request.RelyingPartyID, isUserVerified)}
+	signer, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key.signers[string(credentialID)] = signer
+	credential := SecurityKeyCredential{CredentialID: credentialID, AuthenticatorData: buildFakeAttestedData(request.RelyingPartyID, isUserVerified, credentialID, &signer.PublicKey)}
 	if keys.isPRFEvaluated {
 		credential.PRFOutput = evaluateFakePRF(secrets, isUserVerified, request.PRFSalt)
 	}
@@ -125,11 +153,18 @@ func (keys *fakeSecurityKeys) GetAssertion(ctx context.Context, request Security
 	keys.lastRequest = request
 	for _, credential := range request.Credentials {
 		if secrets, found := key.credentials[string(credential.CredentialID)]; found {
-			return SecurityKeyAssertion{
+			assertion := SecurityKeyAssertion{
 				CredentialID:      credential.CredentialID,
 				AuthenticatorData: buildFakeAuthenticatorData(request.RelyingPartyID, isUserVerified),
-				PRFOutput:         evaluateFakePRF(secrets, isUserVerified, credential.PRFSalt),
-			}, nil
+			}
+			if len(credential.PRFSalt) > 0 {
+				assertion.PRFOutput = evaluateFakePRF(secrets, isUserVerified, credential.PRFSalt)
+			}
+			if request.Challenge != nil {
+				assertion.ClientDataJSON = BuildApprovalClientDataJSON(request.Challenge, request.RelyingPartyID)
+				assertion.Signature = signFakeAssertion(key.signers[string(credential.CredentialID)], assertion.AuthenticatorData, assertion.ClientDataJSON)
+			}
+			return assertion, nil
 		}
 	}
 	return SecurityKeyAssertion{}, ErrSecurityKeyNotEnrolled

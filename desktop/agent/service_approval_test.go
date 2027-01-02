@@ -16,6 +16,9 @@ type fakeApprovalPreference struct {
 	signingRememberSeconds int
 	sshRememberSeconds     int
 	saveError              error
+
+	approvalMethod                 string
+	isSecurityKeyApprovalAvailable bool
 }
 
 func (preference *fakeApprovalPreference) IsCompactSSHApproval() bool { return preference.isCompact }
@@ -65,6 +68,31 @@ func (preference *fakeApprovalPreference) SetSSHRememberSeconds(seconds int) err
 	}
 	preference.sshRememberSeconds = seconds
 	return nil
+}
+
+func (preference *fakeApprovalPreference) GetApprovalMethod() string {
+	return preference.approvalMethod
+}
+
+func (preference *fakeApprovalPreference) SetApprovalMethod(method string) error {
+	if preference.saveError != nil {
+		return preference.saveError
+	}
+	preference.approvalMethod = method
+	return nil
+}
+
+func (preference *fakeApprovalPreference) IsSecurityKeyApprovalAvailable() bool {
+	return preference.isSecurityKeyApprovalAvailable
+}
+
+func TestSetApprovalMethodReportsIt(t *testing.T) {
+	preference := &fakeApprovalPreference{isSecurityKeyApprovalAvailable: true}
+	service := NewService(Config{HomeDirectory: t.TempDir(), ApprovalPreference: preference})
+	status, err := service.SetApprovalMethod(ApprovalMethodEither)
+	if err != nil || status.ApprovalMethod != ApprovalMethodEither || !status.IsSecurityKeyApprovalAvailable {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
 }
 
 func TestGetSSHRememberDuration(t *testing.T) {

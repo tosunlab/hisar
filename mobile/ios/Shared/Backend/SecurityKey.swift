@@ -8,6 +8,8 @@ struct SecurityKeySummary: Codable, Equatable, Identifiable {
     var isUserVerified: Bool
     var addedAt: String
     var lastUsedAt: String?
+    /// canApprove: the key can also approve a Mac's requests; a key added before approvals only unlocks (absent: older Go).
+    var canApprove: Bool?
 
     var verificationDescription: String { isUserVerified ? "Asks for its PIN" : "Touch only" }
 
@@ -16,6 +18,7 @@ struct SecurityKeySummary: Codable, Equatable, Identifiable {
         var parts = [verificationDescription]
         if let added = Self.formatDate(addedAt) { parts.append("Added \(added)") }
         if let lastUsedAt, let used = Self.formatDate(lastUsedAt) { parts.append("Last used \(used)") }
+        if canApprove == false { parts.append("Unlocks only") }
         return parts.joined(separator: " · ")
     }
 

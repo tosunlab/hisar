@@ -74,6 +74,7 @@ struct RootView: View {
                 isRemembered: Binding(get: { model.rememberChoice(for: approval) }, set: { model.setRememberChoice($0, for: approval) }),
                 approve: { await model.approvePendingApproval(isRemembered: $0) },
                 approveWithPassword: { await model.approvePendingApproval(password: $0, isRemembered: $1) },
+                approveWithSecurityKey: model.status.securityKeyApprovalReady ? { await model.approvePendingApprovalWithSecurityKey(isRemembered: $0) } : nil,
                 deny: { await model.denyPendingApproval() }
             )
         }
