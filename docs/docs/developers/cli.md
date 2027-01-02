@@ -10,7 +10,7 @@ Get from zero to reading secrets from a terminal: install `hisar`, approve it on
 ## Install
 
 - **Mac or Linux with the Hisar app:** **Settings → Developer tools → Install command-line tool** links the app's `hisar` onto your `PATH`, and it updates with the app.
-- **Anywhere else** (Windows, servers, CI): download the standalone `hisar` from a `cli-<version>` release: see [Install the apps](/get-started/install/?platform=cli).
+- **Anywhere else** (Windows, servers, CI): `brew install tosunlab/tap/hisar` on macOS and Linux, or download the standalone `hisar` from a `cli-<version>` release: see [Install the apps](/get-started/install/?platform=cli).
 
 ## Two ways hisar works
 

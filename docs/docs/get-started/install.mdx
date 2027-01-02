@@ -70,7 +70,18 @@ Pairing lets the extension browse your vaults, fill, copy and save items while H
 </TabItem>
 <TabItem value="cli" label="CLI">
 
-On a Mac or Linux computer with the Hisar app, use the `hisar` that comes with it (see the Mac and Linux tabs). Everywhere else, such as Windows, servers and CI, use the standalone `hisar`:
+On a Mac or Linux computer with the Hisar app, use the `hisar` that comes with it (see the Mac and Linux tabs). Everywhere else, such as Windows, servers and CI, use the standalone `hisar`.
+
+**With Homebrew** (macOS or Linux, arm64 and x86_64), install the standalone `hisar` and `hisar-ssh-sign` from Hisar's tap:
+
+```sh
+brew install tosunlab/tap/hisar
+hisar login                                       # its own sign-in: server, email, Secret Key, master password
+```
+
+The formula installs the archives of the newest `cli-<version>` release, and `brew upgrade` follows new releases. On a Mac with the app, use the app's `hisar` instead: `brew` does not link its `hisar` over the one the app installed.
+
+**Without Homebrew** (Windows, or anywhere you'd rather not use it):
 
 1. Download `hisar-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) and `SHA256SUMS` from the latest [`cli-<version>` release](https://github.com/tosunlab/hisar/releases?q=cli&expanded=true).
 2. Check and install it:
