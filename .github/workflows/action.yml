@@ -181,7 +181,9 @@ jobs:
           jobID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
             --jq '.jobs[] | select(.name == "GitHub Action end-to-end test") | .id')
           for _ in $(seq 10); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jobID/logs" >log.txt && grep -q 'PORT is 8080' log.txt; then break; fi
+            # curl, not gh api, which refuses to print a log's color escape sequences.
+            if curl --fail --silent --show-error --location --header "Authorization: Bearer $GH_TOKEN" --output log.txt \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$jobID/logs" && grep -q 'PORT is 8080' log.txt; then break; fi
             sleep 3
           done
           grep -q 'PORT is 8080' log.txt || { echo "could not read the whole log"; exit 1; }

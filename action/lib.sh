@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 # Functions the action's scripts share, and that action/test/test-action.sh tests. Nothing here prints a value.
 
+# A carriage return, made with printf: Git Bash on Windows does not match $'\r' in a pattern.
+printf -v hisar_action_cr '\r'
+
 # The names a workflow must not set from Hisar: the runner's own, the action's, and the token itself.
 hisar_action_is_reserved_name() {
   case "$1" in
@@ -35,7 +38,7 @@ hisar_action_parse_secrets() {
   secretReferences=()
   while IFS= read -r line || [ -n "$line" ]; do
     lineNumber=$((lineNumber + 1))
-    line=$(hisar_action_trim "${line%$'\r'}")
+    line=$(hisar_action_trim "${line%"$hisar_action_cr"}")
     if [ -z "$line" ] || [ "${line:0:1}" = "#" ]; then continue; fi
     if [[ "$line" != *=* ]]; then
       echo "secrets line $lineNumber: expected NAME=hisar://vault/item/field" >&2
@@ -71,7 +74,7 @@ hisar_action_parse_env_files() {
   local text=$1 line
   envFiles=()
   while IFS= read -r line || [ -n "$line" ]; do
-    line=$(hisar_action_trim "${line%$'\r'}")
+    line=$(hisar_action_trim "${line%"$hisar_action_cr"}")
     if [ -z "$line" ]; then continue; fi
     if [ ! -f "$line" ]; then
       echo "env-file: $line is not a file" >&2
@@ -85,7 +88,7 @@ hisar_action_parse_env_files() {
 hisar_action_escape_command_data() {
   local text=$1
   text=${text//'%'/'%25'}
-  text=${text//$'\r'/'%0D'}
+  text=${text//"$hisar_action_cr"/'%0D'}
   text=${text//$'\n'/'%0A'}
   printf '%s' "$text"
 }
@@ -96,7 +99,7 @@ hisar_action_escape_command_data() {
 hisar_action_print_masks() {
   local value=$1 line
   while IFS= read -r line || [ -n "$line" ]; do
-    line=${line%$'\r'}
+    line=${line%"$hisar_action_cr"}
     if [ -z "$(hisar_action_trim "$line")" ]; then continue; fi
     printf '::add-mask::%s\n' "$(hisar_action_escape_command_data "$line")"
   done <<<"$value"
@@ -133,7 +136,7 @@ hisar_action_is_literal_in_env_files() {
   if [ -z "$value" ] || hisar_action_is_reference "$value"; then return 1; fi
   for file in "$@"; do
     while IFS= read -r line || [ -n "$line" ]; do
-      line=$(hisar_action_trim "${line%$'\r'}")
+      line=$(hisar_action_trim "${line%"$hisar_action_cr"}")
       if [[ "$line" == export[[:space:]]* ]]; then line=$(hisar_action_trim "${line#export}"); fi
       if [ "$line" = "$name=$value" ]; then return 0; fi
     done <"$file"
@@ -148,7 +151,7 @@ hisar_action_list_env_file_names() {
   local file line name
   for file in "$@"; do
     while IFS= read -r line || [ -n "$line" ]; do
-      line=$(hisar_action_trim "${line%$'\r'}")
+      line=$(hisar_action_trim "${line%"$hisar_action_cr"}")
       if [[ "$line" == export[[:space:]]* ]]; then line=$(hisar_action_trim "${line#export}"); fi
       [[ "$line" == *=* ]] || continue
       name=$(hisar_action_trim "${line%%=*}")
