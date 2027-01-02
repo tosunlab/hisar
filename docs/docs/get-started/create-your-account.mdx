@@ -1,0 +1,70 @@
+---
+title: "Create your account"
+description: "Create a Hisar account, choose a master password, and save the Emergency Kit that holds your Secret Key."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Create your account
+
+Create your account on your first device, and keep the two things you need to sign in anywhere else: your master password and your Emergency Kit.
+
+## What you need
+
+- **The server.** The apps use `eu.tryhisar.com` unless you choose **Use a different server…** for a [self-hosted server](../self-host/hosted-or-self-hosted.md).
+- **An invitation, if the server asks for one.** Before showing the account fields, the app checks the server's sign-up policy. On a server that needs one, open the invite link from the email (it opens in Hisar), or paste the link or code. An invitation sent to an email address fixes that address in the form.
+- **A master password you can remember.** Hisar never sends it to the server, so nobody can reset it for you. A long passphrase of several unrelated words works well; the strength meter rates it as you type.
+
+## Create it
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Open Hisar. On **Welcome to Hisar**, choose **Create account**.
+2. Enter your name, email and invite link or code if the server needs one, then your master password twice.
+3. Choose **Create account**. Hisar creates your Secret Key: you don't choose one.
+4. On **Save your Emergency Kit**, choose **Save Emergency Kit…** and save the PDF. Choose **Save another copy…** for a second one.
+5. Choose **I saved my Emergency Kit**.
+6. Hisar offers to unlock with Touch ID (on Linux, with your fingerprint). Choose **Turn on Touch ID** or **Not now**.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open Hisar. On **Welcome to Hisar**, choose **Create account**.
+2. Enter your email, then your name, then your master password twice, and the invite link or code if the server needs one.
+3. Tap **Create account**. Hisar creates your Secret Key.
+4. On **Save your Emergency Kit**, tap **Save or print Emergency Kit** and save it to Files, print it, or send it to somewhere you can reach from another device.
+5. Tap **I saved my Emergency Kit**.
+6. Turn on Face ID when Hisar offers it, or choose **Not now**.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar signup https://eu.tryhisar.com/invite/<code>   # from an invite link
+hisar signup -server https://hisar.example.com         # on a server with open sign-up
+```
+
+`hisar signup` asks for your name, email and master password, then writes the Emergency Kit PDF to `Hisar Emergency Kit.pdf` in the current directory (`-o` chooses another file). Keep a copy somewhere other than that computer.
+
+</TabItem>
+</Tabs>
+
+## Your Emergency Kit
+
+The Emergency Kit is a one-page PDF with your **email**, your **server** and your **Secret Key**, as text and as a QR code, and a space to write your master password. To sign in on a new device you need the kit and your master password.
+
+- **Keep it where you can get to it without this device.** Print it, or save it to storage you can open from another device. Don't keep the only copy in Hisar.
+- **Decide where the master password lives.** Writing it on the printed kit is reasonable if you store the printout somewhere safe, such as with your passport. Anyone with both the Secret Key and the master password can open your vaults.
+- **Save later** is allowed: Hisar then shows a reminder at the top of your vaults until you save the kit. If you lose your signed-in devices before you save it, you can lose access to your account.
+
+You can save a new copy at any time from a signed-in device: on the Mac in **Settings → Security → Emergency Kit**, on the iPhone in **Settings → Account → Secret Key and Emergency Kit**, or with `hisar emergency-kit`.
+
+## If the server says no
+
+- "You need an invitation to create an account on \<host>." Ask someone with an account on that server to invite you.
+- "\<host> is still being set up. You need an invitation from its admin." The server has no admin yet; see [Install with Docker Compose](../self-host/install.md).
+- "This server doesn't say whether it needs an invitation." Try without; Hisar tells you when you create the account.
+
+Next: [Install the apps](./install.mdx).

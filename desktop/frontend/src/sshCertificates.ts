@@ -1,4 +1,4 @@
-// SSH certificate authorities (§9.6.1): the extensions a policy grants, validities in words, and certificate times.
+// SSH certificate authorities (docs/docs/security/ssh-agent.md#ssh-certificates): the extensions a policy grants, validities in words, and certificate times.
 
 // allSSHExtension are OpenSSH's user certificate extensions in the order the apps show them, as core/sshcert lists them.
 export const allSSHExtension = [

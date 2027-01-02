@@ -32,7 +32,7 @@ enum ApprovalActivityActions {
     }
 }
 
-// DenyApprovalIntent is the Live Activity's Deny. A denial needs no Face ID (design.md §9.9), but it is signed with the
+// DenyApprovalIntent is the Live Activity's Deny. A denial needs no Face ID (docs/docs/security/phone-approvals.md), but it is signed with the
 // account's key, which only an unlocked Hisar holds: while Hisar is still unlocked it denies right there, otherwise it
 // opens Hisar, which denies the request once the user unlocks it.
 struct DenyApprovalIntent: LiveActivityIntent {

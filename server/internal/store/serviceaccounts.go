@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Service accounts (§5.12) belong to their creator, who alone manages them. Changes lock the organizations of the vaults
-// they touch in ID order, then the vaults in ID order, then the service account's row, as every access change does (§5.11).
+// Service accounts (docs/docs/security/service-accounts.md) belong to their creator, who alone manages them. Changes lock the organizations of the vaults
+// they touch in ID order, then the vaults in ID order, then the service account's row, as every access change does (docs/docs/security/organizations.md).
 const (
 	MaxServiceAccountsPerCreator = 64
 	MaxServiceAccountGrants      = 256
@@ -149,7 +149,7 @@ func (s *Store) GetServiceAccountForSignIn(ctx context.Context, serviceAccountID
 	return &account, nil
 }
 
-// RequireServiceAccountApproval turns approval on for the creator's service account; it is never turned off (§5.12).
+// RequireServiceAccountApproval turns approval on for the creator's service account; it is never turned off (docs/docs/security/service-accounts.md).
 // It reports whether it was off before.
 func (s *Store) RequireServiceAccountApproval(ctx context.Context, createdBy, serviceAccountID string) (wasChanged bool, err error) {
 	err = s.runInTransaction(ctx, func(transaction pgx.Tx) error {
@@ -205,7 +205,7 @@ func (s *Store) DeleteServiceAccountSession(ctx context.Context, tokenHash []byt
 	return err
 }
 
-// liveGrantCondition holds while the grant's creator is still an owner of the vault (§5.12).
+// liveGrantCondition holds while the grant's creator is still an owner of the vault (docs/docs/security/service-accounts.md).
 const liveGrantCondition = `EXISTS (SELECT 1 FROM vault_access va JOIN service_accounts sa ON sa.id = g.service_account_id
 	WHERE va.vault_id = g.vault_id AND va.account_id = sa.created_by AND va.role = 'owner')`
 

@@ -11,7 +11,7 @@ const (
 	OnlyOwnerLeaveReason      = "You are its only owner. Delete the vault, or make someone else an owner first."
 	// NotOrganizationVaultOwnerDeleteReason has no "leave instead": organization vaults can't be left.
 	NotOrganizationVaultOwnerDeleteReason = "Only an owner of this vault can delete it."
-	// OrganizationVaultLeaveReason: an organization vault's members get it through its teams (§5.11).
+	// OrganizationVaultLeaveReason: an organization vault's members get it through its teams (docs/docs/security/organizations.md).
 	OrganizationVaultLeaveReason = "You have this vault through your teams in its organization. To give up access, ask an organization admin to change them."
 )
 

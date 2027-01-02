@@ -63,6 +63,7 @@ done <<'EOF'
 server/internal/api/server.go false false false true true true false false false false
 server/cmd/hisar-sign-in-site-fixture/main.go true false false true true true false false false false
 cli/cmd/hisar/main.go true false false true true false false false false false
+cli/cmd/hisar/testdata/usage.golden true false false true true false false true false false
 Makefile true false false true true true true true true true
 mobile/ios/App/App.swift false true false false false false false false false false
 mobile/android/app/build.gradle.kts false false true false false false false false false false
@@ -72,7 +73,7 @@ scripts/package-ios.sh false true false false true false false false false false
 scripts/test-android-ui.sh false false true false true false false false false false
 scripts/ui-test-parts.sh false true true false true false false false false false
 extension/src/background/controller.ts false false false false false false true false false false
-docs/docs/design.md false false false false false false false true false false
+docs/docs/security/threat-model.md false false false false false false false true false false
 raycast/src/index.ts false false false false false false false false true false
 omp/src/index.ts true false false false true false false false false true
 core/README.md true false false true false true false false false false

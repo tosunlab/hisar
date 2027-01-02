@@ -148,14 +148,14 @@ protocol VaultBackend: AnyObject {
     func setAutoLock(seconds: Int) throws -> VaultStatus
     func listAllDevice() throws -> [Device]
     func revokeDevice(deviceID: String) throws
-    // Service accounts (§5.12): tokens that let CI read the vaults the user gives them.
+    // Service accounts (docs/docs/security/service-accounts.md): tokens that let CI read the vaults the user gives them.
     func listAllServiceAccount() throws -> [ServiceAccount]
     func createServiceAccount(name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String]) throws -> CreatedServiceAccount
     func grantServiceAccountVault(serviceAccountID: String, vaultID: String) throws
     func revokeServiceAccountVault(serviceAccountID: String, vaultID: String) throws -> ServiceAccountRevocation
     func deleteServiceAccount(serviceAccountID: String) throws -> ServiceAccountRevocation
     func requireServiceAccountApproval(serviceAccountID: String) throws
-    // SSH certificates (§9.6.1): certificate authorities and the user certificates they issue for SSH keys.
+    // SSH certificates (docs/docs/security/ssh-agent.md#ssh-certificates): certificate authorities and the user certificates they issue for SSH keys.
     func setSSHCertificateAuthority(vaultID: String, itemID: String, policy: SSHCertificatePolicy) throws -> ItemDetail
     func removeSSHCertificateAuthority(vaultID: String, itemID: String) throws -> ItemDetail
     func listAllSSHCertificateAuthority() throws -> [SSHCertificateAuthoritySummary]

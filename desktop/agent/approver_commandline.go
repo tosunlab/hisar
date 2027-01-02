@@ -88,7 +88,7 @@ func applyShareLink(event *ApprovalEvent, shareLink *clisocket.ShareLinkDescript
 	event.Warning = shareLinkWarning
 }
 
-// applyServiceAccount says what a service account creation or grant lets its token read without the user (§5.12), in
+// applyServiceAccount says what a service account creation or grant lets its token read without the user (docs/docs/security/service-accounts.md), in
 // the purpose sentence and the warning, which every phone shows, older ones included.
 func applyServiceAccount(event *ApprovalEvent, serviceAccount *clisocket.ServiceAccountDescription) {
 	name := truncateText(serviceAccount.Name, maximumSecretNameCount)
@@ -106,7 +106,7 @@ func applyServiceAccount(event *ApprovalEvent, serviceAccount *clisocket.Service
 	event.Warning = fmt.Sprintf("Its token can then read %s without you until it expires or is deleted. %s", vaultName, approvalSentence)
 }
 
-// applySSHCertificate says what a certificate about to be signed lets its key do (§9.6.1): the purpose names the key, the
+// applySSHCertificate says what a certificate about to be signed lets its key do (docs/docs/security/ssh-agent.md#ssh-certificates): the purpose names the key, the
 // principals, the validity and the authority; the detail line its restrictions, and the warning that it can't be taken
 // back before it expires. The phone shows all three, older phones included.
 func applySSHCertificate(event *ApprovalEvent, certificate *clisocket.SSHCertificateDescription) {

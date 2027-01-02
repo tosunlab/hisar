@@ -111,7 +111,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           if [ "$ACTION" = install ] && [ "${HISAR_RELEASE_VERSIONED:-NO}" != YES ]; then
-            echo "error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/apps/ios.md)"
+            echo "error: archive the iPhone app with make package-ios VERSION=<patch|minor|major|X.Y.Z>, which sets its version and build number (docs/docs/contribute/ci-and-releases.md#the-iphone-app)"
             exit 1
           fi
 

@@ -8,7 +8,7 @@ import (
 	"github.com/tryhisar/hisar/core/app"
 )
 
-// Service accounts (§5.12): tokens that let CI read the vaults the user gives them. Their sign-ins that wait for
+// Service accounts (docs/docs/security/service-accounts.md): tokens that let CI read the vaults the user gives them. Their sign-ins that wait for
 // approval come through ListAllPendingApproval and are answered with ApproveApproval and DenyApproval.
 
 // ListAllServiceAccount returns the user's service accounts as []app.ServiceAccount JSON ({"id", "name", "createdAt",

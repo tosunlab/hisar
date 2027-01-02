@@ -198,7 +198,7 @@ func (source *SSHKeySource) ListKeys(ctx context.Context) ([]sshagent.Key, error
 			if !vaultItem.IsCategory(item.CategorySSHKey) || vaultItem.Details.PrivateKey == "" {
 				continue
 			}
-			// A certificate authority's key signs only certificates that Hisar issues under its policy (§9.6.1). Offered
+			// A certificate authority's key signs only certificates that Hisar issues under its policy (docs/docs/security/ssh-agent.md#ssh-certificates). Offered
 			// by the agent, it would sign anything a client asks for: `ssh-keygen -s` would mint certificates with any
 			// principals and lifetime, past the policy, the editors-only rule and the issue dialog that always asks.
 			if _, isAuthority, _ := item.ReadCertificateAuthority(&vaultItem); isAuthority {

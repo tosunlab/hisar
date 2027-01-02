@@ -230,7 +230,7 @@ func startAndWait(command *exec.Cmd, stderr *os.File, afterStart func()) (int, e
 }
 
 // removeServiceAccountToken keeps the service account token out of the command's environment: the command gets the
-// secrets it names, never the token that reads every vault the service account was given (§5.12).
+// secrets it names, never the token that reads every vault the service account was given (docs/docs/security/service-accounts.md).
 func removeServiceAccountToken(environ []string) []string {
 	kept := make([]string, 0, len(environ))
 	for _, variable := range environ {

@@ -139,7 +139,7 @@ func describeOrganizationRole(role string) string {
 	return "a member"
 }
 
-// Organization names are not encrypted (§2.3), so the organization invitation emails name the organization.
+// Organization names are not encrypted (docs/docs/security/threat-model.md#accepted-metadata-leakage), so the organization invitation emails name the organization.
 func composeOrganizationInvitationEmail(inviter *store.Account, recipient, organizationName, role string) mail.Message {
 	organizationName = mail.RemoveControlCharacter(organizationName)
 	return mail.Message{

@@ -12,7 +12,7 @@ import (
 	"github.com/tryhisar/hisar/core/localstate"
 )
 
-// An iPhone shows each waiting approval as a Live Activity (design.md §9.9). Its push-to-start token goes to the push
+// An iPhone shows each waiting approval as a Live Activity (docs/docs/security/phone-approvals.md). Its push-to-start token goes to the push
 // relay for a handle, as its APNs token does, and the handle to the server with the rest of the push registration; each
 // activity's own token goes the same way, for the request it shows, so the server can end it. Package functions, not
 // methods: only the phones call them, and the desktop UI binds every method of Service.

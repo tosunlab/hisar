@@ -88,7 +88,7 @@ func (s *Store) RenameVault(ctx context.Context, vaultID, renamedBy string, encN
 
 // DeleteVault deletes the vault, its access grants, items, history, invitations and team grants in one transaction,
 // after moving its live items into another vault when asked. It returns the accounts that had access to the deleted
-// vault. Deleting an organization vault removes access, so its organization is locked first (§5.11); the target only
+// vault. Deleting an organization vault removes access, so its organization is locked first (docs/docs/security/organizations.md); the target only
 // receives items, so only its row is locked. Both source and destination enforce the generation policy.
 func (s *Store) DeleteVault(ctx context.Context, deletion VaultDeletion) ([]string, error) {
 	var formerMemberIDs []string

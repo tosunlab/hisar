@@ -123,7 +123,7 @@ import type {
 
 export type { ServiceAccountVault, ServiceAccountRevocation };
 
-// ServiceAccount is a service account the user created (§5.12), with its vaults always an array.
+// ServiceAccount is a service account the user created (docs/docs/security/service-accounts.md), with its vaults always an array.
 export type ServiceAccount = Omit<BoundServiceAccount, "vaults"> & { vaults: ServiceAccountVault[] };
 
 // CreatedServiceAccount carries the token, which Hisar shows once and never stores.

@@ -429,7 +429,7 @@ type OrganizationKeysResult struct {
 	Waiting        []WaitingVaultKey `json:"waiting"`
 }
 
-// ServiceAccount is one of the user's service accounts (§5.12); Vaults are the vaults it reads, each with the key
+// ServiceAccount is one of the user's service accounts (docs/docs/security/service-accounts.md); Vaults are the vaults it reads, each with the key
 // generation it was given.
 type ServiceAccount struct {
 	ID              string                `json:"id"`

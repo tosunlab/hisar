@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// An ssh-key item becomes an SSH certificate authority (§9.6.1) when it holds the custom field
+// An ssh-key item becomes an SSH certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates) when it holds the custom field
 // FieldCertificateAuthority; its policy is in the other CA fields, with fixed names, so an older app keeps them as custom
 // fields when it edits the key. core/sshcert reads and checks the policy.
 const (

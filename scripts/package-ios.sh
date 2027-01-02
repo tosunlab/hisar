@@ -12,7 +12,7 @@
 #
 # It refuses a working tree with changes (the archive must be a commit), rebuilds HisarKit.xcframework from that commit,
 # and checks the versions in the archive. Archiving needs the Apple Distribution certificate and matching distribution
-# profiles (App Store for releases, Ad Hoc for nightlies; docs/docs/apps/ios.md). Archives made any other way fail:
+# profiles (App Store for releases, Ad Hoc for nightlies; docs/docs/contribute/build-from-source.md#the-paid-team-589nvzwdwz). Archives made any other way fail:
 # project.yml refuses an archive without HISAR_RELEASE_VERSIONED=YES, which only this script sets.
 #
 # A nightly build uses the newest iOS release's marketing version (or 0.1.0 before the first release) and the supplied

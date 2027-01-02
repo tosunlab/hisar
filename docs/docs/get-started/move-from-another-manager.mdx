@@ -1,0 +1,74 @@
+---
+title: "Move from another manager"
+description: "Import your items from 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane, your browser or a .env file."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Move from another manager
+
+Bring your logins, notes, SSH keys, cards and other items from another password manager into Hisar, and check what came across before anything is saved.
+
+## What Hisar reads
+
+| From | Export to use |
+|---|---|
+| 1Password | `.1pux`, or CSV |
+| Bitwarden | JSON (unencrypted or password protected), or CSV |
+| LastPass | CSV |
+| KeePass and KeePassXC | the `.kdbx` database, or KeePassXC's CSV |
+| Proton Pass | the `.zip` export |
+| Dashlane | the CSV `.zip` export |
+| Chrome, Firefox, Safari, Edge | the browser's password CSV |
+| Hisar | a Hisar export, encrypted or plain |
+| A `.env` file | with `hisar import` only: see [Secrets in commands](../developers/secrets-in-commands.md#move-a-env-file-into-hisar) |
+
+Cards and identities come from 1Password `.1pux` and Bitwarden JSON; a Bitwarden CSV leaves them out. Documents, archived items and passphrase-protected SSH keys are not imported, and the preview lists each one it leaves out. On the iPhone, another app that supports Credential Exchange, such as 1Password, can also send its items, passkeys included, straight to Hisar.
+
+## Import
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Export from your old manager (see the table).
+2. In Hisar, open **Settings → Import & Export** and choose **Import…**, or choose **+ → Import…** in a vault.
+3. Choose the format, or let Hisar detect it, and pick the file. A protected Bitwarden export or KeePass database asks for its password.
+4. Review the preview. It counts what it found, lists what it leaves out and why, and the items already in the vault, which **Skip items that are already in the vault** skips. Nothing is saved yet.
+5. Choose the destination vault for each group (a 1Password vault, a Bitwarden organization and collection). Everything starts in **Personal**. Choose a shared vault only on purpose, and check who has access to it.
+6. Choose **Import**. Items are saved in batches; if the connection drops, **Try again** continues where it stopped.
+7. The export file holds every password in plain text. Let Hisar delete it with **Delete file**, or delete it yourself.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+**From a file:**
+
+1. Save the export to Files.
+2. In Hisar, open **Settings → Account → Import from a file…** and choose the file.
+3. Review the preview and the destination vaults, then import.
+4. Delete the export file from Files.
+
+**From another app:** open **Settings → Account → Import from another app** for the steps. Start the export in the other password manager and choose Hisar there; for example, in 1Password open Settings → Export → Hisar. Hisar opens so you can review the items and choose their vaults. Keep the source app until you have checked the imported items.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar import export.1pux --dry-run                           # review the groups and their destinations
+hisar import export.1pux --map '<source-group-ID>=<vault-ID>' # send one group to a shared vault
+hisar import export.1pux -y                                  # import without questions
+```
+
+`-format` names the format when Hisar can't detect it. Groups you don't map go to Personal.
+
+</TabItem>
+</Tabs>
+
+## After the import
+
+- Open a few items and compare them with the old manager: usernames, one-time codes, custom fields under **Other fields**.
+- Run [Password health](../everyday/password-health.md) to find reused and weak passwords you brought along.
+- Install the [browser extension](/get-started/install/?platform=browser) and turn off your old manager's autofill, so two managers don't compete for the same fields.
+
+Next: [Your first ten minutes](./first-ten-minutes.md).
