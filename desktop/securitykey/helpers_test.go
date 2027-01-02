@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
@@ -18,35 +19,39 @@ import (
 // softwareKey is a FIDO2 authenticator in memory behind CTAPHID reports, for tests: PIN protocols one and two,
 // non-discoverable credentials with hmac-secret, user presence that a test can withhold, and cancel.
 type softwareKey struct {
-	mutex         sync.Mutex
-	protocols     []int
-	pin           string
-	pinRetries    int
-	isCTAP21      bool
-	noHMACSecret  bool
-	isTouchHeld   bool
-	keyAgreement  *ecdh.PrivateKey
-	token         []byte
-	credentials   map[string][2][]byte
-	signers       map[string]*ecdsa.PrivateKey
-	relyingParty  map[string]string
-	answers       [][]byte
-	incoming      []byte
-	incomingCID   uint32
-	incomingCmd   byte
-	expected      int
-	cancelled     bool
-	waiting       []byte
-	waitingCID    uint32
-	keepalives    int
-	commands      []byte
-	lastUVFlags   byte
-	closed        bool
-	nextChannelID uint32
+	mutex        sync.Mutex
+	protocols    []int
+	pin          string
+	pinRetries   int
+	isCTAP21     bool
+	noHMACSecret bool
+	isTouchHeld  bool
+	keyAgreement *ecdh.PrivateKey
+	token        []byte
+	credentials  map[string][2][]byte
+	signers      map[string]*ecdsa.PrivateKey
+	edSigners    map[string]ed25519.PrivateKey
+	noEdDSA      bool
+	// lastMakeCredential is the last creation's user, options and extensions, as the key read them.
+	lastMakeCredential makeCredentialParameters
+	relyingParty       map[string]string
+	answers            [][]byte
+	incoming           []byte
+	incomingCID        uint32
+	incomingCmd        byte
+	expected           int
+	cancelled          bool
+	waiting            []byte
+	waitingCID         uint32
+	keepalives         int
+	commands           []byte
+	lastUVFlags        byte
+	closed             bool
+	nextChannelID      uint32
 }
 
 func newSoftwareKey(pin string, protocols ...int) *softwareKey {
-	key := &softwareKey{pin: pin, pinRetries: 8, protocols: protocols, credentials: map[string][2][]byte{}, signers: map[string]*ecdsa.PrivateKey{}, relyingParty: map[string]string{}, nextChannelID: 0x01020304}
+	key := &softwareKey{pin: pin, pinRetries: 8, protocols: protocols, credentials: map[string][2][]byte{}, signers: map[string]*ecdsa.PrivateKey{}, edSigners: map[string]ed25519.PrivateKey{}, relyingParty: map[string]string{}, nextChannelID: 0x01020304}
 	if len(protocols) == 0 {
 		key.protocols = []int{2, 1}
 	}
@@ -190,9 +195,9 @@ func (key *softwareKey) isPINAuthValid(protocol int, clientDataHash, pinAuth []b
 func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, bool) {
 	switch command {
 	case ctapGetInfo:
-		extensions := []string{hmacSecretExtension}
+		extensions := []string{hmacSecretExtension, credProtectExtension}
 		if key.noHMACSecret {
-			extensions = []string{"credProtect"}
+			extensions = []string{credProtectExtension}
 		}
 		versions := []string{"U2F_V2", "FIDO_2_0"}
 		options := map[string]bool{"clientPin": key.pin != "", "up": true, "rk": true}
@@ -238,16 +243,14 @@ func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, 
 		}
 		return statusInvalidParameter, nil, false
 	case ctapMakeCredential:
-		var parameters struct {
-			ClientDataHash []byte                 `cbor:"1,keyasint"`
-			RelyingParty   map[string]string      `cbor:"2,keyasint"`
-			Exclude        []credentialDescriptor `cbor:"5,keyasint"`
-			Extensions     map[string]bool        `cbor:"6,keyasint"`
-			PINAuth        []byte                 `cbor:"8,keyasint"`
-			Protocol       int                    `cbor:"9,keyasint"`
-		}
+		var parameters makeCredentialParameters
 		if err := decoding.Unmarshal(request, &parameters); err != nil {
 			return statusInvalidParameter, nil, false
+		}
+		key.lastMakeCredential = parameters
+		isEdDSA := len(parameters.Algorithms) > 0 && parameters.Algorithms[0].Algorithm == coseAlgorithmEdDSA
+		if isEdDSA && key.noEdDSA {
+			return statusUnsupportedAlgorithm, nil, false
 		}
 		isUserVerified := false
 		if key.pin != "" {
@@ -277,11 +280,17 @@ func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, 
 		authenticatorData = append(authenticatorData, make([]byte, 16)...)
 		authenticatorData = binary.BigEndian.AppendUint16(authenticatorData, uint16(len(credentialID)))
 		authenticatorData = append(authenticatorData, credentialID...)
-		signer, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-		key.signers[string(credentialID)] = signer
-		point, _ := signer.PublicKey.Bytes()
-		authenticatorData = append(authenticatorData, mustEncode(map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]})...)
-		if parameters.Extensions[hmacSecretExtension] && !key.noHMACSecret {
+		if isEdDSA {
+			publicKey, privateKey, _ := ed25519.GenerateKey(rand.Reader)
+			key.edSigners[string(credentialID)] = privateKey
+			authenticatorData = append(authenticatorData, mustEncode(map[int]any{1: coseKeyTypeOKP, 3: coseAlgorithmEdDSA, -1: coseCurveEd25519, -2: []byte(publicKey)})...)
+		} else {
+			signer, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			key.signers[string(credentialID)] = signer
+			point, _ := signer.PublicKey.Bytes()
+			authenticatorData = append(authenticatorData, mustEncode(map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]})...)
+		}
+		if parameters.Extensions[hmacSecretExtension] == true && !key.noHMACSecret {
 			authenticatorData[32] |= authenticatorFlagExtensionData
 			authenticatorData = append(authenticatorData, mustEncode(map[string]bool{hmacSecretExtension: true})...)
 		}
@@ -354,11 +363,34 @@ func (key *softwareKey) handleCBOR(command byte, request []byte) (byte, []byte, 
 			authenticatorData[32] |= authenticatorFlagExtensionData
 			authenticatorData = append(authenticatorData, mustEncode(map[string][]byte{hmacSecretExtension: output})...)
 		}
-		signed := sha256.Sum256(append(bytes.Clone(authenticatorData), parameters.ClientDataHash...))
-		signature, _ := ecdsa.SignASN1(rand.Reader, key.signers[string(credentialID)], signed[:])
+		var signature []byte
+		if edSigner, isEdDSA := key.edSigners[string(credentialID)]; isEdDSA {
+			signature = ed25519.Sign(edSigner, append(bytes.Clone(authenticatorData), parameters.ClientDataHash...))
+		} else {
+			signed := sha256.Sum256(append(bytes.Clone(authenticatorData), parameters.ClientDataHash...))
+			signature, _ = ecdsa.SignASN1(rand.Reader, key.signers[string(credentialID)], signed[:])
+		}
 		return 0, mustEncode(map[int]any{1: credentialDescriptor{Type: "public-key", ID: credentialID}, 2: authenticatorData, 3: signature}), true
 	}
 	return statusInvalidCommand, nil, false
+}
+
+// makeCredentialParameters is what the software key reads of a makeCredential request.
+type makeCredentialParameters struct {
+	ClientDataHash []byte                 `cbor:"1,keyasint"`
+	RelyingParty   map[string]string      `cbor:"2,keyasint"`
+	User           map[string]any         `cbor:"3,keyasint"`
+	Algorithms     []credentialAlgorithm  `cbor:"4,keyasint"`
+	Exclude        []credentialDescriptor `cbor:"5,keyasint"`
+	Extensions     map[string]any         `cbor:"6,keyasint"`
+	Options        map[string]bool        `cbor:"7,keyasint"`
+	PINAuth        []byte                 `cbor:"8,keyasint"`
+	Protocol       int                    `cbor:"9,keyasint"`
+}
+
+type credentialAlgorithm struct {
+	Algorithm int    `cbor:"alg"`
+	Type      string `cbor:"type"`
 }
 
 func randomBytes(count int) []byte {

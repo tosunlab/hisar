@@ -778,7 +778,7 @@ struct ItemRow: View {
     private func buildSubtitle() -> String {
         let detail: String
         if item.isSSHKey {
-            detail = item.keyType.isEmpty ? "SSH key" : item.keyType
+            detail = item.keyType.isEmpty ? "SSH key" : "\(item.keyTypeLabel) SSH key"
         } else if item.isSecureNote {
             detail = "Secure note"
         } else if item.isCreditCard {

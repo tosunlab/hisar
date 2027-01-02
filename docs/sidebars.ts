@@ -39,7 +39,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'SSH and Git',
-      items: ['ssh-and-git/ssh-agent', 'ssh-and-git/sign-git-commits', 'ssh-and-git/ssh-certificates'],
+      items: ['ssh-and-git/ssh-agent', 'ssh-and-git/sign-git-commits', 'ssh-and-git/ssh-certificates', 'ssh-and-git/security-key-ssh-keys'],
     },
     {
       type: 'category',

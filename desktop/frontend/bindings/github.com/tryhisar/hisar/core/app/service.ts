@@ -241,6 +241,14 @@ export function CreateOrganizationVault(organizationID: string, teamID: string, 
 }
 
 /**
+ * CreateSecurityKeySSHKey makes a key on the one connected security key, which waits for a touch (and asks for its PIN
+ * through ErrSecurityKeyPINRequired), and stores it as an ssh-key item. CancelSecurityKey ends the wait.
+ */
+export function CreateSecurityKeySSHKey(request: $models.CreateSecurityKeySSHKeyRequest): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(3163933539, request);
+}
+
+/**
  * CreateServiceAccount creates a service account that expires in lifetimeDays (90 when 0), gives it the vaults, and
  * returns its token, once. A vault it could not give is a sentence in GrantErrors; the service account still exists.
  */
@@ -571,6 +579,13 @@ export function InviteToOrganization(organizationID: string, email: string, role
  */
 export function IsBreachCheckEnabled(): $CancellablePromise<boolean> {
     return $Call.ByID(3549944069);
+}
+
+/**
+ * IsSecurityKeySSHAvailable reports whether this device can make security key SSH keys, and sign with them.
+ */
+export function IsSecurityKeySSHAvailable(): $CancellablePromise<boolean> {
+    return $Call.ByID(1981394247);
 }
 
 /**

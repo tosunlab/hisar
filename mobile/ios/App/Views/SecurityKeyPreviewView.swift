@@ -1,7 +1,7 @@
 #if DEBUG
 import SwiftUI
 
-// -HisarSecurityKeyPreview settings|add|lock shows the security key screens with made-up keys, for screenshots.
+// -HisarSecurityKeyPreview settings|add|lock|sshkey shows the security key screens with made-up keys, for screenshots.
 struct SecurityKeyPreviewView: View {
     static let argument = "-HisarSecurityKeyPreview"
 
@@ -9,6 +9,20 @@ struct SecurityKeyPreviewView: View {
         case settings
         case add
         case lock
+        // A security key SSH key's page (docs/docs/security/ssh-agent.md#security-key-ssh-keys).
+        case sshkey
+    }
+
+    private static let sshKeyItem = ItemDetail(
+        id: "yubikey-ssh", category: ItemDetail.categorySSHKey, title: "YubiKey 5C",
+        publicKey: "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAICFo/k5LU8863u66YC9eUO2170QduohPURkQnbLa/dczAAAABHNzaDo= YubiKey 5C",
+        fingerprint: "SHA256:6WZVJ44bqhAWLVP4Ns0TDkoSQSsZo/h2K+mEvOaNFbw", keyType: "sk-ssh-ed25519@openssh.com"
+    )
+
+    private static var sshKeyPreviewItem: ItemDetail {
+        var item = sshKeyItem
+        item.sshSecurityKey = ItemSSHSecurityKey(application: "ssh:", isTouchRequired: true, isPINRequired: true, isResident: false)
+        return item
     }
 
     static func readMode() -> Mode? {
@@ -42,6 +56,14 @@ struct SecurityKeyPreviewView: View {
             }
         case .add:
             AddSecurityKeyForm(name: $name, password: $password, isAdding: true, errorMessage: nil, cancel: {}, add: {})
+        case .sshkey:
+            NavigationStack {
+                List {
+                    SSHKeySection(item: Self.sshKeyPreviewItem, copy: { _, _ in }, copyReference: { _ in })
+                }
+                .applyThemedListStyle()
+                .navigationTitle("YubiKey 5C")
+            }
         case .lock:
             UnlockPanel(
                 email: "alper@tryhisar.com", isBiometricReady: false, isBiometricEnabled: false, isBiometricAvailable: true, lockCount: 0,

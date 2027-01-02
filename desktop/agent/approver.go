@@ -149,11 +149,17 @@ type ApprovalEvent struct {
 	IsTouchIDApproval      bool           `json:"isTouchIDApproval"`
 	// IsSecurityKeyApproval: the dialog asks a security key as soon as it shows the request (Settings chose Security
 	// key, or Either without Touch ID); IsSecurityKeyOffered: it offers the security key at all.
-	IsSecurityKeyApproval bool   `json:"isSecurityKeyApproval"`
-	IsSecurityKeyOffered  bool   `json:"isSecurityKeyOffered"`
-	TimeoutAt             string `json:"timeoutAt"`
-	TimeoutMilliseconds   int64  `json:"timeoutMilliseconds"`
-	TerminalName          string `json:"terminalName"`
+	IsSecurityKeyApproval bool `json:"isSecurityKeyApproval"`
+	IsSecurityKeyOffered  bool `json:"isSecurityKeyOffered"`
+	// IsSecurityKeySSHKey: the request is for a security key SSH key, which the key must sign after the approval, and
+	// IsSecurityKeyPINRequired that it asks for its PIN too (docs/docs/security/ssh-agent.md#security-key-ssh-keys). A notice of Kind ApprovalKindSecurityKeySSH
+	// then shows SecurityKeyStep: "pin" asks for the key's PIN, "touch" to touch the key, "connect" to plug it in.
+	IsSecurityKeySSHKey      bool   `json:"isSecurityKeySSHKey,omitempty"`
+	IsSecurityKeyPINRequired bool   `json:"isSecurityKeyPINRequired,omitempty"`
+	SecurityKeyStep          string `json:"securityKeyStep,omitempty"`
+	TimeoutAt                string `json:"timeoutAt"`
+	TimeoutMilliseconds      int64  `json:"timeoutMilliseconds"`
+	TerminalName             string `json:"terminalName"`
 	// Coverage is what approving a command-line or launcher request covers: clisocket's terminal-session, app or
 	// connection. Allowance is what approving it lets the requester do, which the dialog and the phones show after
 	// "Allows". Lifetime is how long a command-line approval of it lasts, "until 10 minutes after …", which they show

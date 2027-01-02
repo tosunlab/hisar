@@ -139,6 +139,14 @@ describe("SSH certificates", () => {
     wrapper.unmount();
   });
 
+  it("offers a security key SSH key certificates but not to be an authority", async () => {
+    store.selectedItem = createSSHKeyItem({ keyType: "sk-ssh-ed25519@openssh.com" });
+    const wrapper = mount(SSHCertificatePanel, { props: { canEdit: true, vaultName: "Personal" }, attachTo: document.body });
+    expect(wrapper.find('[data-testid="ssh-use-as-authority"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="ssh-issue-certificate"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it("says validities and extensions as the approval does", () => {
     expect([15 * 60, 3600, 8 * 3600, 90 * 60, 86400, 7 * 86400, 36 * 3600].map(formatValidity)).toEqual([
       "15 minutes",

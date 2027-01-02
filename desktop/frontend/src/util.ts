@@ -565,10 +565,25 @@ const allKeyTypeLabel: Record<string, string> = {
   "ecdsa-sha2-nistp256": "ECDSA P-256",
   "ecdsa-sha2-nistp384": "ECDSA P-384",
   "ecdsa-sha2-nistp521": "ECDSA P-521",
+  "sk-ssh-ed25519@openssh.com": "Ed25519-SK",
+  "sk-ecdsa-sha2-nistp256@openssh.com": "ECDSA-SK",
 };
 
 export function formatKeyType(keyType: string): string {
   return allKeyTypeLabel[keyType] ?? keyType;
+}
+
+// isSecurityKeySSHKeyType: the key lives on a FIDO2 security key (ssh-keygen -t ed25519-sk or ecdsa-sk), docs/docs/security/ssh-agent.md#security-key-ssh-keys.
+export function isSecurityKeySSHKeyType(keyType: string): boolean {
+  return keyType.startsWith("sk-");
+}
+
+// describeSSHSecurityKey says what signing with a security key SSH key takes, as its item page shows it.
+export function describeSSHSecurityKey(key: { isTouchRequired: boolean; isPINRequired: boolean; isResident: boolean; application: string }): string {
+  const allPart = [key.isPINRequired ? "Signs after its PIN and a touch" : "Signs after a touch"];
+  if (key.isResident) allPart.push("stored on the key");
+  if (key.application !== "ssh:") allPart.push(`for ${key.application}`);
+  return `${allPart.join(", ")}. It must be plugged into this computer.`;
 }
 
 export const gitHubSSHKeyURL = "https://github.com/settings/ssh/new";

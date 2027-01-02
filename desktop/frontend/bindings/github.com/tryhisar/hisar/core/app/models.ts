@@ -129,6 +129,20 @@ export interface CardDescription {
 }
 
 /**
+ * CreateSecurityKeySSHKeyRequest is Settings' and hisar's request for a new security key SSH key in a vault. PIN is the
+ * key's PIN after a first try answered ErrSecurityKeyPINRequired.
+ */
+export interface CreateSecurityKeySSHKeyRequest {
+    "vaultID": string;
+    "title": string;
+    "keyType": string;
+    "isResident": boolean;
+    "isPINRequired": boolean;
+    "residentUserName": string;
+    "pin": string;
+}
+
+/**
  * CreatedServiceAccount carries the token, shown once. GrantErrors are the vaults that could not be given, as sentences.
  */
 export interface CreatedServiceAccount {
@@ -522,6 +536,12 @@ export interface ItemDetail {
     "keyType": string;
 
     /**
+     * SSHSecurityKey describes a security key SSH key (KeyType sk-…), which signs only with its security key plugged
+     * into a computer.
+     */
+    "sshSecurityKey"?: ItemSSHSecurityKey | null;
+
+    /**
      * OneTimePassword is the otpauth:// URI; summaries leave it empty and set HasOneTimePassword instead.
      */
     "oneTimePassword": string;
@@ -698,6 +718,17 @@ export interface ItemSSHCertificateAuthority {
      */
     "trustedUserCAKeysLine": string;
     "knownHostsLine": string;
+}
+
+/**
+ * ItemSSHSecurityKey is what an ssh-key item's detail says about a security key SSH key; the key handle stays in the
+ * item, which ItemDetail never carries whole.
+ */
+export interface ItemSSHSecurityKey {
+    "application": string;
+    "isTouchRequired": boolean;
+    "isPINRequired": boolean;
+    "isResident": boolean;
 }
 
 /**
@@ -1283,6 +1314,11 @@ export interface Status {
      * SecurityKeyApprovalReady: an added security key can approve requests now (docs/docs/security/accounts.md#approving-with-a-security-key).
      */
     "securityKeyApprovalReady": boolean;
+
+    /**
+     * SecurityKeySSHAvailable: this device makes security key SSH keys and signs with them (a Mac or Linux computer).
+     */
+    "securityKeySSHAvailable": boolean;
 }
 
 export interface Team {

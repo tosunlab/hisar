@@ -16,7 +16,7 @@ Wails v3 (pinned beta, see `WAILS_VERSION` in the root `Makefile`) with a Vue 3 
 | `browser/` | The browser extension's native messaging host, the app's socket for it and the host manifests; the messages are in `core/browserprotocol` |
 | `commandline/` | Installing the bundled `hisar` on the PATH and Settings → Command-line tool; the CLI socket server is `core/clisocket` |
 | `loginitem/` | Settings → "Open Hisar at login" on top of `background/` |
-| `securitykey/` | Security key unlock's FIDO2 client: CTAP2 over CTAPHID with `hmac-secret` and the PIN protocols, on IOKit (cgo) on the Mac and `/dev/hidraw*` on Linux; tested against a software authenticator, never a real key ([Security keys](../../security/accounts.md#security-keys)) |
+| `securitykey/` | The FIDO2 client of security key unlock and security key SSH keys: CTAP2 over CTAPHID with `hmac-secret` and the PIN protocols, on IOKit (cgo) on the Mac and `/dev/hidraw*` on Linux; `ssh.go` makes `sk-` SSH keys and signs with them (`CreateSSHKey`, `SignSSH`); tested against a software authenticator, never a real key ([Security keys](../../security/accounts.md#security-keys), [Security key SSH keys](../../security/ssh-agent.md#security-key-ssh-keys)) |
 | `biometric/` | Touch ID and the macOS Keychain (cgo); on Linux the fingerprint through fprintd on the system bus, with the unlock key kept in memory only |
 | `updater/` | Sparkle bridge for automatic updates (cgo, build tag `sparkle`; packaged macOS builds only) |
 | `background/` | Open at login (`SMAppService` on macOS through cgo, an XDG autostart file on Linux), launch-at-login detection and the Dock icon. No Wails import |
@@ -314,6 +314,23 @@ Hisar is an SSH agent for the SSH keys in your vaults (design: [SSH agent and SS
    ```
 
    **Remove from SSH config** takes the section out again. To try it without changing the config: `SSH_AUTH_SOCK=~/.hisar/agent.sock ssh-add -l`.
+
+**SSH keys on a security key** ([Security key SSH keys](../../security/ssh-agent.md#security-key-ssh-keys), for users [SSH keys on a security key](../../ssh-and-git/security-key-ssh-keys.md)). **+** → **SSH key** → **Security key** makes an
+`sk-ssh-ed25519` key (Ed25519-SK, the default) or an `sk-ecdsa-sha2-nistp256` key (ECDSA-SK, for keys without Ed25519) on the
+one connected FIDO2 key, as `ssh-keygen -t ed25519-sk` would. **Require the key's PIN to sign** makes it `verify-required`;
+**Store the key on the security key** makes it resident. The key asks for a touch, and for its PIN when it has one. An
+existing `~/.ssh/id_ed25519_sk` imports through **Import** (paste it) or Import from the File menu, with its passphrase.
+The key's page says **On your security key** and what signing takes. To sign, Hisar's approval comes first, as for any key,
+and its dialog says the key is on a security key; then the approval window asks for the PIN (for a `verify-required` key),
+to touch the key, or to plug it in, with Cancel. A remembered approval skips the dialog but never the touch. Preview:
+`?vault=personal&editor=ssh-key` (the Security key tab), `?vault=personal&item=yubikey-ssh`,
+`?window=ssh-approval&approval=sk` (with `&skPin=1`), and `approval=sk-touch`, `sk-pin` or `sk-connect` for the notice.
+
+Manual test with a real key (CI uses a software authenticator): make an Ed25519-SK key in Hisar (and one with the PIN
+required), add its public key to `~/.ssh/authorized_keys` on a test server or to GitHub, then `ssh -T git@github.com`: approve,
+touch the key, and it signs in. Import an `ssh-keygen -t ed25519-sk -f /tmp/test_sk` file with its passphrase and do the
+same. Set up commit signing from the key's page and `git commit -S --allow-empty -m test`, then
+`git log --show-signature -1`. Unplug the key during a request: the notice asks to connect it and signs once it is back.
 
 **Commit signing.** On an SSH key's page, **Set up commit signing** lists the git commands to copy into a terminal. They make
 `hisar-ssh-sign`, which the app ships beside `hisar` (`Hisar.app/Contents/Helpers/hisar-ssh-sign`; `/usr/bin/hisar-ssh-sign` on

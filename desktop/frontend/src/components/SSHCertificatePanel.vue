@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { copyText, removeSSHCertificateAuthority, store } from "../store";
 import { describeExtensions, formatCertificateExpiry, formatValidity } from "../sshCertificates";
+import { isSecurityKeySSHKeyType } from "../util";
 import AppIcon from "./AppIcon.vue";
 import AccountDialog from "./AccountDialog.vue";
 import SSHCertificateAuthorityDialog from "./SSHCertificateAuthorityDialog.vue";
@@ -13,6 +14,8 @@ defineProps<{ canEdit: boolean; vaultName: string }>();
 const openDialog = ref<"" | "policy" | "issue" | "remove">("");
 const selectedKey = computed(() => store.selectedItem);
 const authority = computed(() => selectedKey.value?.certificateAuthority ?? null);
+// A security key SSH key cannot be an authority: Hisar signs certificates with the authority's private key itself.
+const canBeAuthority = computed(() => !isSecurityKeySSHKeyType(selectedKey.value?.keyType ?? ""));
 const allCertificate = computed(() => selectedKey.value?.sshCertificates ?? []);
 const policyRows = computed(() => {
   const policy = authority.value?.policy;
@@ -68,7 +71,7 @@ async function confirmRemove(): Promise<void> {
         <button class="ghost" data-testid="ssh-remove-authority" @click="openDialog = 'remove'">Stop being a certificate authority</button>
       </div>
     </template>
-    <div v-else-if="canEdit" class="row heading-row">
+    <div v-else-if="canEdit && canBeAuthority" class="row heading-row">
       <div class="heading-text">
         <strong>Certificate authority</strong>
         <p class="muted">Sign short-lived certificates with this key, so servers trust one key instead of everyone's. Hisar's SSH agent then stops offering it.</p>

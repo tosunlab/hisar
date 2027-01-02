@@ -33,7 +33,7 @@ import type {
 } from "./api";
 
 export function createStatus(state: string): Status {
-  return { state, server: "https://hisar.test", email: "alice@example.com", name: "Alice", biometricAvailable: false, biometricEnabled: false, biometricReady: false, securityKeyAvailable: false, securityKeyCount: 0, securityKeyReady: false, securityKeyApprovalReady: false, isOffline: false, autoLockSeconds: 600, signedOutReason: "", updateRequired: null };
+  return { state, server: "https://hisar.test", email: "alice@example.com", name: "Alice", biometricAvailable: false, biometricEnabled: false, biometricReady: false, securityKeyAvailable: false, securityKeyCount: 0, securityKeyReady: false, securityKeyApprovalReady: false, securityKeySSHAvailable: false, isOffline: false, autoLockSeconds: 600, signedOutReason: "", updateRequired: null };
 }
 
 export function createEmergencyKit(overrides: Partial<EmergencyKitStatus> = {}): EmergencyKitStatus {
@@ -811,6 +811,7 @@ export function createApiMock() {
       return { level, label, bits };
     }),
     generateSSHKey: vi.fn(),
+    createSecurityKeySSHKey: vi.fn(),
     listAllSSHCertificateAuthority: vi.fn().mockResolvedValue([]),
     setSSHCertificateAuthority: vi.fn(),
     removeSSHCertificateAuthority: vi.fn(),

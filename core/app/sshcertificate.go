@@ -13,6 +13,7 @@ import (
 	"github.com/tryhisar/hisar/core/item"
 	"github.com/tryhisar/hisar/core/session"
 	"github.com/tryhisar/hisar/core/sshcert"
+	"github.com/tryhisar/hisar/core/sshkey"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -223,6 +224,11 @@ func (s *Service) changeSSHCertificateAuthority(vaultID, itemID string, policy *
 	cachedItem, err := s.loadItem(ctx, vault, itemID)
 	if err != nil {
 		return ItemDetail{}, err
+	}
+	// Hisar signs certificates with the authority's private key itself; a security key SSH key's private key stays on the
+	// security key, so it cannot be an authority.
+	if policy != nil && sshkey.IsSecurityKeyFile([]byte(cachedItem.Details.PrivateKey)) {
+		return ItemDetail{}, errors.New("a security key SSH key can't be a certificate authority")
 	}
 	changed := *cachedItem
 	changed.Details.Fields = slices.Clone(cachedItem.Details.Fields)

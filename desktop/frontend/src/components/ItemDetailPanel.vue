@@ -33,6 +33,7 @@ import {
   formatDatabaseSummary,
   formatIdentitySummary,
   formatKeyType,
+  describeSSHSecurityKey,
   formatServerSummary,
   formatSoftwareLicenseSummary,
   getDomain,
@@ -403,7 +404,15 @@ function maskSecret(secret: string): string {
             <button class="ghost icon-button" aria-label="Copy fingerprint" title="Copy" @click="copyField('fingerprint', 'Fingerprint')"><AppIcon name="copy" /></button>
           </span>
         </div>
-        <div class="field">
+        <div v-if="store.selectedItem.sshSecurityKey" class="field" data-testid="ssh-security-key">
+          <span class="field-label">Private key</span>
+          <span class="field-value">
+            <span>On your security key</span>
+            <small class="muted security-key-note" data-testid="ssh-security-key-requirements">{{ describeSSHSecurityKey(store.selectedItem.sshSecurityKey) }}</small>
+          </span>
+          <span class="field-actions"><AppIcon name="securityKey" :size="16" /></span>
+        </div>
+        <div v-else class="field">
           <span class="field-label">Private key</span>
           <span class="field-value muted">Never leaves Hisar; the SSH agent uses it</span>
           <span class="field-actions"></span>
@@ -1051,5 +1060,11 @@ h2 {
 
 .share-links-card .section-label {
   padding: 0 16px;
+}
+
+.security-key-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-12);
 }
 </style>

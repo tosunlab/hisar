@@ -325,8 +325,11 @@ func parseImportFile(fileName string, content []byte, option *importOption) (*im
 		attemptCount = maxExportPassphraseAttempt
 	}
 	label := "File password"
-	if format == importer.FormatKeePass {
+	switch format {
+	case importer.FormatKeePass:
 		label = "KeePass database password"
+	case importer.FormatSSHPrivateKey:
+		label = "SSH key passphrase"
 	}
 	for attempt := 1; ; attempt++ {
 		password, err := promptSecret(label)

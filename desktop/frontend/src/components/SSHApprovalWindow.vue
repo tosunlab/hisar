@@ -24,6 +24,7 @@ import AppIcon, { type IconName } from "./AppIcon.vue";
 import HisarLogo from "./HisarLogo.vue";
 import ApprovalQueue from "./ApprovalQueue.vue";
 import CredentialField from "./CredentialField.vue";
+import SecurityKeySSHNotice from "./SecurityKeySSHNotice.vue";
 
 const allCompactAction: Record<string, string> = {
   push: "Push",
@@ -77,6 +78,8 @@ const queuedApprovals = computed(() => approvalStore.allApproval.slice(1).map((p
 })));
 let countdownTimer: ReturnType<typeof setInterval> | undefined;
 const isCommandLine = computed(() => approval.value?.kind === "command-line");
+// isSecurityKeyNotice: a security key SSH key signs after the approval, and the window asks for its touch or PIN.
+const isSecurityKeyNotice = computed(() => approval.value?.kind === "security-key-ssh");
 const isAgent = computed(() => approval.value?.kind === "agent");
 const isLauncher = computed(() => approval.value?.kind === "launcher");
 // isLauncherShare is one share link a launcher asks for: the item's fields and the link's limits instead of the allowances.
@@ -359,7 +362,7 @@ async function fitWindow(): Promise<void> {
 
 async function startAuthorizing(): Promise<void> {
   const current = approval.value;
-  if (!current || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value) {
+  if (!current || isSecurityKeyNotice.value || approvalStore.isAuthorizing || Date.now() >= timeoutAt.value) {
     return;
   }
   if (isSecurityKeyUsed.value) {
@@ -443,6 +446,9 @@ watch(
       now.value = Date.now();
     }, 250);
     await nextTick();
+    if (isSecurityKeyNotice.value) {
+      return;
+    }
     if (isPasswordShown.value) {
       passwordInput.value?.focus();
     } else if (isForwarded.value) {
@@ -476,7 +482,7 @@ watch(isSecurityKeyPINShown, async (isShown) => {
 });
 
 watch(
-  () => [approval.value?.requestID, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, approvalStore.grantDuration, isAlwaysAgentAccessWhileLockedEnabled.value, isWaitingForTouchID.value, isExpired.value, isWaitingForSecurityKey.value, isSecurityKeyPINShown.value],
+  () => [approval.value?.requestID, approval.value?.securityKeyStep, isCompactShown.value, isPasswordShown.value, approvalStore.failureMessage, approvalStore.allApproval.length, approvalStore.grantDuration, isAlwaysAgentAccessWhileLockedEnabled.value, isWaitingForTouchID.value, isExpired.value, isWaitingForSecurityKey.value, isSecurityKeyPINShown.value],
   () => fitWindow(),
 );
 
@@ -494,6 +500,9 @@ function handleKey(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     event.preventDefault();
     deny();
+    return;
+  }
+  if (isSecurityKeyNotice.value) {
     return;
   }
   const isInteractive = event.target instanceof Element && event.target.closest("button, input, select, textarea, a[href], summary, [contenteditable]:not([contenteditable='false']), [role='button'], [role='combobox']");
@@ -538,8 +547,12 @@ onBeforeUnmount(() => {
   <main class="approval-window" :class="{ 'is-compact': isCompactShown }">
     <div ref="contentElement" class="approval-content">
       <template v-if="approval">
+        <template v-if="isSecurityKeyNotice">
+          <SecurityKeySSHNotice :approval="approval" @deny="deny" />
+          <ApprovalQueue :requests="queuedApprovals" @deny="denyApproval" @resize="fitWindow" />
+        </template>
         <section
-          v-if="isExpired"
+          v-else-if="isExpired"
           :class="isCompactShown ? 'compact-card expired-notice' : 'dialog expired-notice'"
           role="alertdialog"
           aria-labelledby="approval-title"
@@ -757,6 +770,10 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <p v-if="approval.isSecurityKeySSHKey" class="unlock-note" data-testid="approval-security-key-ssh-note">
+            <AppIcon name="securityKey" :size="13" />
+            {{ approval.isSecurityKeyPINRequired ? "This key is on a security key: after you approve, enter its PIN and touch it to sign." : "This key is on a security key: after you approve, touch it to sign." }}
+          </p>
           <p v-if="approval.isUnlockRequired" class="unlock-note" data-testid="approval-unlock-note">
             <AppIcon name="lock" :size="13" />
             {{ unlockNote }}

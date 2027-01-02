@@ -136,6 +136,14 @@ bring an item back with its ID, so favorites and secret references find it again
 item says "You can restore it from Recently deleted for 30 days." HisarKit's `ListAllTrashedItem` and `RestoreItem`
 carry the list and the restored item as JSON. Design: [Recently deleted items](../../security/sync.md#recently-deleted-items)
 
+## Security key SSH keys {#security-key-ssh-keys}
+
+An SSH key made on a security key (`sk-ssh-ed25519`, `sk-ecdsa-sha2-nistp256`, [Security key SSH keys](../../security/ssh-agent.md#security-key-ssh-keys))
+shows its type as Ed25519-SK or ECDSA-SK, **On your security key** with what signing takes, and that the iPhone does not
+sign with it: only a Mac or Linux computer with the key plugged in does. Its public key and fingerprint copy as for any key.
+The iPhone makes and imports no SSH keys. `VaultLogicTests.testSecurityKeySSHKeyDecodesAndSaysWhereItSigns` checks the
+decoding and the sentence.
+
 ## SSH certificates
 
 An SSH key's page shows what the Mac's does ([SSH certificates](../../security/ssh-agent.md#ssh-certificates), [Mac app](./desktop-app.md#ssh-certificates)).

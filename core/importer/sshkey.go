@@ -64,6 +64,10 @@ func reportSSHCommentOmission(skipped *[]SkippedEntry, title, comment string) {
 
 // The key has already been validated by sshkey.ImportPrivateKey. Only OpenSSH keys embed comments.
 func readOpenSSHComment(privateKey []byte) (string, bool) {
+	if sshkey.IsSecurityKeyFile(privateKey) {
+		_, comment, err := sshkey.ParseSecurityKeyWithPassphrase(privateKey, nil)
+		return comment, err == nil
+	}
 	block, _ := pem.Decode(privateKey)
 	if block == nil || block.Type != "OPENSSH PRIVATE KEY" {
 		return "", true

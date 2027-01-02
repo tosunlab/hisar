@@ -423,3 +423,22 @@ final class ModelDecodingTests: XCTestCase {
         }
     }
 }
+
+extension VaultLogicTests {
+    /// A security key SSH key (docs/docs/security/ssh-agent.md#security-key-ssh-keys) decodes from Go with what signing takes, and names its type as ssh-keygen does.
+    func testSecurityKeySSHKeyDecodesAndSaysWhereItSigns() throws {
+        let json = #"{"id":"k1","category":"ssh-key","title":"YubiKey","keyType":"sk-ssh-ed25519@openssh.com","publicKey":"sk-ssh-ed25519@openssh.com AAAA YubiKey","sshSecurityKey":{"application":"ssh:","isTouchRequired":true,"isPINRequired":true,"isResident":true}}"#
+        let item = try JSONDecoder().decode(ItemDetail.self, from: Data(json.utf8))
+        XCTAssertTrue(item.isSecurityKeySSHKey)
+        XCTAssertEqual(item.keyTypeLabel, "Ed25519-SK")
+        XCTAssertEqual(item.sshSecurityKey, ItemSSHSecurityKey(application: "ssh:", isTouchRequired: true, isPINRequired: true, isResident: true))
+        XCTAssertEqual(item.sshSecurityKey?.signingNote, "Signs after its PIN and a touch, stored on the key, with the key plugged into a Mac or Linux computer running Hisar. iPhone does not sign with it.")
+
+        let olderBackend = try JSONDecoder().decode(ItemDetail.self, from: Data(#"{"id":"k2","category":"ssh-key","keyType":"sk-ecdsa-sha2-nistp256@openssh.com"}"#.utf8))
+        XCTAssertTrue(olderBackend.isSecurityKeySSHKey)
+        XCTAssertEqual(olderBackend.keyTypeLabel, "ECDSA-SK")
+        let plain = try JSONDecoder().decode(ItemDetail.self, from: Data(#"{"id":"k3","category":"ssh-key","keyType":"ssh-ed25519"}"#.utf8))
+        XCTAssertFalse(plain.isSecurityKeySSHKey)
+        XCTAssertEqual(plain.keyTypeLabel, "Ed25519")
+    }
+}

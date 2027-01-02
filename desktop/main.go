@@ -69,6 +69,7 @@ func main() {
 	var approver *agent.Approver
 	var showUpdateRequired func(requirement app.UpdateRequirement)
 	var showItem func(location app.ItemLocation)
+	securityKeys := securitykey.New(notifier.NotifySecurityKeyTouch)
 	vaultConfig := app.Config{
 		StatePath:             statePath,
 		CachePath:             cachePath,
@@ -81,7 +82,7 @@ func main() {
 		Biometric:             touchID,
 		BiometricKeyPreparer:  touchID.GetKeyPreparer(),
 		BiometricName:         biometric.Name,
-		SecurityKeys:          securitykey.New(notifier.NotifySecurityKeyTouch),
+		SecurityKeys:          securityKeys,
 		FileSaver:             fileSaver,
 		FileOpener:            fileOpener,
 		AttachmentFiles:       attachmentFiles,
@@ -217,6 +218,7 @@ func main() {
 		AgentSessions: agentSessions,
 	}
 	agentServer = sshagent.NewServer(app.NewSSHKeySource(vaultService), approver, sshPeerResolver)
+	agentServer.SetSecurityKeySigner(approver.NewSecurityKeySigner(securityKeys))
 	systemNotifications := newSystemNotifications()
 	agentServer.SetNoAgentKeyNotifier(func(session agentharness.Session) {
 		title, text := agent.DescribeMissingAgentKey(session)

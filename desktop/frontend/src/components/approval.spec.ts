@@ -1157,3 +1157,30 @@ describe("SSHApprovalWindow with a security key", () => {
     wrapper.unmount();
   });
 });
+
+describe("security key SSH keys", () => {
+  it("says the key signs after the approval with a touch, and its PIN when it asks for one", async () => {
+    api.listAllPendingSSHApproval.mockResolvedValue([createApprovalEvent({ isSecurityKeySSHKey: true, isSecurityKeyPINRequired: true })]);
+    const wrapper = mount(SSHApprovalWindow);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="approval-security-key-ssh-note"]').text()).toBe("This key is on a security key: after you approve, enter its PIN and touch it to sign.");
+    wrapper.unmount();
+  });
+
+  it("shows the touch notice without starting Touch ID, and Escape cancels it", async () => {
+    api.listAllPendingSSHApproval.mockResolvedValue([
+      createApprovalEvent({ requestID: "notice", kind: "security-key-ssh", securityKeyStep: "touch", isSecurityKeySSHKey: true, timeoutAt: "", timeoutMilliseconds: 0 }),
+    ]);
+    const wrapper = mount(SSHApprovalWindow);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="security-key-ssh-notice"] h1').text()).toBe("Touch your security key");
+    expect(wrapper.find('[data-testid="ssh-approval"]').exists()).toBe(false);
+    expect(api.respondSSHApproval).not.toHaveBeenCalled();
+    pressKey("Enter");
+    expect(api.respondSSHApproval).not.toHaveBeenCalled();
+    pressKey("Escape");
+    await flushPromises();
+    expect(api.respondSSHApproval).toHaveBeenCalledWith("notice", false, false);
+    wrapper.unmount();
+  });
+});

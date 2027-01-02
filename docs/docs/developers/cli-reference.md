@@ -40,7 +40,7 @@ hisar [--standalone] <command> [arguments]
 | `attachment` | `get\|rm <item> <file>` | save an attachment to a new file, readable only by you, or remove it (get &lt;item> &lt;file> [-o path] [-v vault] \| rm &lt;item> &lt;file> [-v vault]) |
 | `favorite` | `<item> [-v vault]` | add an item to your Favorites, on all your devices (only you see them) |
 | `unfavorite` | `<item> [-v vault]` | remove an item from your Favorites |
-| `import` | `<file> [-v vault] [-format f] [-y]` | import a Hisar export, a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or browser CSV export, or a .env file (--key-file, --item, --keys, --dry-run) |
+| `import` | `<file> [-v vault] [-format f] [-y]` | import a Hisar export, a 1Password, Bitwarden, LastPass, KeePass, Proton Pass, Dashlane or browser CSV export, an SSH private key (security key sk- keys too), or a .env file (--key-file, --item, --keys, --dry-run) |
 | `export` | `[-o file] [--format encrypted\|plain]` | export every vault you can open, encrypted with a passphrase you choose or as plain JSON |
 | `audit` | `[--breaches] [--json]` | check password health: breached, reused and weak passwords, expired cards and credentials; never prints a password |
 | `generate` | `[-n length] [-no-symbols] \| --words n` | generate a password, or a passphrase of EFF wordlist words (--words 3-20, --separator - . _ , space or digit, --capitalize, --number) |

@@ -45,6 +45,8 @@ import type {
   SignUpResult,
   PendingRecoverySummary,
   SecurityKeySummary,
+  CreateSecurityKeySSHKeyRequest,
+  ItemSSHSecurityKey,
   SSHAgentStatus,
   SSHKeyType,
   Status,
@@ -145,14 +147,20 @@ function createRandomText(length: number): string {
   return Array.from(crypto.getRandomValues(new Uint32Array(length)), (random) => alphabet[random % alphabet.length]).join("");
 }
 
-function createPreviewSSHKey(id: string, title: string, keyType: string, notes = ""): ItemDetail {
-  const keyBody = keyType === "ssh-rsa" ? `AAAAB3NzaC1yc2EAAAADAQABAAACAQ${createRandomText(680)}` : `AAAAC3NzaC1lZDI1NTE5AAAAI${createRandomText(43)}`;
+function createPreviewSSHKey(id: string, title: string, keyType: string, notes = "", sshSecurityKey?: ItemSSHSecurityKey): ItemDetail {
+  const allKeyBody: Record<string, string> = {
+    "ssh-rsa": `AAAAB3NzaC1yc2EAAAADAQABAAACAQ${createRandomText(680)}`,
+    "sk-ssh-ed25519@openssh.com": `AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAI${createRandomText(43)}AAAABHNzaDo=`,
+    "sk-ecdsa-sha2-nistp256@openssh.com": `AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABB${createRandomText(87)}AAAABHNzaDo=`,
+  };
+  const keyBody = allKeyBody[keyType] ?? `AAAAC3NzaC1lZDI1NTE5AAAAI${createRandomText(43)}`;
   return createPreviewItem(id, title, "", "", "", {
     category: "ssh-key",
     publicKey: `${keyType} ${keyBody} ${title}`,
     fingerprint: `SHA256:${createRandomText(43)}`,
     keyType,
     notes,
+    sshSecurityKey,
   });
 }
 
@@ -215,6 +223,7 @@ const allPreviewItemByVaultID: Record<string, ItemDetail[]> = {
     createPreviewItem("linear", "Linear", "alper@tryhisar.com", "https://linear.app", "Mx9$Lp2!Qw7@"),
     { ...createPreviewSSHKey("github-ssh", "GitHub SSH key", "ssh-ed25519", "Also used for commit signing."), sshCertificates: [createPreviewCertificate("GitHub SSH key", ["alper"], 8 * 3600)] },
     createPreviewSSHKey("raspberry", "Raspberry Pi", "ssh-rsa"),
+    createPreviewSSHKey("yubikey-ssh", "YubiKey 5C", "sk-ssh-ed25519@openssh.com", "", { application: "ssh:", isTouchRequired: true, isPINRequired: true, isResident: false }),
     createPreviewItem("recovery-codes", "GitHub recovery codes", "", "", "", {
       category: "secure-note",
       notes: "1. 4821-9930\n2. 1177-0042\n3. 5510-3384\n\nGenerated when two-factor sign-in was turned on.",
@@ -408,6 +417,7 @@ const previewStatus = (): Status => ({
   securityKeyCount: allPreviewSecurityKey.length,
   securityKeyReady: allPreviewSecurityKey.length > 0 && previewState === "locked",
   securityKeyApprovalReady: allPreviewSecurityKey.some((key) => key.canApprove),
+  securityKeySSHAvailable: true,
   isOffline: new URLSearchParams(window.location.search).get("offline") === "1",
   autoLockSeconds: previewAutoLockSeconds,
   signedOutReason: previewState === "signed-out" ? previewSignedOutReason : "",
@@ -1420,6 +1430,21 @@ function listAllPreviewApprovalWithoutApp(): ApprovalEvent[] {
   if (previewParameter.get("approval") === "cli") {
     return [createPreviewCommandLineApproval()];
   }
+  // &approval=sk is the approval of a security key SSH key (&skPin=1 with its PIN); &approval=sk-touch, sk-pin and
+  // sk-connect are the notice that follows it, while the key waits for a touch, its PIN, or to be plugged in.
+  const securityKeyApproval = previewParameter.get("approval") ?? "";
+  if (securityKeyApproval === "sk" || securityKeyApproval.startsWith("sk-")) {
+    const event: ApprovalEvent = {
+      ...createPreviewSSHApproval(),
+      keyTitle: "YubiKey 5C",
+      isSecurityKeySSHKey: true,
+      isSecurityKeyPINRequired: securityKeyApproval === "sk-pin" || previewParameter.get("skPin") === "1",
+    };
+    if (securityKeyApproval === "sk") {
+      return [event];
+    }
+    return [{ ...event, requestID: "preview-security-key", kind: "security-key-ssh", securityKeyStep: securityKeyApproval.slice(3), timeoutAt: "", timeoutMilliseconds: 0, isCompact: false, isRememberable: false }];
+  }
   const approvalParameter = previewParameter.get("approval") ?? "";
   if (approvalParameter === "launcher" || approvalParameter === "launcher-share") {
     const launcherApproval: ApprovalEvent = {
@@ -2042,6 +2067,14 @@ export const previewApi = {
     const detail = createPreviewSSHKey(`ssh-${Date.now()}`, title.trim(), keyType === "rsa" ? "ssh-rsa" : "ssh-ed25519");
     return resolveAfterDelay(structuredClone(addPreviewItem(vaultID, detail)));
   },
+  createSecurityKeySSHKey: (request: CreateSecurityKeySSHKeyRequest) =>
+    askPreviewSecurityKey(request.pin, () => {
+      const keyType = request.keyType === "ecdsa" ? "sk-ecdsa-sha2-nistp256@openssh.com" : "sk-ssh-ed25519@openssh.com";
+      const detail = createPreviewSSHKey(`ssh-${Date.now()}`, request.title.trim(), keyType, "", {
+        application: "ssh:", isTouchRequired: true, isPINRequired: request.isPINRequired, isResident: request.isResident,
+      });
+      return structuredClone(addPreviewItem(request.vaultID, detail));
+    }),
   importSSHKey: (vaultID: string, title: string, privateKeyText: string, passphrase: string) => {
     if (!privateKeyText.includes("PRIVATE KEY")) {
       return Promise.reject(new Error("this is not a private key in OpenSSH or PEM format"));

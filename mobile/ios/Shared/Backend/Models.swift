@@ -256,6 +256,9 @@ struct ItemDetail: Codable, Identifiable, Hashable {
     var publicKey: String
     var fingerprint: String
     var keyType: String
+    /// A security key SSH key (keyType sk-…): its private key is on a FIDO2 security key, so it signs only on a Mac or
+    /// Linux computer the key is plugged into (docs/docs/security/ssh-agent.md#security-key-ssh-keys).
+    var sshSecurityKey: ItemSSHSecurityKey? = nil
     var oneTimePassword: String
     var hasOneTimePassword: Bool
     var allPasskey: [ItemPasskey]
@@ -298,7 +301,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, revision, category, title, username, password, notes, publicKey, fingerprint, keyType, oneTimePassword, hasOneTimePassword, canConvertToSecureNote, card, identity, isFavorite, apiCredential, address, softwareLicense, server, database, icon, certificateAuthority
-        case readIssue
+        case readIssue, sshSecurityKey
         case allSSHCertificate = "sshCertificates"
         case allURL = "urls"
         case allTag = "tags"
@@ -354,6 +357,7 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         publicKey = try container.decodeIfPresent(String.self, forKey: .publicKey) ?? ""
         fingerprint = try container.decodeIfPresent(String.self, forKey: .fingerprint) ?? ""
         keyType = try container.decodeIfPresent(String.self, forKey: .keyType) ?? ""
+        sshSecurityKey = try container.decodeIfPresent(ItemSSHSecurityKey.self, forKey: .sshSecurityKey)
         oneTimePassword = try container.decodeIfPresent(String.self, forKey: .oneTimePassword) ?? ""
         hasOneTimePassword = try container.decodeIfPresent(Bool.self, forKey: .hasOneTimePassword) ?? false
         allPasskey = try container.decodeIfPresent([ItemPasskey].self, forKey: .allPasskey) ?? []
@@ -384,6 +388,21 @@ struct ItemDetail: Codable, Identifiable, Hashable {
 
     var isLogin: Bool { category.isEmpty || category == Self.categoryLogin }
     var isSSHKey: Bool { category == Self.categorySSHKey }
+    /// The key type as ssh-keygen names it: "Ed25519", "ECDSA P-256", "Ed25519-SK"; other types as they are.
+    var keyTypeLabel: String {
+        switch keyType {
+        case "ssh-ed25519": "Ed25519"
+        case "ssh-rsa": "RSA"
+        case "ecdsa-sha2-nistp256": "ECDSA P-256"
+        case "ecdsa-sha2-nistp384": "ECDSA P-384"
+        case "ecdsa-sha2-nistp521": "ECDSA P-521"
+        case "sk-ssh-ed25519@openssh.com": "Ed25519-SK"
+        case "sk-ecdsa-sha2-nistp256@openssh.com": "ECDSA-SK"
+        default: keyType
+        }
+    }
+    /// A security key SSH key, as its type says even where an older backend sent no sshSecurityKey.
+    var isSecurityKeySSHKey: Bool { isSSHKey && (sshSecurityKey != nil || keyType.hasPrefix("sk-")) }
     var isSecureNote: Bool { category == Self.categorySecureNote }
     var isCreditCard: Bool { category == Self.categoryCreditCard }
     var isIdentity: Bool { category == Self.categoryIdentity }
@@ -685,6 +704,21 @@ enum ServerFieldName {
 
 /// A server's values besides its login data. `sshKeyID` names an SSH key item in the same vault; the backend fills in its
 /// title and fingerprint, which are empty when the key is gone.
+/// What signing with a security key SSH key takes: a touch, its PIN (verify-required), and whether it is resident.
+struct ItemSSHSecurityKey: Codable, Hashable {
+    var application = "ssh:"
+    var isTouchRequired = true
+    var isPINRequired = false
+    var isResident = false
+
+    /// The sentence the iPhone shows under "On your security key".
+    var signingNote: String {
+        var note = isPINRequired ? "Signs after its PIN and a touch" : "Signs after a touch"
+        if isResident { note += ", stored on the key" }
+        return note + ", with the key plugged into a Mac or Linux computer running Hisar. iPhone does not sign with it."
+    }
+}
+
 struct ItemServer: Codable, Hashable {
     var host = ""
     var port = ""

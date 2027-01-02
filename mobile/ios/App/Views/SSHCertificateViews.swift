@@ -26,7 +26,8 @@ struct SSHCertificateSections: View {
         if let authority = item.certificateAuthority {
             buildAuthoritySection(authority)
             buildTrustSection(authority)
-        } else if isWritable {
+        } else if isWritable && !item.isSecurityKeySSHKey {
+            // A security key SSH key cannot be an authority: Hisar signs certificates with the authority's private key itself.
             Section {
                 Button {
                     openSheet(.policy)
