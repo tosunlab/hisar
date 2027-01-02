@@ -155,6 +155,11 @@ protocol VaultBackend: AnyObject {
     func revokeServiceAccountVault(serviceAccountID: String, vaultID: String) throws -> ServiceAccountRevocation
     func deleteServiceAccount(serviceAccountID: String) throws -> ServiceAccountRevocation
     func requireServiceAccountApproval(serviceAccountID: String) throws
+    // SSH certificates (§9.6.1): certificate authorities and the user certificates they issue for SSH keys.
+    func setSSHCertificateAuthority(vaultID: String, itemID: String, policy: SSHCertificatePolicy) throws -> ItemDetail
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String) throws -> ItemDetail
+    func listAllSSHCertificateAuthority() throws -> [SSHCertificateAuthoritySummary]
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) throws -> IssuedSSHCertificate
     func exportEmergencyKit(password: String, directory: URL) throws -> EmergencyKitExport
     func changeMasterPassword(currentPassword: String, newPassword: String) throws -> CredentialChangeResult
     func replaceSecretKey(password: String, directory: URL) throws -> CredentialChangeResult

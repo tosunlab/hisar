@@ -1838,6 +1838,38 @@ final class AppModel: ObservableObject {
         await perform(isBusyShown: false) { try $0.listAllDevice() }
     }
 
+    // MARK: SSH certificates (§9.6.1)
+
+    /// Makes an SSH key a certificate authority with policy, or changes its policy, and returns the key.
+    func setSSHCertificateAuthority(vaultID: String, key: ItemDetail, policy: SSHCertificatePolicy) async -> ItemDetail? {
+        guard let saved = await perform({ try $0.setSSHCertificateAuthority(vaultID: vaultID, itemID: key.id, policy: policy) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: saved)
+        showNotice(key.certificateAuthority == nil ? "This key is now a certificate authority." : "Policy saved.")
+        return saved
+    }
+
+    /// Stops an SSH key issuing certificates; those it issued stay valid until they expire.
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String, onFailure: ((String) -> Void)? = nil) async -> ItemDetail? {
+        guard let saved = await perform(onFailure: onFailure, { try $0.removeSSHCertificateAuthority(vaultID: vaultID, itemID: itemID) }) else { return nil }
+        storeItemSummary(vaultID: vaultID, item: saved)
+        showNotice("This key is no longer a certificate authority.")
+        return saved
+    }
+
+    /// The certificate authorities of every vault the user can open, those they may issue with first.
+    func loadAllSSHCertificateAuthority() async -> [SSHCertificateAuthoritySummary]? {
+        await perform(isBusyShown: false) { try $0.listAllSSHCertificateAuthority() }
+    }
+
+    /// Issues a user certificate for an SSH key. Like editing an item, it is the user's own action in the unlocked app
+    /// and asks nothing more; the sheet shows what the certificate will say before the tap.
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) async -> IssuedSSHCertificate? {
+        guard let issued = await perform({ try $0.issueSSHCertificate(issue) }) else { return nil }
+        if issued.isSaved { storeItemSummary(vaultID: issue.keyVaultID, item: issued.key) }
+        showNotice("Certificate issued.")
+        return issued
+    }
+
     // MARK: Service accounts (§5.12)
 
     func loadAllServiceAccount() async -> [ServiceAccount]? {

@@ -121,6 +121,39 @@ bring an item back with its ID, so favorites and secret references find it again
 item says "You can restore it from Recently deleted for 30 days." HisarKit's `ListAllTrashedItem` and `RestoreItem`
 carry the list and the restored item as JSON. Design: [Design](../design.md) §7.6.
 
+## SSH certificates
+
+An SSH key's page shows what the Mac's does ([Design](../design.md) §9.6.1, [Mac app](./desktop.md#ssh-certificates)).
+Under the key, **Certificates** lists its current certificates: the principals and the certificate authority ("as alper,
+deploy · by Prod CA", or the authority's fingerprint when this account can't see it), the expiry ("Expires in 7 hours
+(18:42)"), what it allows, its source addresses and forced command, and its key ID. Tapping a row copies the certificate;
+its context menu also shares it. A key in a vault the user may edit offers **Use as certificate authority**.
+
+A certificate authority's page shows its policy (principals, also allowed, validity and the longest, what certificates
+allow, the only source addresses and command), **Edit policy** and **Stop being a certificate authority**, which asks
+first and says that certificates already issued stay valid until they expire. Below are the line for the file
+`TrustedUserCAKeys` names, with Copy, and the `@cert-authority` line for `~/.ssh/known_hosts`: its **Hosts** field puts a
+pattern such as `*.example.com` in place of `*`. Host certificates stay on the command line (`hisar ssh host-cert issue`);
+the phone has no screen for them.
+
+The policy editor (`SSHCertificatePolicyEditorView`) has the Mac's fields and defaults (8 hours, at most 1 day; terminal,
+port forwarding and `~/.ssh/rc`) and checks them as `core/sshcert` does before saving (`SSHCertificatePolicyDraft`): at
+least one principal, principals without spaces, commas or control characters (at most 32), the longest validity at most
+31 days, a one-line command and IP addresses or CIDR ranges.
+
+**Issue certificate** (`SSHCertificateIssueView`) lists only the authorities the user may issue with, starts from the
+chosen one's policy, and offers its principals ("Sign in as"), validities up to its longest, the extensions it grants and,
+unless the policy fixes them, a command and source addresses. It shows the sentence the certificate is issued as ("A
+certificate for “laptop” as alper, deploy, valid for 8 hours, signed by “Prod CA”.") and the warning that it can't be
+taken back before it expires. Issuing asks for nothing more, as on the Mac: it is the user's own action in the unlocked
+app, like editing an item, and the phone asks for Face ID only for approvals, exports and the Emergency Kit. The issued
+certificate then shows with **Copy certificate** and **Share**; the key keeps it when the user may edit its vault, and the
+computers' SSH agents offer it once the key syncs.
+
+HisarKit's `SetSSHCertificateAuthority`, `RemoveSSHCertificateAuthority`, `ListAllSSHCertificateAuthority` and
+`IssueSSHCertificate` carry policies, authorities and certificates as JSON. Screenshots:
+`-HisarSSHCertificatesPreview key|authority|authority-lines|policy|issue|issue-summary|issued`.
+
 ## Account setup and the Emergency Kit
 
 `SignInView` shows **Welcome to Hisar** on a fresh installation. Create account (`SignUpForm`) checks the server's

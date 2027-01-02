@@ -650,6 +650,24 @@ final class HisarKitBackend: VaultBackend {
         try callReturningNothing { try hisar.requireServiceAccountApproval(serviceAccountID) }
     }
 
+    func setSSHCertificateAuthority(vaultID: String, itemID: String, policy: SSHCertificatePolicy) throws -> ItemDetail {
+        let policyJSON = String(data: try JSONEncoder().encode(policy), encoding: .utf8) ?? "{}"
+        return try decode(ItemDetail.self, from: callReturningText { hisar.setSSHCertificateAuthority(vaultID, itemID: itemID, policyJSON: policyJSON, error: $0) })
+    }
+
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String) throws -> ItemDetail {
+        try decode(ItemDetail.self, from: callReturningText { hisar.removeSSHCertificateAuthority(vaultID, itemID: itemID, error: $0) })
+    }
+
+    func listAllSSHCertificateAuthority() throws -> [SSHCertificateAuthoritySummary] {
+        try decode([SSHCertificateAuthoritySummary]?.self, from: callReturningText { hisar.listAllSSHCertificateAuthority($0) }) ?? []
+    }
+
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) throws -> IssuedSSHCertificate {
+        let issueJSON = String(data: try JSONEncoder().encode(issue), encoding: .utf8) ?? "{}"
+        return try decode(IssuedSSHCertificate.self, from: callReturningText { hisar.issueSSHCertificate(issueJSON, error: $0) })
+    }
+
     func exportEmergencyKit(password: String, directory: URL) throws -> EmergencyKitExport {
         try decode(EmergencyKitExport.self, from: callReturningText { hisar.exportEmergencyKit(password, directory: directory.path, error: $0) })
     }
