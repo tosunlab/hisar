@@ -74,6 +74,7 @@ export type {
     RememberedAgentSecret,
     RemovedVaultNotice,
     RevealedSecretKey,
+    SecurityKeySummary,
     SentOrganizationInvitation,
     SentShareInvitation,
     ServiceAccount,

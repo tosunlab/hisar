@@ -7,6 +7,7 @@ import { biometricConsent, biometricSetupPending, biometricUnavailableSetting, b
 import ChangeMasterPasswordDialog from "./ChangeMasterPasswordDialog.vue";
 import ReplaceSecretKeyDialog from "./ReplaceSecretKeyDialog.vue";
 import CredentialField from "./CredentialField.vue";
+import SecurityKeysSetting from "./SecurityKeysSetting.vue";
 import { loadBreachCheckSetting, passwordHealth, setBreachCheckEnabled } from "../passwordHealth";
 
 const props = withDefaults(defineProps<{ isActive?: boolean }>(), { isActive: true });
@@ -99,7 +100,7 @@ onBeforeUnmount(clearSecretKey);
 
 <template>
   <section data-testid="security-section">
-    <div v-show="isRowVisible('touch-id') || isRowVisible('auto-lock') || isRowVisible('clipboard')" class="settings-block">
+    <div v-show="isRowVisible('touch-id') || isRowVisible('security-keys') || isRowVisible('auto-lock') || isRowVisible('clipboard')" class="settings-block">
       <p class="section-label">Unlock</p>
       <div class="settings-group">
         <div v-show="isRowVisible('touch-id')" class="setting">
@@ -151,6 +152,7 @@ onBeforeUnmount(clearSecretKey);
           <button type="button" class="ghost" @click="cancelEnableTouchID">Cancel</button>
           <button class="primary" type="submit" :disabled="store.isBusy">Turn on</button>
         </form>
+        <SecurityKeysSetting v-if="store.status.securityKeyAvailable" v-show="isRowVisible('security-keys')" />
         <div v-show="isRowVisible('auto-lock')" class="setting">
           <div class="setting-text">
             <strong>Auto-lock</strong>

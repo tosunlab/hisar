@@ -75,6 +75,8 @@ targetTemplates:
             CFBundleURLSchemes: [hisar]
         HisarAppGroupIdentifier: $(HISAR_APP_GROUP_IDENTIFIER)
         HisarKeychainAccessGroup: $(HISAR_KEYCHAIN_ACCESS_GROUP)
+        # The relying party of security key unlock, an associated domain of the app; empty turns security keys off.
+        HisarSecurityKeyDomain: $(HISAR_SECURITY_KEY_DOMAIN)
         # The SDK's ASCredentialExchangeActivity is "ASCredentialExchangeActivity"; Apple's documentation names
         # "ASCredentialExchangeActivityType", so both are listed.
         NSUserActivityTypes: [ASCredentialExchangeActivity, ASCredentialExchangeActivityType]
@@ -93,6 +95,9 @@ targets:
         com.apple.developer.authentication-services.autofill-credential-provider: true
         com.apple.security.application-groups: [$(HISAR_APP_GROUP_IDENTIFIER)]
         keychain-access-groups: [$(HISAR_KEYCHAIN_ACCESS_GROUP)]
+        # Security key unlock: AuthenticationServices lets the app use a security key credential only for a relying party
+        # among its web credentials domains, and tryhisar.com must list the app in its apple-app-site-association.
+        com.apple.developer.associated-domains: [webcredentials:$(HISAR_SECURITY_KEY_DOMAIN)]
         # Push notifications; exporting for the App Store takes "production" from the distribution profile.
         aps-environment: development
         # Time-sensitive approval pushes break through Focus; the release profile must carry this capability. The
@@ -121,6 +126,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(HISAR_PERSONAL_BUNDLE_IDENTIFIER)
         HISAR_APP_GROUP_IDENTIFIER: ""
         HISAR_KEYCHAIN_ACCESS_GROUP: ""
+        # A free personal team cannot have associated domains, so it offers no security keys.
+        HISAR_SECURITY_KEY_DOMAIN: ""
 
   HisarAutoFill:
     templates: [IPhoneOnly, TeamSigning]

@@ -129,6 +129,9 @@ export const store = reactive({
     biometricAvailable: false,
     biometricEnabled: false,
     biometricReady: false,
+    securityKeyAvailable: false,
+    securityKeyCount: 0,
+    securityKeyReady: false,
     isOffline: false,
     autoLockSeconds: 600,
     updateRequired: null,
@@ -776,6 +779,41 @@ export async function unlockWithBiometric(): Promise<boolean> {
       store.status = status;
     }
     return false;
+  }
+}
+
+// isSecurityKeyPINRequest is the backend's request for the security key's PIN (app.ErrSecurityKeyPINRequired), as
+// getErrorMessage writes it.
+export function isSecurityKeyPINRequest(message: string): boolean {
+  return /^enter your security key's PIN\.?$/i.test(message);
+}
+
+// isQuietSecurityKeyError is what the lock screen does not show: a cancel, and no key connected when it asked by itself.
+export function isQuietSecurityKeyError(message: string, isQuiet: boolean): boolean {
+  return /cancelled/i.test(message) || (isQuiet && /^connect your security key and try again\.?$/i.test(message));
+}
+
+// unlockWithSecurityKey reports "pin" when the key needs its PIN, which the lock screen then asks for. Like the biometric
+// unlock it does not use runAction: the key waits for a touch, and cancelling is not an error.
+export async function unlockWithSecurityKey(pin: string, isQuiet = false): Promise<"unlocked" | "pin" | "failed"> {
+  const generation = ++sessionGeneration;
+  try {
+    const status = await api.unlockWithSecurityKey(pin);
+    if (generation !== sessionGeneration) return "failed";
+    store.errorMessage = "";
+    await applyStatus(status);
+    return status.state === "unlocked" ? "unlocked" : "failed";
+  } catch (error) {
+    if (generation !== sessionGeneration) return "failed";
+    const message = getErrorMessage(error);
+    if (isSecurityKeyPINRequest(message)) {
+      store.errorMessage = "";
+      return "pin";
+    }
+    store.errorMessage = isQuietSecurityKeyError(message, isQuiet) ? "" : message;
+    const status = await api.getStatus().catch(() => undefined);
+    if (generation === sessionGeneration && status) store.status = status;
+    return "failed";
   }
 }
 

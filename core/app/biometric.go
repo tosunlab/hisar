@@ -50,6 +50,12 @@ func (s *Service) isBiometricReady() bool {
 	if store, ok := s.config.Biometric.(BiometricSessionKeyStore); ok && !store.HasKey(s.state.AccountID) {
 		return false
 	}
+	return s.isPasswordUnlockRecent()
+}
+
+// isPasswordUnlockRecent needs the mutex: the master password unlocked Hisar since launch (where the platform requires
+// that) and within the password interval, which biometric and security key unlock share.
+func (s *Service) isPasswordUnlockRecent() bool {
 	if !s.hasPasswordUnlockSinceLaunch && !s.config.IsBiometricAllowedAfterLaunch {
 		return false
 	}

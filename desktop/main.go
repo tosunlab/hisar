@@ -35,6 +35,7 @@ import (
 	"github.com/tryhisar/hisar/desktop/loginitem"
 	"github.com/tryhisar/hisar/desktop/pasteboard"
 	"github.com/tryhisar/hisar/desktop/portable"
+	"github.com/tryhisar/hisar/desktop/securitykey"
 	"github.com/tryhisar/hisar/desktop/systemidle"
 	"github.com/tryhisar/hisar/desktop/updater"
 )
@@ -80,6 +81,7 @@ func main() {
 		Biometric:             touchID,
 		BiometricKeyPreparer:  touchID.GetKeyPreparer(),
 		BiometricName:         biometric.Name,
+		SecurityKeys:          securitykey.New(notifier.NotifySecurityKeyTouch),
 		FileSaver:             fileSaver,
 		FileOpener:            fileOpener,
 		AttachmentFiles:       attachmentFiles,

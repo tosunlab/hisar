@@ -33,6 +33,8 @@ const (
 	eventAttachmentProgress = "attachment-progress"
 	// eventAttachmentsDropped tells the item view the result of attaching the files dropped on it.
 	eventAttachmentsDropped = "attachments-dropped"
+	// eventSecurityKeyTouch: the security key being added or unlocking waits for a touch.
+	eventSecurityKeyTouch = "security-key-touch"
 )
 
 // AttachmentsDropped is the result of attaching files dropped on an item's attachments: the item as it is now, or the
@@ -62,4 +64,5 @@ func init() {
 	application.RegisterEvent[bool](eventWebsiteIconsChanged)
 	application.RegisterEvent[app.AttachmentProgress](eventAttachmentProgress)
 	application.RegisterEvent[AttachmentsDropped](eventAttachmentsDropped)
+	application.RegisterEvent[application.Void](eventSecurityKeyTouch)
 }

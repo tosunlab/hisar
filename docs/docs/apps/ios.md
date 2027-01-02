@@ -95,6 +95,16 @@ future sign-ins. `DiscardPreparedRecovery` removes only a setup for which no rem
 The Android root screen and `PendingRecoveryModel` use the same protocol and test names.
 The installed account's own owed kit is never in this list; it opens the Emergency Kit screen below.
 
+## Security keys
+
+On iOS 26.4 and later, Settings → Security → Security keys adds a FIDO2 security key that unlocks Hisar instead of the
+master password, held near the top of the iPhone (NFC) or plugged in (USB-C or Lightning). iOS shows its own sheet for
+the touch and the key's PIN. The lock screen then has **Unlock with security key**. It goes through AuthenticationServices'
+security key provider with the PRF extension (`App/SecurityKeyAuthenticator.swift`), whose relying party is
+`tryhisar.com`, an associated domain of the app ([Design](../design.md) §5.4). The section is hidden on older iOS and in
+the personal team build, which cannot have associated domains. `-HisarSecurityKeyPreview settings|add|lock` shows the
+screens with made-up keys in a debug build.
+
 ## Attachments
 
 The item view's **Attachments** section lists files with their size and date. Tapping one downloads and verifies it into
@@ -335,6 +345,14 @@ this.
 7. A Release build signs with the App Store profiles, so it reaches a device through TestFlight or the App Store, not
    by running it from Xcode. Archive it with `make package-ios VERSION=<patch|minor|major|X.Y.Z>`, which sets the version
    and build number; Xcode's Product → Archive refuses to ([Releasing](../development/releasing.md#the-iphone-app)).
+
+8. The app has the Associated Domains capability for security key unlock (`webcredentials:tryhisar.com` in
+   `Hisar.entitlements`, from `HISAR_SECURITY_KEY_DOMAIN` in `Configuration/Hisar.xcconfig`). Enable Associated Domains
+   on the App ID `com.tryhisar.hisar` and generate both Hisar profiles again, or device builds and archives fail to sign.
+   `https://tryhisar.com/.well-known/apple-app-site-association` must serve
+   `{"webcredentials": {"apps": ["589NVZWDWZ.com.tryhisar.hisar"]}}` (JSON, no redirect), or iOS refuses the security key
+   requests. iOS caches it through Apple's CDN; a development build can append `?mode=developer` to the entitlement and
+   turn on Settings → Developer → Associated Domains Development to read it directly.
 
 To use another bundle identifier prefix (for example a fork), change `HISAR_BUNDLE_IDENTIFIER_PREFIX` and
 `DEVELOPMENT_TEAM` in `Configuration/Signing.xcconfig`, and create the four profiles above in your team under the same

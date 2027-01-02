@@ -52,6 +52,13 @@ func (notifier *appNotifier) NotifyThemeChange(theme app.Theme) {
 	}
 }
 
+// NotifySecurityKeyTouch tells the windows that a security key waits for a touch.
+func (notifier *appNotifier) NotifySecurityKeyTouch() {
+	if notifier.app != nil {
+		notifier.app.Event.Emit(eventSecurityKeyTouch, nil)
+	}
+}
+
 // NotifyWebsiteIconsChange tells every window, which shows or drops website icons; Settings has a window of its own.
 func (notifier *appNotifier) NotifyWebsiteIconsChange(isEnabled bool) {
 	if notifier.app != nil {

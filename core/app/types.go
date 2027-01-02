@@ -43,6 +43,11 @@ type Status struct {
 	// BiometricOfferAvailable: the optional biometric offer after a new account's kit screen can turn biometric unlock on
 	// without the master password, because this unlock still holds the account unlock key and biometric unlock is off.
 	BiometricOfferAvailable bool `json:"biometricOfferAvailable,omitempty"`
+	// SecurityKeyAvailable: this device can use security keys to unlock; SecurityKeyCount is how many are added, and
+	// SecurityKeyReady means one can unlock now (locked, and the master password was used recently enough).
+	SecurityKeyAvailable bool `json:"securityKeyAvailable"`
+	SecurityKeyCount     int  `json:"securityKeyCount"`
+	SecurityKeyReady     bool `json:"securityKeyReady"`
 }
 
 // EmergencyKitStatus is the Emergency Kit this device still owes for the installed account: the account's own sign-up or
@@ -120,6 +125,60 @@ type BiometricSessionKeyStore interface {
 // BiometricAvailabilityReporter says why the biometric check is unavailable, in a sentence the user can act on.
 type BiometricAvailabilityReporter interface {
 	GetUnavailableReason() string
+}
+
+// SecurityKeyAuthenticator runs the FIDO2 ceremonies of security key unlock on the platform: CTAP2 over USB on the
+// desktop, AuthenticationServices on the iPhone. Each call waits for the user's touch (and PIN) until ctx ends; core
+// checks what the key answered (securitykey.go). Errors are ErrSecurityKey… where one fits.
+type SecurityKeyAuthenticator interface {
+	IsAvailable() bool
+	// GetRelyingPartyID is the relying party every credential this platform creates and asks for belongs to.
+	GetRelyingPartyID() string
+	CreateCredential(ctx context.Context, request SecurityKeyCreationRequest) (SecurityKeyCredential, error)
+	GetAssertion(ctx context.Context, request SecurityKeyAssertionRequest) (SecurityKeyAssertion, error)
+}
+
+// SecurityKeyCreationRequest asks for a new credential with the PRF (hmac-secret) extension; it need not be discoverable.
+type SecurityKeyCreationRequest struct {
+	RelyingPartyID string `json:"rpId"`
+	UserID         []byte `json:"userId"`
+	UserName       string `json:"userName"`
+	// ExcludeCredentialIDs are this device's enrolled credentials, so the same key is not added twice.
+	ExcludeCredentialIDs [][]byte `json:"excludeCredentialIds"`
+	// PRFSalt is the PRF input to evaluate right away when the platform can (the iPhone); the desktop asks for an
+	// assertion after the creation instead.
+	PRFSalt []byte `json:"prfSalt"`
+	// PIN is the key's PIN the desktop collected after ErrSecurityKeyPINRequired; the iPhone asks for it itself.
+	PIN string `json:"-"`
+}
+
+// SecurityKeyCredential is a new credential: its ID, the authenticator data of the creation and, when the platform
+// evaluated the PRF at creation, its output.
+type SecurityKeyCredential struct {
+	CredentialID      []byte `json:"credentialId"`
+	AuthenticatorData []byte `json:"authenticatorData"`
+	PRFOutput         []byte `json:"prfOutput,omitempty"`
+}
+
+// SecurityKeyAssertionRequest asks one of Credentials for an assertion with its own PRF input.
+type SecurityKeyAssertionRequest struct {
+	RelyingPartyID string                       `json:"rpId"`
+	Credentials    []SecurityKeyCredentialInput `json:"credentials"`
+	PIN            string                       `json:"-"`
+}
+
+type SecurityKeyCredentialInput struct {
+	CredentialID []byte `json:"credentialId"`
+	PRFSalt      []byte `json:"prfSalt"`
+	// IsUserVerificationRequired: the key checked its PIN when this credential was added, so it must again.
+	IsUserVerificationRequired bool `json:"userVerificationRequired"`
+}
+
+// SecurityKeyAssertion is the key's answer: which credential, the authenticator data and the PRF output.
+type SecurityKeyAssertion struct {
+	CredentialID      []byte `json:"credentialId"`
+	AuthenticatorData []byte `json:"authenticatorData"`
+	PRFOutput         []byte `json:"prfOutput"`
 }
 
 type VaultSummary struct {
@@ -607,7 +666,9 @@ type Config struct {
 	IsBiometricAllowedAfterLaunch bool
 	// BiometricKeyPreparer runs before each biometric prompt that guards StoreKey or LoadKey; nil where none is needed.
 	BiometricKeyPreparer BiometricKeyPreparer
-	Now                  func() time.Time
+	// SecurityKeys runs security key ceremonies; nil where security key unlock is not offered.
+	SecurityKeys SecurityKeyAuthenticator
+	Now          func() time.Time
 	// SleepCountingClock reads, from a fixed origin, a clock that keeps counting while the device sleeps, which Go's
 	// timers do not (golang/go#24595); auto-lock measures idle time on it.
 	SleepCountingClock func() time.Duration

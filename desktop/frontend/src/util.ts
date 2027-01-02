@@ -136,6 +136,19 @@ export function tryBiometricAgain(): string {
   return isMacPlatform() ? "Try Touch ID again" : "Try fingerprint again";
 }
 
+// describeSecurityKeyVerification says what a security key asks for at each unlock.
+export function describeSecurityKeyVerification(isUserVerified: boolean): string {
+  return isUserVerified ? "Asks for its PIN" : "Touch only";
+}
+
+// securityKeyTouchStatus is the live status while a security key is asked: touchCount counts the key's requests for a
+// touch. Adding a key on the desktop takes two touches, one to create the credential and one to check it.
+export function securityKeyTouchStatus(touchCount: number, isAdding: boolean): string {
+  if (touchCount === 0) return "Connect your security key. Hisar is looking for it…";
+  if (isAdding && touchCount > 1) return "Touch your security key once more to finish.";
+  return "Touch your security key.";
+}
+
 // biometricWaitingStatus is the unlock screen's live status while the prompt waits.
 export function biometricWaitingStatus(): string {
   return isMacPlatform() ? "Touch ID is waiting. Or type your master password." : "Scan your finger, or type your master password.";

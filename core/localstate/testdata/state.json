@@ -12,6 +12,21 @@
   },
   "biometricUnlock": "BAUG",
   "lastPasswordUnlockAt": "2026-01-02T03:04:05Z",
+  "securityKeys": [
+    {
+      "id": "k1",
+      "name": "YubiKey",
+      "rpId": "hisar:unlock",
+      "credentialId": "AQI=",
+      "prfSalt": "AwQ=",
+      "userVerified": true,
+      "sealedSeed": "BQY=",
+      "sealedPublicKey": "Bwg=",
+      "sealedUnlockKey": "CQo=",
+      "addedAt": "2026-01-02T03:04:05Z",
+      "lastUsedAt": "2026-01-03T03:04:05Z"
+    }
+  ],
   "pairedBrowsers": [
     {
       "instanceId": "i1",

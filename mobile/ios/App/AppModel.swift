@@ -96,6 +96,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var allWaitingInvitation: [WaitingShareInvitation] = []
     @Published private(set) var allReviewInvitation: [SentShareInvitation] = []
     @Published private(set) var allShareAwaitingUnlock: [ShareAwaitingUnlock] = []
+    /// allSecurityKey lists the security keys that unlock this iPhone, for Settings, Security.
+    @Published private(set) var allSecurityKey: [SecurityKeySummary] = []
     @Published private(set) var remoteChangeCount = 0
     @Published private(set) var allRemovedVaultNotice: [RemovedVaultNotice] = []
     @Published private(set) var allOrganization: [OrganizationSummary] = []
@@ -629,6 +631,61 @@ final class AppModel: ObservableObject {
         await refreshAll()
         await refreshPendingRecovery(isPresenting: false)
         return true
+    }
+
+    /// unlockWithSecurityKey asks iOS for a security key, whose sheet asks for its touch and PIN. A cancel shows no error.
+    @discardableResult
+    func unlockWithSecurityKey() async -> Bool {
+        guard status.securityKeyReady, let newStatus = await perform(ignoredErrorCodes: [BackendError.securityKeyCancelled], { try $0.unlockWithSecurityKey() }) else {
+            refreshStatus()
+            return false
+        }
+        applyStatus(newStatus)
+        guard newStatus.isUnlocked else { return false }
+        await refreshAll()
+        await refreshPendingRecovery(isPresenting: false)
+        return true
+    }
+
+    func refreshSecurityKeys() async {
+        guard status.isUnlocked, status.securityKeyAvailable else {
+            allSecurityKey = []
+            return
+        }
+        if let listed = await perform(isBusyShown: false, { try $0.listAllSecurityKey() }) {
+            allSecurityKey = listed
+        }
+    }
+
+    /// addSecurityKey takes the master password and the key's name; iOS then asks for the key, its touch and its PIN.
+    @discardableResult
+    func addSecurityKey(password: String, name: String) async -> Bool {
+        guard let added = await perform(ignoredErrorCodes: [BackendError.securityKeyCancelled], { try $0.addSecurityKey(password: password, name: name) }) else { return false }
+        refreshStatus()
+        await refreshSecurityKeys()
+        showNotice("\(added.name) can now unlock Hisar on this iPhone")
+        return true
+    }
+
+    @discardableResult
+    func renameSecurityKey(id: String, name: String) async -> Bool {
+        guard await perform({ try $0.renameSecurityKey(id: id, name: name) }) != nil else { return false }
+        await refreshSecurityKeys()
+        return true
+    }
+
+    @discardableResult
+    func removeSecurityKey(_ key: SecurityKeySummary) async -> Bool {
+        guard let newStatus = await perform({ try $0.removeSecurityKey(id: key.id) }) else { return false }
+        applyStatus(newStatus)
+        await refreshSecurityKeys()
+        showNotice("\(key.name) no longer unlocks Hisar on this iPhone")
+        return true
+    }
+
+    func cancelSecurityKey() {
+        guard let backend else { return }
+        Task { _ = try? await runInBackground { backend.cancelSecurityKey() } }
     }
 
     func lock() {

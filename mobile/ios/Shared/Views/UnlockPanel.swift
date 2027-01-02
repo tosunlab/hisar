@@ -14,6 +14,10 @@ struct UnlockPanel: View {
     var allNotice: [String] = []
     var submitPassword: (String) async -> Bool
     var submitBiometric: () async -> Void
+    /// isSecurityKeyReady offers "Unlock with security key"; the app only, never AutoFill. Never prompted by itself: iOS's
+    /// security key sheet would cover the password field.
+    var isSecurityKeyReady: Bool = false
+    var submitSecurityKey: (() async -> Void)? = nil
     var signOut: (() -> Void)?
     var showLostKeyHelp: (() -> Void)?
 
@@ -99,6 +103,20 @@ struct UnlockPanel: View {
                         .disabled(isBusy)
                         .accessibilityIdentifier("unlock-biometric")
                     }
+                    if isSecurityKeyReady, let submitSecurityKey {
+                        Button {
+                            Task {
+                                await submitSecurityKey()
+                                isPasswordFocused = true
+                            }
+                        } label: {
+                            Label("Unlock with security key", systemImage: "key.horizontal")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .applyGlassButtonStyle(isProminent: !isBiometricReady)
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("unlock-security-key")
+                    }
                     Button(action: submit) {
                         Group {
                             if isBusy {
@@ -109,7 +127,7 @@ struct UnlockPanel: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .applyGlassButtonStyle(isProminent: !isBiometricReady)
+                    .applyGlassButtonStyle(isProminent: !isBiometricReady && !isSecurityKeyReady)
                     .disabled(isBusy || password.isEmpty)
                     .accessibilityIdentifier("unlock-submit")
                     // Borderless, or a tap on one of these two buttons in the same Form row runs both actions.

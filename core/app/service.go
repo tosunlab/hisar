@@ -62,27 +62,31 @@ type serviceState struct {
 	biometricClock               biometricPasswordClock
 	biometricSetupError          string
 	biometricSetupRevision       uint64
-	kitGrant                     *kitGrant
-	pendingKitExport             *pendingKitExport
-	isKitReminderHidden          bool
-	localCache                   *cache.Cache
-	pendingImport                *pendingImport
-	stopEvents                   context.CancelFunc
-	reconnectEvents              chan struct{}
-	onSessionChange              func(server, token string, isSignedIn bool)
-	shareCompletionError         string
-	vaultKeyDeliveryError        string
-	vaultRotationError           string
-	unsavedPinPasses             completionPasses
-	lockListeners                []func()
-	statusListeners              []func()
-	phoneApprovals               *phoneApprovalRelay
-	signedOutReason              string
-	updateRequirement            updateRequirementState
-	websiteIcons                 websiteIcons
-	defaultWebsiteIconFetcher    WebsiteIconFetcher
-	defaultBreachChecker         watchtower.BreachChecker
-	serverTransport              http.RoundTripper
+	// cancelSecurityKeyCeremony ends the security key check in progress (CancelSecurityKey); securityKeyCeremony counts
+	// them, so a finished check clears only its own.
+	cancelSecurityKeyCeremony context.CancelFunc
+	securityKeyCeremony       uint64
+	kitGrant                  *kitGrant
+	pendingKitExport          *pendingKitExport
+	isKitReminderHidden       bool
+	localCache                *cache.Cache
+	pendingImport             *pendingImport
+	stopEvents                context.CancelFunc
+	reconnectEvents           chan struct{}
+	onSessionChange           func(server, token string, isSignedIn bool)
+	shareCompletionError      string
+	vaultKeyDeliveryError     string
+	vaultRotationError        string
+	unsavedPinPasses          completionPasses
+	lockListeners             []func()
+	statusListeners           []func()
+	phoneApprovals            *phoneApprovalRelay
+	signedOutReason           string
+	updateRequirement         updateRequirementState
+	websiteIcons              websiteIcons
+	defaultWebsiteIconFetcher WebsiteIconFetcher
+	defaultBreachChecker      watchtower.BreachChecker
+	serverTransport           http.RoundTripper
 	// commandLineApprovals are the CLI socket's approvals, set by NewCommandLineBridge; nil where Hisar has no socket.
 	commandLineApprovals *clisocket.SessionApprovals
 	// agentGrants are the harness grants opened from state.SealedAgentGrants while Hisar is unlocked; nil while locked.
@@ -263,6 +267,9 @@ func (s *Service) buildStatus() Status {
 			IsReminderHidden: s.isKitReminderHidden,
 		}
 	}
+	status.SecurityKeyAvailable = s.isSecurityKeyAvailable()
+	status.SecurityKeyCount = len(s.state.SecurityKeys)
+	status.SecurityKeyReady = status.State == StateLocked && s.isSecurityKeyReady()
 	status.BiometricOfferAvailable = status.State == StateUnlocked && s.kitGrant != nil && len(s.kitGrant.unlockKey) > 0 && s.isBiometricOfferPossible()
 	status.AutoLockSeconds = int(s.getAutoLockAfter() / time.Second)
 	status.UpdateRequired = s.getUpdateRequirement()

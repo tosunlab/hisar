@@ -103,6 +103,8 @@ struct HisarApp: App {
             PhoneApprovalPreviewView(approval: approval)
         } else if let vaultManagementMode = VaultManagementPreviewView.readMode() {
             VaultManagementPreviewView(mode: vaultManagementMode)
+        } else if let securityKeyMode = SecurityKeyPreviewView.readMode() {
+            SecurityKeyPreviewView(mode: securityKeyMode)
         } else if let serviceAccountsMode = ServiceAccountsPreviewView.readMode() {
             ServiceAccountsPreviewView(mode: serviceAccountsMode)
         } else if PendingApprovalPreviewView.isRequested() {
@@ -128,6 +130,7 @@ struct HisarApp: App {
     private func startModel(isRetry: Bool = false) {
         #if DEBUG
         guard AutoFillPreviewView.readMode() == nil, PhoneApprovalPreviewView.readApproval() == nil, VaultManagementPreviewView.readMode() == nil, ServiceAccountsPreviewView.readMode() == nil,
+              SecurityKeyPreviewView.readMode() == nil,
               !PendingApprovalPreviewView.isRequested(), !UpdateRequiredPreview.isRequested() else { return }
         #endif
         guard model.screen == .starting else { return }
@@ -138,7 +141,9 @@ struct HisarApp: App {
         lockEventRelay.setUpdateRequiredHandler { [weak model] in model?.handleUpdateRequired() }
         let relay = lockEventRelay
         model.start {
-            try BackendFactory.createBackend(configuration: configuration, isClipboardIncluded: true, eventListener: relay, isStateResetAllowed: !isRetry)
+            let backend = try BackendFactory.createBackend(configuration: configuration, isClipboardIncluded: true, eventListener: relay, isStateResetAllowed: !isRetry)
+            backend.setSecurityKeyAuthenticator(SecurityKeyAuthenticator())
+            return backend
         }
     }
 }

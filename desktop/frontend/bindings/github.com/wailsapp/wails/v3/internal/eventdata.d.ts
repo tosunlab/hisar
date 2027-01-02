@@ -26,6 +26,7 @@ declare module "@wailsio/runtime" {
             "missing-agent-keys-changed": string;
             "open-from-settings": string;
             "open-settings-window": void;
+            "security-key-touch": void;
             "show-item": app$0.ItemLocation;
             "show-settings": string;
             "ssh-approval": agent$0.ApprovalEvent;

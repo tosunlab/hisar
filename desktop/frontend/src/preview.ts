@@ -40,6 +40,7 @@ import type {
   ShareLinkRequest,
   SignUpResult,
   PendingRecoverySummary,
+  SecurityKeySummary,
   SSHAgentStatus,
   SSHKeyType,
   Status,
@@ -318,6 +319,32 @@ function takePreviewSettingsWindowRequest(): string | null {
 let previewState = getInitialState();
 let previewSignedOutEmail = "alper@tryhisar.com";
 let isPreviewBiometricEnabled = new URLSearchParams(window.location.search).get("touchId") === "1";
+// &securityKeys=1 starts with two security keys added; &securityKeyPin=1 makes the key ask for its PIN, and
+// &securityKeyWait=1 keeps it waiting for a touch.
+let allPreviewSecurityKey: SecurityKeySummary[] = previewParameter.get("securityKeys") === "1"
+  ? [
+      { id: "preview-key-1", name: "YubiKey 5C NFC", isUserVerified: true, addedAt: "2026-11-02T09:30:00Z", lastUsedAt: "2027-01-01T18:12:00Z" },
+      { id: "preview-key-2", name: "Backup key (drawer)", isUserVerified: false, addedAt: "2026-11-02T09:34:00Z" },
+    ]
+  : [];
+const previewSecurityKeyPIN = previewParameter.get("securityKeyPin") === "1" ? "123456" : "";
+const emitPreviewEvent = (name: string): void =>
+  (window as unknown as { _wails?: { dispatchWailsEvent?: (event: { name: string; data: null }) => void } })._wails?.dispatchWailsEvent?.({ name, data: null });
+// askPreviewSecurityKey plays a key that waits for a touch and answers after it, or asks for its PIN first.
+const askPreviewSecurityKey = <Value>(pin: string, answer: () => Value): Promise<Value> =>
+  new Promise((resolve, reject) => {
+    if (previewSecurityKeyPIN && pin === "") {
+      setTimeout(() => reject(new Error("enter your security key's PIN")), 300);
+      return;
+    }
+    if (previewSecurityKeyPIN && pin !== previewSecurityKeyPIN) {
+      setTimeout(() => reject(new Error("the security key's PIN is incorrect: 7 tries left before the key blocks it")), 300);
+      return;
+    }
+    setTimeout(() => emitPreviewEvent("security-key-touch"), 400);
+    if (previewParameter.get("securityKeyWait") === "1") return;
+    setTimeout(() => resolve(answer()), 1600);
+  });
 let previewAutoLockSeconds = 600;
 let previewBreachCheck = false;
 let previewSignedOutReason =
@@ -337,6 +364,9 @@ const previewStatus = (): Status => ({
   biometricAvailable: true,
   biometricEnabled: isPreviewBiometricEnabled,
   biometricReady: isPreviewBiometricEnabled && previewState === "locked",
+  securityKeyAvailable: true,
+  securityKeyCount: allPreviewSecurityKey.length,
+  securityKeyReady: allPreviewSecurityKey.length > 0 && previewState === "locked",
   isOffline: new URLSearchParams(window.location.search).get("offline") === "1",
   autoLockSeconds: previewAutoLockSeconds,
   signedOutReason: previewState === "signed-out" ? previewSignedOutReason : "",
@@ -2324,6 +2354,31 @@ export const previewApi = {
     isPreviewBiometricEnabled = false;
     return resolveAfterDelay(previewStatus());
   },
+  listSecurityKeys: () => resolveAfterDelay(allPreviewSecurityKey.map((key) => ({ ...key }))),
+  addSecurityKey: (password: string, name: string, pin: string) => {
+    if (password.length < 4) {
+      return Promise.reject(new Error("The master password is incorrect."));
+    }
+    return askPreviewSecurityKey(pin, () => {
+      const added = { id: `preview-key-${Date.now()}`, name: name.trim(), isUserVerified: previewSecurityKeyPIN !== "", addedAt: new Date().toISOString() };
+      allPreviewSecurityKey = [...allPreviewSecurityKey, added];
+      return added;
+    });
+  },
+  renameSecurityKey: (id: string, name: string) => {
+    allPreviewSecurityKey = allPreviewSecurityKey.map((key) => (key.id === id ? { ...key, name: name.trim() } : key));
+    return resolveAfterDelay(allPreviewSecurityKey.find((key) => key.id === id)!);
+  },
+  removeSecurityKey: (id: string) => {
+    allPreviewSecurityKey = allPreviewSecurityKey.filter((key) => key.id !== id);
+    return resolveAfterDelay(previewStatus());
+  },
+  unlockWithSecurityKey: (pin: string) =>
+    askPreviewSecurityKey(pin, () => {
+      previewState = "unlocked";
+      return previewStatus();
+    }),
+  cancelSecurityKey: () => Promise.resolve(),
   setTouchIDPromptFrame: () => Promise.resolve(),
   clearTouchIDPromptFrame: () => Promise.resolve(),
   setSSHApprovalRemembered: () => Promise.resolve(),

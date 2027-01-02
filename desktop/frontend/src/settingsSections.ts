@@ -38,6 +38,7 @@ export const allSettingsSection: SettingsSection[] = [
     icon: "lock",
     allRow: [
       { id: "touch-id", title: unlockWithBiometric(), keywords: "biometric fingerprint unlock" },
+      { id: "security-keys", title: "Security keys", keywords: "security key yubikey fido2 fido u2f webauthn hardware token unlock pin" },
       { id: "auto-lock", title: "Auto-lock", keywords: "lock idle timeout minutes" },
       { id: "clipboard", title: "Clear copied values after 90 seconds", keywords: "clipboard copy clear" },
       { id: "breach-check", title: "Check for breached passwords", keywords: "password health watchtower breach pwned haveibeenpwned leaked compromised reused weak" },
