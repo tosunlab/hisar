@@ -1,4 +1,4 @@
--- The admin dashboard's audit log reads newest first, by account and by type (DESIGN §8.3).
+-- The admin dashboard's audit log reads newest first, by account and by type (docs/docs/security/server.md#hardening).
 
 -- +goose Up
 CREATE INDEX audit_events_created_idx ON audit_events (created_at DESC, id DESC);

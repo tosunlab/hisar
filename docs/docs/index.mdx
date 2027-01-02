@@ -1,0 +1,44 @@
+---
+slug: /
+title: "Hisar documentation"
+sidebar_label: "Home"
+description: "Hisar is an end-to-end encrypted password, SSH-key and secrets manager for developers."
+hide_table_of_contents: true
+---
+
+import Link from '@docusaurus/Link';
+
+# Hisar documentation
+
+Hisar is an end-to-end encrypted password, SSH-key and secrets manager for developers: your devices hold the keys, and the server stores only what they encrypted.
+
+<div className="hisar-downloads">
+  <Link className="button button--primary" to="https://github.com/tosunlab/hisar/releases?q=desktop&expanded=true">Mac</Link>
+  <Link className="button button--secondary" to="https://github.com/tosunlab/hisar/releases?q=desktop&expanded=true">Linux</Link>
+  <Link className="button button--secondary" to="/get-started/install/?platform=iphone">iPhone</Link>
+  <Link className="button button--secondary" to="/get-started/install/?platform=browser">Browser extension</Link>
+  <Link className="button button--secondary" to="https://github.com/tosunlab/hisar/releases?q=cli&expanded=true">Command-line tool</Link>
+</div>
+
+New here? Start with [What is Hisar](./get-started/what-is-hisar.md), then [Install the apps](./get-started/install.mdx).
+
+<div className="hisar-cards">
+  <Link className="hisar-card" to="/get-started/what-is-hisar/">
+    <h3>Use Hisar</h3>
+    <p>Create your account, install the apps, and save, fill, share and recover your passwords, passkeys and other items.</p>
+  </Link>
+  <Link className="hisar-card" to="/developers/cli/">
+    <h3>Developers and agents</h3>
+    <p>SSH and Git, secrets in commands and CI, coding agents over MCP, and the full <code>hisar</code> reference.</p>
+  </Link>
+  <Link className="hisar-card" to="/self-host/hosted-or-self-hosted/">
+    <h3>Self-host</h3>
+    <p>Run <code>hisar-server</code> with Docker Compose: configuration, email, push, the admin dashboard and backups.</p>
+  </Link>
+  <Link className="hisar-card" to="/security/how-hisar-protects-your-data/">
+    <h3>Security</h3>
+    <p>How Hisar protects your data, what the server can see, the threat model and the full technical design.</p>
+  </Link>
+</div>
+
+Every page has an **Edit this page** link to its Markdown on [GitHub](https://github.com/tosunlab/hisar), where the source, releases and issue tracker are. Changes are listed in [GitHub Releases](https://github.com/tosunlab/hisar/releases).

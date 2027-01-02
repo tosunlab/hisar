@@ -4,9 +4,10 @@
 HISAR_APP_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX)
 HISAR_AUTOFILL_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX).autofill
 HISAR_NOTIFICATION_SERVICE_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX).notification-service
+HISAR_WIDGETS_BUNDLE_IDENTIFIER = $(HISAR_BUNDLE_IDENTIFIER_PREFIX).widgets
 HISAR_APP_GROUP_IDENTIFIER = group.$(HISAR_BUNDLE_IDENTIFIER_PREFIX)
 HISAR_KEYCHAIN_ACCESS_GROUP = $(AppIdentifierPrefix)$(HISAR_BUNDLE_IDENTIFIER_PREFIX).shared
-// Security key unlock's relying party (docs/docs/design.md §5.4): a web credentials domain of the app.
+// Security key unlock's relying party (docs/docs/security/accounts.md#security-keys): a web credentials domain of the app.
 HISAR_SECURITY_KEY_DOMAIN = tryhisar.com
 
 // Development builds only. A release's version and build number come from scripts/package-ios.sh (make package-ios),

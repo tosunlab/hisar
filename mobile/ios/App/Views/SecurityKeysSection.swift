@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// SecurityKeysSection is Settings, Security, Security keys: the FIDO2 keys that unlock this iPhone instead of the master
-/// password (design §5.4). Shown only where iOS supports them (Status.securityKeyAvailable, iOS 26.4 and later).
+/// password (docs/docs/security/accounts.md#security-keys). Shown only where iOS supports them (Status.securityKeyAvailable, iOS 26.4 and later).
 struct SecurityKeysSection: View {
     @EnvironmentObject private var model: AppModel
     @State private var isAddSheetShown = false

@@ -206,7 +206,7 @@ BOB_TOKEN=$(sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' "$T/bob.json")
 echo "ok   GET /members only lists people who share a vault"
 expect "bob cannot read alice personal" "$(printf '%s\n' "$PW" | B ls -v "$(printf '%s\n' "$PW" | A vaults 2>/dev/null | awk '/Personal/{print $4}')" 2>&1 || true)" "not found"
 
-# Organizations (§5.11): teams get vaults, and an owner's hisar delivers their keys and rotates them.
+# Organizations (docs/docs/security/organizations.md): teams get vaults, and an owner's hisar delivers their keys and rotates them.
 expect "alice creates an organization" "$(A org create Acme 2>&1)" 'Created organization "Acme".'
 BOB_MAIL_COUNT=$(count_mail bob@example.com)
 ORG_INVITE_OUTPUT=$(A org invite Acme bob@example.com 2>&1)

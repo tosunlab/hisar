@@ -753,10 +753,41 @@ struct MacApprovalsView: View {
                 }
                 .foregroundStyle(.themeSecondary)
             }
+            LiveActivitySettingSection(liveActivities: model.liveActivities)
         }
         .applyThemedListStyle()
         .navigationTitle("Mac approvals")
         .onAppear { model.macApprovalErrorMessage = nil }
+    }
+}
+
+// LiveActivitySettingSection is "Show waiting approvals on the Lock Screen": a Live Activity with the request's countdown
+// and, when iOS shows notification previews, what is asking.
+struct LiveActivitySettingSection: View {
+    @ObservedObject var liveActivities: ApprovalActivityModel
+    @State private var isSaving = false
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { liveActivities.isEnabled }, set: { isEnabled in
+                Task {
+                    isSaving = true
+                    await liveActivities.setEnabled(isEnabled)
+                    isSaving = false
+                }
+            })) {
+                Label("Show waiting approvals on the Lock Screen", systemImage: "lock.rectangle.on.rectangle")
+            }
+            .accessibilityIdentifier("live-activity-toggle")
+            .disabled(isSaving)
+            if let message = liveActivities.errorMessage {
+                ErrorBanner(message: message)
+                    .accessibilityIdentifier("live-activity-error")
+            }
+        } footer: {
+            Text("A waiting request shows on the Lock Screen and in the Dynamic Island with its countdown, even while Hisar is closed. It names the Mac and what is asking only when Show Previews for Hisar is Always in iOS Settings. Deny works from there; approving opens Hisar for Face ID.")
+                .foregroundStyle(.themeSecondary)
+        }
     }
 }
 

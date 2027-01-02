@@ -101,9 +101,11 @@ type serviceState struct {
 	// the key its notification service extension opens push details with, and webPush the subscription an Android
 	// phone's UnifiedPush distributor gave; signedPushKey is the message key last registered while Hisar could sign
 	// it. Never saved.
-	pushPlatform        apitypes.PushPlatform
-	pushToken           string
-	pushPayloadKey      *apitypes.PushPayloadKey
+	pushPlatform   apitypes.PushPlatform
+	pushToken      string
+	pushPayloadKey *apitypes.PushPayloadKey
+	// liveActivityToken is the iPhone's ActivityKit push-to-start token at this launch, hex. Never saved.
+	liveActivityToken   string
 	webPush             *apitypes.WebPushSubscription
 	signedPushKey       string
 	isPushServerSending bool

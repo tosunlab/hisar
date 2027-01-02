@@ -1,0 +1,76 @@
+---
+title: "Recently deleted and item history"
+description: "Restore an item deleted in the last 30 days, or an earlier version of an item."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Recently deleted and item history
+
+Bring back an item you deleted, or an earlier version of one you changed.
+
+## Recently deleted
+
+Deleting an item removes it for everyone with access to the vault. For **30 days**, the vault's **Recently deleted** list keeps it, and owners and editors can restore it with its original ID, so favorites and secret references find it again. After 30 days it is gone.
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Right-click the vault in the sidebar, or open its menu, and choose **Recently deleted…**.
+2. Each item says when it was deleted and how many days are left to restore it.
+3. Choose **Restore**.
+
+Right after you delete an item, the **Deleted** notice also offers **Undo** for a few seconds.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open the vault and its **⋯** menu, then **Recently deleted**.
+2. Tap **Restore** next to the item.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar trash -v Work               # the vault's recently deleted items
+hisar restore -v Work "Staging DB"
+```
+
+</TabItem>
+</Tabs>
+
+Readers of a vault see the list but can't restore items: "Readers can't restore items. Ask an owner or editor of the vault."
+
+## Item history
+
+The server keeps earlier versions of each item, for 90 days unless the server's admin changed **Keep item history**. Anyone with access to the vault can see them; owners and editors can restore one.
+
+<Tabs groupId="platform">
+<TabItem value="mac" label="Mac and Linux">
+
+1. Open the item and choose **History…** in its **Item actions** (⋯) menu.
+2. The list shows when each version was saved, by whom, and which fields changed. **Current** marks the item as it is now.
+3. Select a version to see its values, then choose **Restore this version…** and confirm.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+1. Open the item and tap **History**.
+2. Tap a version to see its values, then **Restore this version…**.
+
+</TabItem>
+<TabItem value="cli" label="Command line">
+
+```sh
+hisar history GitHub              # the versions, newest first
+hisar history GitHub --show 3     # version 3, secrets hidden; add --reveal to show them
+hisar history GitHub --restore 3  # asks first; -y skips the question
+```
+
+</TabItem>
+</Tabs>
+
+Restoring makes the version the item's current version on every device with access; the version it replaces stays in the history. The item keeps its current passkeys and attachments. A version saved with a vault key you don't have, such as from before you joined the vault, is listed but doesn't open.
+
+Next: [Share a vault](./share-a-vault.mdx).

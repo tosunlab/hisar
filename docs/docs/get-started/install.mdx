@@ -1,0 +1,104 @@
+---
+title: "Install the apps"
+description: "Install Hisar on the Mac, Linux, the iPhone, in your browser and on the command line."
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+# Install the apps
+
+Install Hisar on each of your devices; every download comes from [GitHub Releases](https://github.com/tosunlab/hisar/releases), one release per app.
+
+Install the desktop app first if you use a computer: the browser extension and the SSH agent work through it, and it includes the `hisar` command-line tool.
+
+<Tabs groupId="platform" queryString="platform">
+<TabItem value="mac" label="Mac">
+
+Hisar for Mac needs macOS on Apple silicon or Intel.
+
+1. Open the latest [`desktop-<version>` release](https://github.com/tosunlab/hisar/releases?q=desktop&expanded=true) and download `Hisar-<version>.dmg`.
+2. Open the DMG and drag **Hisar** into **Applications**. The app is signed and notarized.
+3. Open Hisar, then [create your account](./create-your-account.mdx), or choose **I already have an account**: **Open Emergency Kit…** fills in the server, email and Secret Key from your kit's PDF, and you add your master password.
+4. Optional: in **Settings → Developer tools**, choose **Install command-line tool** to put `hisar` on your `PATH`.
+
+Hisar updates itself: **Settings → General** has **Check for updates** and **Automatically check for updates**. It opens at login and keeps running in the menu bar when you close its window, so `ssh` and `git` can reach its SSH agent. **Quit Hisar Completely** in the menu bar quits it.
+
+</TabItem>
+<TabItem value="iphone" label="iPhone">
+
+Hisar for iPhone needs iOS 26 or later. It is not in the App Store yet: build it with Xcode and install it on your own iPhone, as [Build from source](../contribute/build-from-source.md#iphone) describes.
+
+Once it runs:
+
+1. Open Hisar and choose **I already have an account**.
+2. Scan the QR code on your Emergency Kit, or the sign-in QR code on another signed-in iPhone's **Secret Key and Emergency Kit** screen. Or choose **Enter the details instead** and type your email and Secret Key (and **Use a different server…** for a self-hosted server).
+3. Enter your master password and sign in.
+4. Turn on AutoFill: **Settings → AutoFill → Turn on Hisar AutoFill**, or in iOS Settings → General → AutoFill & Passwords.
+
+</TabItem>
+<TabItem value="linux" label="Linux">
+
+Hisar for Linux runs on amd64 and arm64 with GTK 4 and WebKitGTK 6.0. Download from the latest [`desktop-<version>` release](https://github.com/tosunlab/hisar/releases?q=desktop&expanded=true):
+
+| Distribution | Package | Install |
+|---|---|---|
+| Ubuntu 24.04+, Debian 13+ | `Hisar-<version>-linux-<arch>.deb` | `sudo apt install ./Hisar-<version>-linux-<arch>.deb` |
+| Fedora 40+ | `Hisar-<version>-linux-<arch>.rpm` | `sudo dnf install ./Hisar-<version>-linux-<arch>.rpm` |
+| Others, with GTK 4 and WebKitGTK 6.0 | `Hisar-<version>-linux-<arch>.AppImage` | `chmod +x` it and run it |
+| Others, without them | `Hisar-<version>-linux-<arch>.flatpak` | `flatpak install --user Hisar-<version>-linux-<arch>.flatpak` |
+
+1. Check the download against the release's `SHA256SUMS`: `sha256sum -c --ignore-missing SHA256SUMS`.
+2. Install it as the table says, then open **Hisar**.
+3. Hisar keeps your Secret Key in the desktop's keyring, so a Secret Service (GNOME Keyring or KWallet) must run.
+
+The `.deb` and `.rpm` put `hisar` in `/usr/bin`. The AppImage and Flatpak copy it to `~/.local/share/hisar/bin`; **Settings → Developer tools** links it onto your `PATH`. On Linux, Hisar unlocks with your fingerprint instead of Touch ID, and it tells you about updates: a copy from a package installs a signed update when you choose to.
+
+</TabItem>
+<TabItem value="browser" label="Browser">
+
+The extension fills and saves logins, passkeys, cards, identities and addresses. It holds no keys: it talks to the desktop app, which must be installed and running.
+
+1. In the desktop app, open **Settings → Browser**. It lists the browsers Hisar is ready in and links to the extension:
+   - **Chrome, Brave, Edge, Arc, Vivaldi, Opera and other Chromium browsers:** the Chrome Web Store.
+   - **Firefox 140 or later:** the signed `hisar-extension-firefox-<version>.xpi` on the latest [`extension-<version>` release](https://github.com/tosunlab/hisar/releases?q=extension&expanded=true). Open it in Firefox to install it.
+2. Click the Hisar icon in the browser's toolbar. Hisar shows a 6-digit code; type it into the extension to pair.
+3. Keep the extension pinned: its icon shows when it has a login to save.
+
+Pairing lets the extension browse your vaults, fill, copy and save items while Hisar is unlocked. It never gets SSH private keys or passkeys. Remove a paired browser in **Settings → Browser**.
+
+</TabItem>
+<TabItem value="cli" label="CLI">
+
+On a Mac or Linux computer with the Hisar app, use the `hisar` that comes with it (see the Mac and Linux tabs). Everywhere else, such as Windows, servers and CI, use the standalone `hisar`.
+
+**With Homebrew** (macOS or Linux, arm64 and x86_64), install the standalone `hisar` and `hisar-ssh-sign` from Hisar's tap:
+
+```sh
+brew install tosunlab/tap/hisar
+hisar login                                       # its own sign-in: server, email, Secret Key, master password
+```
+
+The formula installs the archives of the newest `cli-<version>` release, and `brew upgrade` follows new releases. On a Mac with the app, use the app's `hisar` instead: `brew` does not link its `hisar` over the one the app installed.
+
+**Without Homebrew** (Windows, or anywhere you'd rather not use it):
+
+1. Download `hisar-<version>-<os>-<arch>.tar.gz` (`.zip` on Windows) and `SHA256SUMS` from the latest [`cli-<version>` release](https://github.com/tosunlab/hisar/releases?q=cli&expanded=true).
+2. Check and install it:
+
+   ```sh
+   sha256sum -c --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+   tar -xzf hisar-<version>-linux-amd64.tar.gz
+   sudo install hisar hisar-ssh-sign /usr/local/bin/
+   hisar --version
+   ```
+
+   On Windows, `Get-FileHash hisar-<version>-windows-amd64.zip -Algorithm SHA256` must match the line in `SHA256SUMS`.
+3. Sign in with `hisar login`: server, email, Secret Key and master password.
+
+A checksum detects a corrupted download, not who built it. Releases with `release-evidence.json` also carry GitHub artifact attestations; [verify them](../contribute/ci-and-releases.md#verify-release-artifacts) before you extract an archive.
+
+</TabItem>
+</Tabs>
+
+Next: [Move from another manager](./move-from-another-manager.mdx).

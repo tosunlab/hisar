@@ -62,7 +62,7 @@ final class SecurityKeyAuthenticator: NSObject, HisarkitSecurityKeyAuthenticator
             guard #available(iOS 26.4, *) else { throw SecurityKeyError.unsupported }
             let request = try JSONDecoder().decode(AssertionRequest.self, from: Data((requestJSON ?? "").utf8))
             let provider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: request.rpId)
-            // An approval signs HisarKit's challenge, which names the request (design §5.4); an unlock signs a random one.
+            // An approval signs HisarKit's challenge, which names the request (docs/docs/security/accounts.md#approving-with-a-security-key); an unlock signs a random one.
             let assertionRequest = provider.createCredentialAssertionRequest(challenge: request.challenge ?? Self.makeChallenge())
             assertionRequest.allowedCredentials = request.credentials.map {
                 ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor(credentialID: $0.credentialId, transports: ASAuthorizationSecurityKeyPublicKeyCredentialDescriptor.Transport.allSupported)

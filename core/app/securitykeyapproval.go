@@ -15,7 +15,7 @@ import (
 	"github.com/tryhisar/hisar/core/localstate"
 )
 
-// Approving with a security key (design §5.4): a touch on an added security key (and its PIN where it was added with
+// Approving with a security key (docs/docs/security/accounts.md#approving-with-a-security-key): a touch on an added security key (and its PIN where it was added with
 // one) confirms an approval dialog instead of Touch ID, the fingerprint or a click. The key signs a fresh challenge that
 // names the request and what the dialog asked, and core verifies the signature with the credential's public key, which
 // only K_user opens. A key that merely answers approves nothing.

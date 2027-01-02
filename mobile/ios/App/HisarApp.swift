@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 @main
 struct HisarApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = AppModel(credentialIdentityStore: SystemCredentialIdentityStore())
+    @StateObject private var model = AppModel(credentialIdentityStore: SystemCredentialIdentityStore(), approvalActivityCenter: SystemApprovalActivityCenter())
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasEnteredBackground = false
     private let lockEventRelay = LockEventRelay()
@@ -62,7 +62,9 @@ struct HisarApp: App {
                 .environmentObject(model)
                 .onAppear { startModel() }
                 .onOpenURL { url in
-                    if let link = SignInLink.parse(url.absoluteString) {
+                    if let requestID = ApprovalActivityLink.parseRequestID(url) {
+                        model.openApprovalLink(requestID: requestID)
+                    } else if let link = SignInLink.parse(url.absoluteString) {
                         model.pendingSignInLink = link
                     } else if let link = InviteLink.parse(url.absoluteString) {
                         model.openInviteLink(link)
@@ -107,8 +109,12 @@ struct HisarApp: App {
             SecurityKeyPreviewView(mode: securityKeyMode)
         } else if let serviceAccountsMode = ServiceAccountsPreviewView.readMode() {
             ServiceAccountsPreviewView(mode: serviceAccountsMode)
+        } else if let sshCertificatesMode = SSHCertificatesPreviewView.readMode() {
+            SSHCertificatesPreviewView(mode: sshCertificatesMode)
         } else if PendingApprovalPreviewView.isRequested() {
             PendingApprovalPreviewView()
+        } else if let liveActivityKind = ApprovalActivityPreviewView.readKind() {
+            ApprovalActivityPreviewView(kind: liveActivityKind)
         } else if UpdateRequiredPreview.isRequested() {
             UpdateRequiredView(requirement: UpdateRequiredPreview.requirement, isChecking: false) {}
         } else {
@@ -130,11 +136,18 @@ struct HisarApp: App {
     private func startModel(isRetry: Bool = false) {
         #if DEBUG
         guard AutoFillPreviewView.readMode() == nil, PhoneApprovalPreviewView.readApproval() == nil, VaultManagementPreviewView.readMode() == nil, ServiceAccountsPreviewView.readMode() == nil,
-              SecurityKeyPreviewView.readMode() == nil,
-              !PendingApprovalPreviewView.isRequested(), !UpdateRequiredPreview.isRequested() else { return }
+              SecurityKeyPreviewView.readMode() == nil, SSHCertificatesPreviewView.readMode() == nil,
+              !PendingApprovalPreviewView.isRequested(), ApprovalActivityPreviewView.readKind() == nil, !UpdateRequiredPreview.isRequested() else { return }
         #endif
         guard model.screen == .starting else { return }
         appDelegate.model = model
+        // A Live Activity's Deny runs in this process; one that launched Hisar came before the model and waits for it.
+        ApprovalActivityActions.denyHandler = { [weak model] requestID in
+            await model?.denyFromLiveActivity(requestID: requestID) ?? .needsApp
+        }
+        if let requestID = ApprovalActivityActions.takePendingDenyRequestID() {
+            model.takeLiveActivityDeny(requestID: requestID)
+        }
         lockEventRelay.setHandler { [weak model] in model?.handleLockedEvent() }
         lockEventRelay.setApprovalHandler { [weak model] eventName, requestID in model?.handleApprovalEvent(name: eventName, requestID: requestID) }
         lockEventRelay.setRemoteChangeHandler { [weak model] in model?.handleRemoteChange() }

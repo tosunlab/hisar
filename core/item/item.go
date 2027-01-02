@@ -49,7 +49,7 @@ type Details struct {
 	OneTimePassword string `json:"oneTimePassword,omitempty"`
 
 	Passkeys []Passkey `json:"passkeys,omitempty"`
-	// Attachments are the item's files, each with the K_file its chunks on the server are sealed with (§4.6).
+	// Attachments are the item's files, each with the K_file its chunks on the server are sealed with (docs/docs/security/items.md#attachments).
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
 

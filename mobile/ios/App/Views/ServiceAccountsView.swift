@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Service accounts (§5.12): tokens that let CI read the vaults the user gives them. Sign-ins of a service
+/// Settings → Service accounts (docs/docs/security/service-accounts.md): tokens that let CI read the vaults the user gives them. Sign-ins of a service
 /// account that requires approval come to Approvals, like the Mac's requests.
 struct ServiceAccountsView: View {
     @EnvironmentObject private var model: AppModel

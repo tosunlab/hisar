@@ -10,7 +10,7 @@ import (
 	"github.com/tryhisar/hisar/core/item"
 )
 
-// FormatHisarExport is the import format for Hisar's own export (§9.11), plain or encrypted; the file says which.
+// FormatHisarExport is the import format for Hisar's own export (docs/docs/security/import-and-export.md#export), plain or encrypted; the file says which.
 const FormatHisarExport = "hisar"
 
 const hisarExportFormatName = "Hisar export (.hisar or .json)"

@@ -581,6 +581,15 @@ export function IsWebsiteIconsEnabled(): $CancellablePromise<boolean> {
 }
 
 /**
+ * IssueSSHCertificate signs a user certificate for an SSH key with a certificate authority, inside the app: the
+ * authority's private key never leaves it. The certificate is saved on the key, where the SSH agent offers it, when the
+ * user may edit the key's vault.
+ */
+export function IssueSSHCertificate(issue: $models.SSHCertificateIssue): $CancellablePromise<$models.IssuedSSHCertificate> {
+    return $Call.ByID(3973786393, issue);
+}
+
+/**
  * LeaveOrganization removes this user from the organization and its teams, and so from its vaults.
  */
 export function LeaveOrganization(organizationID: string): $CancellablePromise<void> {
@@ -681,6 +690,14 @@ export function ListPeople(): $CancellablePromise<$models.Person[] | null> {
  */
 export function ListRemovedVaults(): $CancellablePromise<$models.RemovedVaultNotice[] | null> {
     return $Call.ByID(1293780866);
+}
+
+/**
+ * ListSSHCertificateAuthority lists the certificate authorities in every vault the user can open, those they may issue
+ * with first.
+ */
+export function ListSSHCertificateAuthority(): $CancellablePromise<$models.SSHCertificateAuthoritySummary[] | null> {
+    return $Call.ByID(193554913);
 }
 
 /**
@@ -865,6 +882,14 @@ export function RemoveOrganizationMember(organizationID: string, accountID: stri
 }
 
 /**
+ * RemoveSSHCertificateAuthority makes a certificate authority a plain SSH key again; certificates it issued stay valid
+ * until they expire.
+ */
+export function RemoveSSHCertificateAuthority(vaultID: string, itemID: string): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(2600687605, vaultID, itemID);
+}
+
+/**
  * RemoveSecurityKey stops a security key from unlocking this device. The credential stays on the key, which cannot
  * open anything without the sealed state this removes.
  */
@@ -937,7 +962,7 @@ export function ReportActivity(): $CancellablePromise<void> {
 
 /**
  * RequireServiceAccountApproval makes every later sign-in of the service account wait for this account's approval. It
- * cannot be turned off (§5.12).
+ * cannot be turned off (docs/docs/security/service-accounts.md).
  */
 export function RequireServiceAccountApproval(serviceAccountID: string): $CancellablePromise<void> {
     return $Call.ByID(1403085677, serviceAccountID);
@@ -1129,6 +1154,14 @@ export function SetPushPayloadKey(p256dh: string, auth: string): $CancellablePro
  */
 export function SetPushToken(platform: string, token: string): $CancellablePromise<void> {
     return $Call.ByID(4204259712, platform, token);
+}
+
+/**
+ * SetSSHCertificateAuthority makes an SSH key a certificate authority with policy, or changes its policy. Only a member
+ * who may edit the key's vault can.
+ */
+export function SetSSHCertificateAuthority(vaultID: string, itemID: string, policy: $models.SSHCertificatePolicy): $CancellablePromise<$models.ItemDetail> {
+    return $Call.ByID(1972447759, vaultID, itemID, policy);
 }
 
 /**

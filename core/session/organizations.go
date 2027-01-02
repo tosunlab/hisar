@@ -19,7 +19,7 @@ type DeliveredVaultKey struct {
 }
 
 // CompleteVaultKeyRequests wraps the vault key for every account a team entitles to an organization vault this account
-// owns and that has no key yet (§5.11). Recipients whose keys do not verify, or whom MemberVerifier refuses, are
+// owns and that has no key yet (docs/docs/security/organizations.md). Recipients whose keys do not verify, or whom MemberVerifier refuses, are
 // skipped and reported in the error. A request for another key generation than this session's copy of the vault is
 // skipped: the vault was rotated since the list was read, and the next sync delivers the new key.
 func (s *Session) CompleteVaultKeyRequests(ctx context.Context) ([]DeliveredVaultKey, error) {

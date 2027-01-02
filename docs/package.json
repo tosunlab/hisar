@@ -12,7 +12,9 @@
     "serve": "docusaurus serve",
     "write-translations": "docusaurus write-translations",
     "write-heading-ids": "docusaurus write-heading-ids",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "cli-reference": "node scripts/cli-reference.mjs",
+    "check:cli-reference": "node scripts/cli-reference.mjs --check"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",

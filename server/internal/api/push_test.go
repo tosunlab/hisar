@@ -26,16 +26,21 @@ import (
 // fakePushRelay records the pushes a server sends and answers 410 for the handles in gone. refusesPayload makes it a
 // relay older than payloads, which rejects the field.
 type fakePushRelay struct {
-	mutex          sync.Mutex
-	allPush        []apitypes.RelayPushRequest
-	gone           map[string]bool
-	refusesPayload bool
-	server         *httptest.Server
+	mutex           sync.Mutex
+	allPush         []apitypes.RelayPushRequest
+	allLiveActivity []apitypes.RelayLiveActivityRequest
+	gone            map[string]bool
+	refusesPayload  bool
+	server          *httptest.Server
 }
 
 func startFakePushRelay(t *testing.T) *fakePushRelay {
 	relay := &fakePushRelay{gone: map[string]bool{}}
 	relay.server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/live-activity" {
+			relay.recordLiveActivity(writer, request)
+			return
+		}
 		var push apitypes.RelayPushRequest
 		if request.URL.Path != "/v1/push" || json.NewDecoder(request.Body).Decode(&push) != nil {
 			writer.WriteHeader(http.StatusBadRequest)

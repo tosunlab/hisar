@@ -10,7 +10,7 @@ struct PhoneApprovalSheet: View {
     var biometrySystemImage = SettingsView.biometrySystemImage
     var approve: (_ isRemembered: Bool) async -> Void
     var approveWithPassword: (_ password: String, _ isRemembered: Bool) async -> Void
-    /// approveWithSecurityKey is offered when an added security key can approve (design §5.4); nil offers none.
+    /// approveWithSecurityKey is offered when an added security key can approve (docs/docs/security/accounts.md#approving-with-a-security-key); nil offers none.
     var approveWithSecurityKey: ((_ isRemembered: Bool) async -> Void)?
     var deny: () async -> Void
 
@@ -242,7 +242,7 @@ struct PhoneApprovalSheet: View {
         }
     }
 
-    /// securityKeyAction approves with an added security key instead of Face ID; the key signs this request (§5.4).
+    /// securityKeyAction approves with an added security key instead of Face ID; the key signs this request (docs/docs/security/accounts.md#approving-with-a-security-key).
     @ViewBuilder private var securityKeyAction: some View {
         if let approveWithSecurityKey, !isPasswordRequired {
             Button {

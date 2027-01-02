@@ -66,6 +66,11 @@ type fakeAPIServer struct {
 	pushRegistration  *apitypes.PushRegistration
 	// pushKeys is what GET /push/keys lists; nil answers 404, as a server older than approval previews does.
 	pushKeys *apitypes.DevicePushKeysResponse
+	// acceptsLiveActivity says the server takes Live Activity handles; liveActivityHandles are those PUT for each request,
+	// and closedLiveActivityRequestIDs the requests it answers 410 for, as closed.
+	acceptsLiveActivity          bool
+	liveActivityHandles          map[string]string
+	closedLiveActivityRequestIDs map[string]bool
 	// isSessionEnded answers every request 401, as the server does once it ended this device's session.
 	isSessionEnded bool
 	// historyByItemID keeps every revision an item write stored, as the server's item history does.
@@ -373,7 +378,7 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 			writer.WriteHeader(http.StatusNotFound)
 			return
 		}
-		writeJSON(writer, http.StatusOK, apitypes.PushConfig{RelayURL: server.pushRelayURL, AcceptsPayloadKey: server.acceptsPayloadKey, AcceptsKeySignature: server.acceptsPayloadKey})
+		writeJSON(writer, http.StatusOK, apitypes.PushConfig{RelayURL: server.pushRelayURL, AcceptsPayloadKey: server.acceptsPayloadKey, AcceptsKeySignature: server.acceptsPayloadKey, AcceptsLiveActivity: server.acceptsLiveActivity})
 	})
 	mux.HandleFunc("GET /api/v1/push/keys", func(writer http.ResponseWriter, request *http.Request) {
 		server.mutex.Lock()
@@ -390,6 +395,21 @@ func (server *fakeAPIServer) createHandler() http.Handler {
 		server.mutex.Lock()
 		server.pushRegistration = &registration
 		server.mutex.Unlock()
+		writer.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /api/v1/approvals/{id}/live-activity", func(writer http.ResponseWriter, request *http.Request) {
+		var body apitypes.ApprovalLiveActivityRequest
+		json.NewDecoder(request.Body).Decode(&body)
+		server.mutex.Lock()
+		defer server.mutex.Unlock()
+		if server.closedLiveActivityRequestIDs[request.PathValue("id")] {
+			writeJSON(writer, http.StatusGone, apitypes.Error{Error: "the approval is no longer open"})
+			return
+		}
+		if server.liveActivityHandles == nil {
+			server.liveActivityHandles = map[string]string{}
+		}
+		server.liveActivityHandles[request.PathValue("id")] = body.Handle
 		writer.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("DELETE /api/v1/devices/current/push", func(writer http.ResponseWriter, request *http.Request) {

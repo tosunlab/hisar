@@ -167,7 +167,7 @@ func mergeAccountIDs(groups ...[]string) []string {
 }
 
 // changeOrganization runs change in one transaction that first locks the organization, as every change to an
-// organization does (§5.11), and ends with reconcileOrganizationVaults when isReconciling. change may add the accounts
+// organization does (docs/docs/security/organizations.md), and ends with reconcileOrganizationVaults when isReconciling. change may add the accounts
 // whose invitation it withdrew to the change's AccountIDs. A reconciling change also locks the organization's vaults,
 // in ID order, before change: a grant's foreign key would otherwise share-lock one vault ahead of the others and wait
 // for them while an item move holds one and waits for it.
@@ -254,7 +254,7 @@ func queryEntitledRole(ctx context.Context, transaction pgx.Tx, vaultID, account
 	return rolesByKey[vaultAccountKey{vaultID: vaultID, accountID: accountID}], err
 }
 
-// reconcileOrganizationVaults makes the access rows of the organization's vaults agree with its teams (§5.11): the
+// reconcileOrganizationVaults makes the access rows of the organization's vaults agree with its teams (docs/docs/security/organizations.md): the
 // row of an account no team entitles any longer is deleted and its vault marked for rotation, and every other row
 // gets the strongest role of the account's teams. It refuses a vault without an owner row (ErrNoVaultOwner) or with
 // more than maxEntitledAccountCount entitled accounts (ErrTooManyVaultMembers). It returns the accounts whose rows

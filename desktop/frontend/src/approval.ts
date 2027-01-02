@@ -11,7 +11,7 @@ export const approvalStore = reactive({
   loginIndex: 0,
   isPasswordChosen: false,
   isExpanded: false,
-  // The security key (design §5.4): isSecurityKeyChosen is "Use security key" in a dialog that starts Touch ID,
+  // The security key (docs/docs/security/accounts.md#approving-with-a-security-key): isSecurityKeyChosen is "Use security key" in a dialog that starts Touch ID,
   // isSecurityKeyDeclined that no key was connected, so the dialog fell back to Touch ID or the master password, and
   // isSecurityKeyPINShown that the key asked for its PIN.
   isSecurityKeyChosen: false,

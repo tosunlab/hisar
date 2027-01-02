@@ -96,6 +96,7 @@ func summarizeAddress(address ItemAddress) ItemAddress {
 func (s *Service) describeItem(vaultItem *item.Item) ItemDetail {
 	detail := convertToItemDetail(vaultItem, s.config.Now())
 	detail.IsFavorite = s.favorites.IsFavorite(vaultItem.ID)
+	s.nameCertificateAuthorities(&detail)
 	if server := detail.Server; server != nil && server.SSHKeyID != "" {
 		// The linked key is in the server's vault; item IDs are unique, so any loaded vault will do.
 		for _, items := range s.itemsByVaultID {
@@ -192,6 +193,9 @@ func convertToItemDetail(vaultItem *item.Item, now time.Time) ItemDetail {
 		detail.Icon = &ItemIcon{Preset: icon.Preset, Color: icon.Color, Image: icon.Image}
 	}
 	fields := vaultItem.Details.Fields
+	if vaultItem.IsCategory(item.CategorySSHKey) {
+		fields = describeSSHKeyItem(&detail, vaultItem, now)
+	}
 	if vaultItem.IsCategory(item.CategoryCreditCard) {
 		var card item.Card
 		card, fields = item.ReadCard(vaultItem)

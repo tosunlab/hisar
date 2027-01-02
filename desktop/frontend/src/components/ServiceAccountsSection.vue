@@ -6,7 +6,7 @@ import { useSettingsRowVisibility } from "../settingsSections";
 import { formatDateTime, formatExpiresIn, formatTimeAgo } from "../util";
 import AppIcon from "./AppIcon.vue";
 
-// Service accounts (§5.12): tokens that let CI read the vaults the user gives them. The token is shown once, right
+// Service accounts (docs/docs/security/service-accounts.md): tokens that let CI read the vaults the user gives them. The token is shown once, right
 // after it is created, and never again.
 
 const approvalPollInterval = 5000;
@@ -33,7 +33,7 @@ const passwordApprovalID = ref("");
 const now = ref(new Date());
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 
-// Only shared and organization vaults the user owns can be given (§5.12).
+// Only shared and organization vaults the user owns can be given (docs/docs/security/service-accounts.md).
 const allGrantableVault = computed(() => store.allVault.filter((vault) => vault.role === "owner" && vault.type !== "personal"));
 
 function listGrantableVaults(serviceAccount: ServiceAccount) {

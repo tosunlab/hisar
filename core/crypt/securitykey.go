@@ -9,7 +9,7 @@ import (
 	"errors"
 )
 
-// Security key unlock (design §5.4): a FIDO2 security key's PRF output opens a device-local copy of the account unlock
+// Security key unlock (docs/docs/security/accounts.md#security-keys): a FIDO2 security key's PRF output opens a device-local copy of the account unlock
 // key. Each enrolled key has a hybrid KEM key pair of its own. The PRF output wraps its seed; the account unlock key is
 // sealed to its public key, so a new account unlock key (a master password change) is sealed again without a touch of
 // every key; and the public key is sealed with K_user, so a program that can write the device state cannot substitute
@@ -145,7 +145,7 @@ func wipeKEMPrivateKey(privateKey hpke.PrivateKey) {
 	}
 }
 
-// Approving with a security key (design §5.4): a fresh assertion whose signature covers a challenge that names the
+// Approving with a security key (docs/docs/security/accounts.md#approving-with-a-security-key): a fresh assertion whose signature covers a challenge that names the
 // approval, verified against the credential's public key. The public key is captured when the key is added and sealed
 // with K_user, so a program that can write the device state cannot put in a key of its own and approve with it.
 const (

@@ -1,4 +1,4 @@
--- Service accounts (DESIGN §5.12): non-human principals that read the vaults their creator gave them, signing in with a
+-- Service accounts (docs/docs/security/service-accounts.md): non-human principals that read the vaults their creator gave them, signing in with a
 -- token. The server keeps only the verifier of the token's auth key, the keyset sealed with a key it never sees, the
 -- public keys and the creator's signature over them. Deleting the creator deletes its service accounts.
 

@@ -80,7 +80,7 @@ func (s *Service) ListVaults(ctx context.Context, actor Actor) ([]apitypes.Vault
 }
 
 // CreateVault creates a vault the caller owns. An organization vault is given to one of the caller's teams as owner,
-// and the team's other members become its key requests (§5.11).
+// and the team's other members become its key requests (docs/docs/security/organizations.md).
 func (s *Service) CreateVault(ctx context.Context, actor Actor, request *apitypes.CreateVaultRequest) (apitypes.Vault, error) {
 	isOrganizationVault := request.Type == apitypes.VaultOrganization
 	if !IsValidUUID(request.ID) || (request.Type != apitypes.VaultPersonal && request.Type != apitypes.VaultShared && !isOrganizationVault) ||

@@ -69,7 +69,7 @@ func listChanges(ctx context.Context, database queryer, vaultID string, since in
 // PutItem writes a new revision if baseRevision matches the stored one ("" for a new item).
 // On ErrConflict the current item is returned; it is nil when the item does not exist.
 // Re-sending an already stored revision is a no-op so that clients can retry safely.
-// It locks only the vault, since an item write changes no access (§5.11), and, before any revision check, returns
+// It locks only the vault, since an item write changes no access (docs/docs/security/organizations.md), and, before any revision check, returns
 // ErrNotFound unless item.UpdatedBy is a member, ErrReadOnly when it is a reader, and ErrStaleKeyGeneration or
 // ErrKeyGenerationMissing unless the vault accepts keyGeneration, so an item sealed with a key a rotation replaced is
 // never stored. The role is read under the vault's lock, which every access change takes, so a member removed meanwhile
@@ -198,7 +198,7 @@ type ItemMove struct {
 }
 
 // MoveItem moves the item in one transaction, so it is never in both vaults or in neither. It locks only the two
-// vaults, since a move changes no access (§5.11). It refuses with ErrNotFound unless the account is a member of the
+// vaults, since a move changes no access (docs/docs/security/organizations.md). It refuses with ErrNotFound unless the account is a member of the
 // source vault and with ErrReadOnly when it reads it only; with ErrConflict, returning the current item, unless
 // BaseRevision is the item's live revision in the source vault; with ErrExists when the target vault has a live item
 // with the same ID; with ErrTargetNotWritable unless the account may write the target vault; and with

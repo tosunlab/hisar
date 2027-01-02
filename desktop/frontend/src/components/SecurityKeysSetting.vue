@@ -24,7 +24,7 @@ const nameInput = ref<HTMLInputElement | null>(null);
 const pinInput = ref<HTMLInputElement | null>(null);
 let removeTouchListener: (() => void) | null = null;
 let generation = 0;
-// The approval method (design §5.4): which confirms approval dialogs, once a key that can approve is added.
+// The approval method (docs/docs/security/accounts.md#approving-with-a-security-key): which confirms approval dialogs, once a key that can approve is added.
 const approvalMethod = ref("");
 const isSecurityKeyApprovalAvailable = ref(false);
 const isBiometricApproval = ref(false);

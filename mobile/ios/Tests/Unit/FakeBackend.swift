@@ -48,7 +48,7 @@ class FakeBackend: VaultBackend {
     var isBiometricSucceeding = true
     var isSecurityKeyApprovalSucceeding = true
     var biometricUnlockError: BackendError?
-    /// Security keys (design §5.4): isSecurityKeyAvailable is iOS 26.4; securityKeyError is what the key's sheet answers.
+    /// Security keys (docs/docs/security/accounts.md#security-keys): isSecurityKeyAvailable is iOS 26.4; securityKeyError is what the key's sheet answers.
     var isSecurityKeyAvailable = true
     var allSecurityKey: [SecurityKeySummary] = []
     var securityKeyError: BackendError?
@@ -81,10 +81,20 @@ class FakeBackend: VaultBackend {
     var allApprovalAnswer: [String] = []
     var allDevice: [Device] = []
     var allServiceAccount: [ServiceAccount] = []
+    var sshCertificateErrorMessage: String?
+    var lastSSHCertificatePolicy: SSHCertificatePolicy?
+    var lastSSHCertificateIssue: SSHCertificateIssue?
+    /// isSSHCertificateSaved: whether an issued certificate is saved on the key, as when the user may edit its vault.
+    var isSSHCertificateSaved = true
     var serviceAccountErrorMessage: String?
     var lastCreatedServiceAccountRequest: (name: String, lifetimeDays: Int, isApprovalRequired: Bool, vaultIDs: [String])?
     var deviceListError: String?
     var isMacApprovalAllowedValue = true
+    var isLiveActivityEnabledValue = true
+    var allLiveActivityStartToken: [String] = []
+    // allApprovalLiveActivityToken records "<request ID>:<token>"; closedLiveActivityRequestIDs answer as closed.
+    var allApprovalLiveActivityToken: [String] = []
+    var closedLiveActivityRequestIDs: Set<String> = []
     var isExactHostMatchValue = false
     var isWebsiteIconsEnabledValue = true
     var allPushToken: [String] = []
@@ -1246,6 +1256,71 @@ extension FakeBackend {
         return ServiceAccountRevocation(rotatedCount: rotatedCount)
     }
 
+    /// A stand-in for core/app: the authority's trust lines from its public key, and a certificate whose text names its
+    /// principals.
+    func setSSHCertificateAuthority(vaultID: String, itemID: String, policy: SSHCertificatePolicy) throws -> ItemDetail {
+        record("setSSHCertificateAuthority")
+        try requireUnlocked()
+        if let sshCertificateErrorMessage { throw BackendError(message: sshCertificateErrorMessage) }
+        lastSSHCertificatePolicy = policy
+        var key = try getItem(vaultID: vaultID, itemID: itemID)
+        guard key.isSSHKey else { throw BackendError(message: "only an SSH key can be a certificate authority") }
+        let line = "\(key.publicKey) \(key.title)"
+        key.certificateAuthority = ItemSSHCertificateAuthority(policy: policy, trustedUserCAKeysLine: line, knownHostsLine: "@cert-authority * \(line)")
+        key.revision = UUID().uuidString
+        replaceItem(vaultID: vaultID, item: key)
+        return key
+    }
+
+    func removeSSHCertificateAuthority(vaultID: String, itemID: String) throws -> ItemDetail {
+        record("removeSSHCertificateAuthority")
+        try requireUnlocked()
+        if let sshCertificateErrorMessage { throw BackendError(message: sshCertificateErrorMessage) }
+        var key = try getItem(vaultID: vaultID, itemID: itemID)
+        key.certificateAuthority = nil
+        key.revision = UUID().uuidString
+        replaceItem(vaultID: vaultID, item: key)
+        return key
+    }
+
+    func listAllSSHCertificateAuthority() throws -> [SSHCertificateAuthoritySummary] {
+        record("listAllSSHCertificateAuthority")
+        try requireUnlocked()
+        if let sshCertificateErrorMessage { throw BackendError(message: sshCertificateErrorMessage) }
+        return allVault.flatMap { vault in
+            (allItemByVaultID[vault.id] ?? []).compactMap { key -> SSHCertificateAuthoritySummary? in
+                guard let authority = key.certificateAuthority else { return nil }
+                return SSHCertificateAuthoritySummary(
+                    vaultID: vault.id, vaultName: vault.name, itemID: key.id, title: key.title, fingerprint: key.fingerprint, policy: authority.policy,
+                    canIssue: vault.type == VaultSummary.typePersonal || vault.role != "reader",
+                    trustedUserCAKeysLine: authority.trustedUserCAKeysLine, knownHostsLine: authority.knownHostsLine
+                )
+            }
+        }
+    }
+
+    func issueSSHCertificate(_ issue: SSHCertificateIssue) throws -> IssuedSSHCertificate {
+        record("issueSSHCertificate")
+        try requireUnlocked()
+        if let sshCertificateErrorMessage { throw BackendError(message: sshCertificateErrorMessage) }
+        lastSSHCertificateIssue = issue
+        let authority = try getItem(vaultID: issue.authorityVaultID, itemID: issue.authorityItemID)
+        var key = try getItem(vaultID: issue.keyVaultID, itemID: issue.keyItemID)
+        let validBefore = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(issue.validitySeconds)))
+        let certificate = ItemSSHCertificate(
+            text: "ssh-ed25519-cert-v01@openssh.com AAAA-\(issue.principals.joined(separator: "-"))", keyID: "alice@example.com (\(key.title))",
+            serial: "\(key.allSSHCertificate.count + 1)", principals: issue.principals, validBefore: validBefore, extensions: issue.extensions ?? [],
+            forceCommand: issue.forceCommand, sourceAddresses: issue.sourceAddresses, keyFingerprint: key.fingerprint,
+            authorityFingerprint: authority.fingerprint, authorityTitle: authority.title
+        )
+        if isSSHCertificateSaved {
+            key.allSSHCertificate.insert(certificate, at: 0)
+            key.revision = UUID().uuidString
+            replaceItem(vaultID: issue.keyVaultID, item: key)
+        }
+        return IssuedSSHCertificate(certificate: certificate, isSaved: isSSHCertificateSaved, key: key)
+    }
+
     func requireServiceAccountApproval(serviceAccountID: String) throws {
         record("requireServiceAccountApproval")
         try requireUnlocked()
@@ -1733,6 +1808,28 @@ extension FakeBackend {
         approvalPushVerifier
     }
 
+    func setLiveActivityStartToken(platform: String, token: String) throws {
+        record("setLiveActivityStartToken")
+        allLiveActivityStartToken.append("\(platform):\(token)")
+    }
+
+    func setApprovalLiveActivityToken(requestID: String, platform: String, token: String) throws {
+        record("setApprovalLiveActivityToken")
+        if closedLiveActivityRequestIDs.contains(requestID) {
+            throw BackendError(message: "the request is no longer waiting")
+        }
+        allApprovalLiveActivityToken.append("\(requestID):\(token)")
+    }
+
+    func isLiveActivityEnabled() -> Bool {
+        isLiveActivityEnabledValue
+    }
+
+    func setLiveActivityEnabled(_ isEnabled: Bool) throws {
+        record("setLiveActivityEnabled")
+        isLiveActivityEnabledValue = isEnabled
+    }
+
     func getTheme() -> VaultTheme {
         theme
     }
@@ -1745,7 +1842,7 @@ extension FakeBackend {
     }
 }
 
-// Organizations (§5.11): the user's organizations with their members and teams; admins change them, members only read.
+// Organizations (docs/docs/security/organizations.md): the user's organizations with their members and teams; admins change them, members only read.
 extension FakeBackend {
     func listAllOrganization() throws -> Organizations {
         record("listAllOrganization")

@@ -59,7 +59,7 @@ struct VaultStatus: Codable, Equatable {
     var securityKeyAvailable = false
     var securityKeyCount = 0
     var securityKeyReady = false
-    /// securityKeyApprovalReady: an added security key can approve a Mac's request instead of Face ID (design §5.4).
+    /// securityKeyApprovalReady: an added security key can approve a Mac's request instead of Face ID (docs/docs/security/accounts.md#approving-with-a-security-key).
     var securityKeyApprovalReady = false
 
     static let defaultAutoLockSeconds = 300
@@ -290,10 +290,16 @@ struct ItemDetail: Codable, Identifiable, Hashable {
     /// The icon the user chose, or nil for the automatic one: a login's website icon, else the category's symbol or the
     /// initial.
     var icon: ChosenIcon?
+    /// An SSH key that is a certificate authority (docs/docs/security/ssh-agent.md#ssh-certificates): its policy and trust lines. Its policy is stored as named
+    /// custom fields, which allField then leaves out.
+    var certificateAuthority: ItemSSHCertificateAuthority?
+    /// An SSH key's current certificates, stored as custom fields too; the backend keeps them when the key is edited.
+    var allSSHCertificate: [ItemSSHCertificate] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, revision, category, title, username, password, notes, publicKey, fingerprint, keyType, oneTimePassword, hasOneTimePassword, canConvertToSecureNote, card, identity, isFavorite, apiCredential, address, softwareLicense, server, database, icon
+        case id, revision, category, title, username, password, notes, publicKey, fingerprint, keyType, oneTimePassword, hasOneTimePassword, canConvertToSecureNote, card, identity, isFavorite, apiCredential, address, softwareLicense, server, database, icon, certificateAuthority
         case readIssue
+        case allSSHCertificate = "sshCertificates"
         case allURL = "urls"
         case allTag = "tags"
         case allField = "fields"
@@ -363,6 +369,8 @@ struct ItemDetail: Codable, Identifiable, Hashable {
         server = try container.decodeIfPresent(ItemServer.self, forKey: .server)
         database = try container.decodeIfPresent(ItemDatabase.self, forKey: .database)
         icon = try container.decodeIfPresent(ChosenIcon.self, forKey: .icon)
+        certificateAuthority = try container.decodeIfPresent(ItemSSHCertificateAuthority.self, forKey: .certificateAuthority)
+        allSSHCertificate = try container.decodeIfPresent([ItemSSHCertificate].self, forKey: .allSSHCertificate) ?? []
     }
 
     /// The tags typed into one field, separated by commas, without blanks or repeats.
@@ -2266,7 +2274,7 @@ struct DeletionOrganization: Codable, Equatable, Identifiable {
     }
 }
 
-// The organization models mirror core/app's Organizations, Organization and WaitingVaultKeys (§5.11). Organization members
+// The organization models mirror core/app's Organizations, Organization and WaitingVaultKeys (docs/docs/security/organizations.md). Organization members
 // are Members: they carry the same fields, security code included.
 enum OrganizationRole {
     static let admin = "admin"
