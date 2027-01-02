@@ -202,6 +202,12 @@ final class ApprovalActivityTests: XCTestCase {
         await model.refreshPendingApproval()
         model.openApprovalLink(requestID: requestID)
         await model.refreshPendingApproval()
+        // openApprovalLink starts a listing of its own. When that one lists first but is still waiting for the Live
+        // Activities to sync, the listing above ends as the older one without opening anything, and the sheet opens a
+        // moment later when the other finishes.
+        for _ in 0..<50 where model.presentedApproval == nil {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         XCTAssertEqual(model.presentedApproval?.requestID, requestID)
         XCTAssertEqual(model.selectedTab, .approvals)
         XCTAssertFalse(backend.allCallName.contains("approveApproval"), "the link approved without Face ID")
