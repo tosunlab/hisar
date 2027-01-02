@@ -1,0 +1,68 @@
+name: Hisar secrets
+description: Load secrets from Hisar into a GitHub Actions job with a service account token.
+author: Hisar
+branding:
+  icon: lock
+  color: gray-dark
+
+inputs:
+  token:
+    description: >-
+      The service account token, from a GitHub secret such as HISAR_SERVICE_ACCOUNT_TOKEN. It names the
+      Hisar server too. Required when secrets, env-file or run is given.
+    required: false
+    default: ""
+  secrets:
+    description: >-
+      The variables to set, one NAME=hisar://vault/item/field per line. Blank lines and lines starting with # are
+      skipped.
+    required: false
+    default: ""
+  env-file:
+    description: >-
+      A .env file in the repository whose hisar:// references are read too, as hisar run --env-file reads them; one
+      path per line for several, later files winning.
+    required: false
+    default: ""
+  run:
+    description: >-
+      A bash command to run with the secrets in its environment only, as hisar run -- does. Its output is masked by
+      hisar, and nothing is exported to later steps. Without run, the secrets are exported to the job's later steps.
+    required: false
+    default: ""
+  version:
+    description: >-
+      The hisar version to install. Empty installs the version this action pins and checks it against the checksums in
+      action/hisar-cli.sha256; any other version is checked against its artifact attestation with the GitHub CLI.
+    required: false
+    default: ""
+  hisar-path:
+    description: A hisar already on the runner, to use instead of downloading one (the action's own tests use it).
+    required: false
+    default: ""
+
+outputs:
+  hisar-path:
+    description: The hisar the action used, which it also puts on PATH for later steps.
+    value: ${{ steps.install.outputs.hisar-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install hisar
+      id: install
+      shell: bash
+      env:
+        HISAR_ACTION_VERSION: ${{ inputs.version }}
+        HISAR_ACTION_HISAR_PATH: ${{ inputs.hisar-path }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "${GITHUB_ACTION_PATH//\\//}/install.sh"
+    - name: Read secrets from Hisar
+      shell: bash
+      env:
+        HISAR_ACTION_HISAR: ${{ steps.install.outputs.hisar-path }}
+        HISAR_ACTION_TOKEN: ${{ inputs.token }}
+        HISAR_ACTION_SECRETS: ${{ inputs.secrets }}
+        HISAR_ACTION_ENV_FILE: ${{ inputs.env-file }}
+        HISAR_ACTION_RUN: ${{ inputs.run }}
+      run: bash "${GITHUB_ACTION_PATH//\\//}/load.sh"

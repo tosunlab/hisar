@@ -1,0 +1,235 @@
+name: GitHub Action
+
+# Tests the GitHub Action in action/ when a pull request changes it, or what it runs against (hisar-server, the hisar CLI
+# and the Makefile), or this workflow; scripts/detect-app-changes.sh decides (isActionChanged). It is a workflow of its own,
+# not a part of ci.yml, because action-log reads the end-to-end job's log through the Actions API, which needs
+# actions: read, and the release workflows call ci.yml with contents: read only. A manual run tests everything.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: action-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  changes:
+    name: Check what the pull request changes
+    # A pull request labeled disable-all-ci runs no job: every other job needs this one.
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'disable-all-ci') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      isActionChanged: ${{ steps.changes.outputs.isActionChanged || steps.manual.outputs.isActionChanged }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Compare the pull request with its base
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW_FILE: .github/workflows/action.yml
+        run: scripts/detect-app-changes.sh
+      - name: A manual run tests everything
+        id: manual
+        if: github.event_name != 'pull_request'
+        run: echo "isActionChanged=true" | tee -a "$GITHUB_OUTPUT"
+
+  # The action against a real hisar-server and the hisar built from this commit: it exports secrets to later steps, runs a
+  # command with a secret, fails on a missing item or token, and installs releases. action-log then reads this job's log.
+  action:
+    name: GitHub Action end-to-end test
+    needs: changes
+    if: needs.changes.outputs.isActionChanged == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
+        env:
+          POSTGRES_PASSWORD: hisar
+          POSTGRES_DB: hisar
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+      - name: Test the action's scripts
+        run: bash action/test/test-action.sh
+      - name: Build hisar-server and hisar
+        run: |
+          go build -o "$RUNNER_TEMP/bin/hisar-server" ./server/cmd/hisar-server
+          go build -o "$RUNNER_TEMP/bin/hisar" ./cli/cmd/hisar
+      # The test secrets are unique to this run and never printed; action-log derives them again to search the log.
+      - name: Start hisar-server with a service account that reads the test secrets
+        id: server
+        env:
+          HISAR_DATABASE_URL: postgres://postgres:hisar@127.0.0.1:5432/hisar?sslmode=disable
+        run: |
+          seed=$(printf 'hisar-action-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-24)
+          token=$(bash action/test/start-server.sh "$RUNNER_TEMP/bin" "$RUNNER_TEMP/action-test" "$seed" | tail -1)
+          [[ "$token" == hisar_sa1.* ]] || { echo "no service account token"; cat "$RUNNER_TEMP/action-test/server.log"; exit 1; }
+          echo "::add-mask::$token"
+          echo "token=$token" >>"$GITHUB_OUTPUT"
+          printf '# Plain configuration is exported unmasked.\nPORT=8080\nDB_PASSWORD=hisar://Deploy/ci/DB_PASSWORD\n' >"$RUNNER_TEMP/ci.env"
+      - name: Export secrets with the action
+        uses: ./action
+        with:
+          hisar-path: ${{ runner.temp }}/bin/hisar
+          token: ${{ steps.server.outputs.token }}
+          secrets: |
+            # The token and a multi-line key
+
+            API_TOKEN=hisar://Deploy/ci/API_TOKEN
+            PRIVATE_KEY=hisar://Deploy/ci/PRIVATE_KEY
+          env-file: ${{ runner.temp }}/ci.env
+      - name: Later steps get the values, masked in the log
+        run: |
+          seed=$(printf 'hisar-action-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-24)
+          test "$API_TOKEN" = "tok%25-$seed-api"
+          test "$PRIVATE_KEY" = "$(printf -- '-----BEGIN HISAR TEST KEY-----\nk1-%s\nk2-%s\n-----END HISAR TEST KEY-----' "$seed" "$seed")"
+          test "$DB_PASSWORD" = "db-$seed"
+          test "$PORT" = 8080
+          test -z "${HISAR_SERVICE_ACCOUNT_TOKEN:-}"
+          test "$(command -v hisar)" = "$RUNNER_TEMP/bin/hisar"
+          echo "API_TOKEN is $API_TOKEN"
+          echo "DB_PASSWORD is $DB_PASSWORD"
+          echo "PRIVATE_KEY is"
+          echo "$PRIVATE_KEY"
+          echo "PORT is $PORT"
+      - name: Run a command with a secret in its environment only
+        uses: ./action
+        with:
+          hisar-path: ${{ runner.temp }}/bin/hisar
+          token: ${{ steps.server.outputs.token }}
+          secrets: RUN_PASSWORD=hisar://Deploy/ci/DB_PASSWORD
+          run: |
+            seed=$(printf 'hisar-action-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-24)
+            test "$RUN_PASSWORD" = "db-$seed"
+            ! env | grep -q -e hisar_sa1 -e HISAR_ACTION_
+            echo "RUN_PASSWORD is $RUN_PASSWORD"
+      - name: The command's secret stays in its step
+        run: test -z "${RUN_PASSWORD:-}"
+      - name: A missing item fails the action
+        id: missing-item
+        continue-on-error: true
+        uses: ./action
+        with:
+          hisar-path: ${{ runner.temp }}/bin/hisar
+          token: ${{ steps.server.outputs.token }}
+          secrets: |
+            MISSING_FIRST=hisar://Deploy/ci/API_TOKEN
+            MISSING=hisar://Deploy/nothing/password
+      - name: An empty token fails the action
+        id: missing-token
+        continue-on-error: true
+        uses: ./action
+        with:
+          hisar-path: ${{ runner.temp }}/bin/hisar
+          secrets: MISSING_TOKEN=hisar://Deploy/ci/API_TOKEN
+      - name: Both failed and exported nothing
+        env:
+          MISSING_ITEM_OUTCOME: ${{ steps.missing-item.outcome }}
+          MISSING_TOKEN_OUTCOME: ${{ steps.missing-token.outcome }}
+        run: |
+          test "$MISSING_ITEM_OUTCOME" = failure
+          test "$MISSING_TOKEN_OUTCOME" = failure
+          test -z "${MISSING_FIRST:-}${MISSING:-}${MISSING_TOKEN:-}"
+      - name: Install the pinned hisar release and check it against the pinned checksums
+        id: pinned
+        uses: ./action
+      - name: Install a hisar release the action does not pin and check its attestation
+        id: other
+        uses: ./action
+        with:
+          version: 0.1.1
+      - name: Both releases are installed
+        env:
+          PINNED_PATH: ${{ steps.pinned.outputs.hisar-path }}
+          OTHER_PATH: ${{ steps.other.outputs.hisar-path }}
+        run: |
+          source action/lib.sh
+          test "$("$PINNED_PATH" --version)" = "hisar $(hisar_action_pinned_version action/hisar-cli.sha256)"
+          test "$("$OTHER_PATH" --version)" = "hisar 0.1.1"
+
+  # Reads the end-to-end job's log through the Actions API and checks that no test secret reached it in the clear.
+  action-log:
+    name: GitHub Action masks secrets in the log
+    needs: action
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Search the end-to-end job's log for the test secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "GitHub Action end-to-end test") | .id')
+          for _ in $(seq 10); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$jobID/logs" >log.txt && grep -q 'PORT is 8080' log.txt; then break; fi
+            sleep 3
+          done
+          grep -q 'PORT is 8080' log.txt || { echo "could not read the whole log"; exit 1; }
+          seed=$(printf 'hisar-action-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -c1-24)
+          leaks=$(grep -c -F "$seed" log.txt || true)
+          if [ "$leaks" != 0 ]; then echo "$leaks log lines show a test secret"; exit 1; fi
+          for expected in 'API_TOKEN is \*\*\*$' 'DB_PASSWORD is \*\*\*$' 'RUN_PASSWORD is <concealed by hisar>$'; do
+            grep -q -E "$expected" log.txt || { echo "the log has no line matching $expected"; exit 1; }
+          done
+          test "$(grep -A4 -E 'PRIVATE_KEY is$' log.txt | grep -c -E ' \*\*\*$')" = 4
+          echo "No test secret appears in the log, and every value printed is masked."
+
+  # The action's scripts and the pinned release on macOS and Windows, whose archives and shells differ from Linux's.
+  action-install:
+    name: GitHub Action installs hisar on ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.isActionChanged == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the action's scripts
+        shell: bash
+        run: bash action/test/test-action.sh
+      - name: Install the pinned hisar release
+        uses: ./action
+      - name: hisar is on PATH
+        shell: bash
+        run: |
+          source action/lib.sh
+          test "$(hisar --version)" = "hisar $(hisar_action_pinned_version action/hisar-cli.sha256)"
+
+  # The check a ruleset can require: it passes when each job passed or was skipped; scripts/check-ci-result-needs.py fails a
+  # job missing from its needs.
+  result:
+    name: GitHub Action result
+    needs: [changes, action, action-log, action-install]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$failed" ]; then echo "$failed"; exit 1; fi

@@ -59,6 +59,14 @@ pushing). One job runs the small checks, each when its app changes: the desktop 
 site (host typecheck, then its image built and served once), the extension's Firefox end-to-end tests on Firefox 140 and 153, the
 omp plugin and the Raycast extension. A change to the workflow runs every job, and a change to the Makefile every job but the iPhone and Android ones.
 
+`.github/workflows/action.yml` tests the GitHub Action in `action/` when the pull request changes it, `core/`, `go.work`, the
+server, the CLI, the Makefile or the workflow: the action's shell tests (`action/test/test-action.sh`), then the action in a job
+against a real `hisar-server` and the `hisar` built from the commit (exporting secrets to later steps, running a command with
+one, failing on a missing item or token, installing the pinned and an unpinned release), a second job that reads the first
+job's log through the Actions API and fails if a test secret appears in it unmasked, and the pinned release's install on macOS
+and Windows. It is a workflow of its own because reading a log needs `actions: read`, which the release workflows don't give
+`ci.yml`; its result job, "GitHub Action result", passes when every job passed or was skipped.
+
 `.github/workflows/caches.yml` runs on every push to `main`: it compiles every Go test and builds the Android app and both
 `HisarKit` builds, so main's caches hold what pull requests restore; a pull request saves a cache only when main has none for its
 key. Pushes queue rather than cancel each other, so the slowest job finishes, and the macOS HisarKit job may fail (no
@@ -155,6 +163,11 @@ The run then goes on by itself (`scripts/plan-release.sh` plans it):
      `extension-firefox-updates`; installed Firefox add-ons poll it (the manifest's `update_url`);
    - all: rewrites the notes to cover every change since the published release, turns the prerelease into a release and marks
      it latest.
+
+After a CLI release is published, pin it for the [GitHub Action](../developers/ci-and-service-accounts.md#github-actions):
+`scripts/pin-action-cli.sh X.Y.Z` verifies the artifact attestations of the release's `SHA256SUMS` and of every archive, then
+writes `action/hisar-cli.sha256`, which the action installs by default and checks its download against. Open a pull request
+with the change.
 
 ### The iPhone app
 

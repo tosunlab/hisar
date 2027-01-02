@@ -1,0 +1,2 @@
+# The scripts run in bash on Windows runners too, which fails on CRLF line endings.
+* text eol=lf

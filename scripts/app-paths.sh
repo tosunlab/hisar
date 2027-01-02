@@ -31,11 +31,13 @@ docsPaths=(docs/ cli/cmd/hisar/testdata/usage.golden .github/workflows/release-d
 # Apps without releases of their own, for CI only.
 raycastPaths=(raycast/)
 ompPaths=(omp/)
+# The GitHub Action, which workflows use from this repository at a commit; .github/workflows/action.yml tests it.
+actionPaths=(action/ scripts/pin-action-cli.sh)
 # Globs of what no Go test or build reads, so a change only to these skips the Go job.
-nonGoPaths=('extension/**' 'docs/**' 'raycast/**' 'mobile/ios/**' 'mobile/android/**' '**/*.md')
+nonGoPaths=('extension/**' 'docs/**' 'raycast/**' 'mobile/ios/**' 'mobile/android/**' 'action/**' '**/*.md')
 # CI also runs an app's tests when something those tests run against changes, without making that a reason to release
-# the app: the admin dashboard's browser tests run against a real hisar-server and the hisar CLI that the end-to-end
-# fixtures build, and every job but the phones' builds through Makefile recipes.
+# the app: the admin dashboard's browser tests and the GitHub Action's end-to-end test run against a real hisar-server and
+# the hisar CLI built from the same commit, and every job but the phones' builds through Makefile recipes.
 testBackendPaths=(server/ cli/ Makefile)
 # The desktop job's website sign-in test signs in to this fixture site.
 desktopTestPaths=(server/cmd/hisar-sign-in-site-fixture/)

@@ -47,40 +47,43 @@ commitChange() {
 # Makefile, so those changes select the tests that exercise them; a desktop build uses neither server nor phone code. The
 # iPhone and Android jobs run only for their own folder and their test scripts, never for HisarKit, core/, the server, the
 # CLI or the Makefile. The Go job skips changes only to the apps without Go and to Markdown.
-while read -r file desktop mobile android admin go server extension docs raycast omp; do
+while read -r file desktop mobile android admin go server extension docs raycast omp action; do
   head=$(commitChange "$file")
   output=$(BASE_SHA=$base HEAD_SHA=$head WORKFLOW_FILE=.github/workflows/ci.yml GITHUB_OUTPUT=/dev/null \
     bash "$scriptDirectory/detect-app-changes.sh")
   for expected in "isDesktopChanged=$desktop" "isMobileChanged=$mobile" "isAndroidChanged=$android" "isAdminChanged=$admin" \
     "isGoChanged=$go" "isServerChanged=$server" "isExtensionChanged=$extension" "isDocsChanged=$docs" \
-    "isRaycastChanged=$raycast" "isOmpChanged=$omp"; do
+    "isRaycastChanged=$raycast" "isOmpChanged=$omp" "isActionChanged=$action"; do
     if [[ "$output" != *"$expected"* ]]; then
       printf 'A change to %s: expected %s, got:\n%s\n' "$file" "$expected" "$output" >&2
       exit 1
     fi
   done
 done <<'EOF'
-server/internal/api/server.go false false false true true true false false false false
-server/cmd/hisar-sign-in-site-fixture/main.go true false false true true true false false false false
-cli/cmd/hisar/main.go true false false true true false false false false false
-cli/cmd/hisar/testdata/usage.golden true false false true true false false true false false
-Makefile true false false true true true true true true true
-mobile/ios/App/App.swift false true false false false false false false false false
-mobile/android/app/build.gradle.kts false false true false false false false false false false
-mobile/hisarkit/hisarkit.go false false false false true false false false false false
-scripts/test-ios-ui.sh false true false false true false false false false false
-scripts/package-ios.sh false true false false true false false false false false
-scripts/test-android-ui.sh false false true false true false false false false false
-scripts/ui-test-parts.sh false true true false true false false false false false
-extension/src/background/controller.ts false false false false false false true false false false
-docs/docs/security/threat-model.md false false false false false false false true false false
-raycast/src/index.ts false false false false false false false false true false
-omp/src/index.ts true false false false true false false false false true
-core/README.md true false false true false true false false false false
-scripts/get-build-number.sh true false false false true false false false false false
-.github/workflows/ci.yml true true true true true true true true true true
-.github/workflows/macos.yml true true false false true false false false false false
-.github/workflows/nightly.yml true true true true true true true true true true
+server/internal/api/server.go false false false true true true false false false false true
+server/cmd/hisar-sign-in-site-fixture/main.go true false false true true true false false false false true
+cli/cmd/hisar/main.go true false false true true false false false false false true
+cli/cmd/hisar/testdata/usage.golden true false false true true false false true false false true
+Makefile true false false true true true true true true true true
+mobile/ios/App/App.swift false true false false false false false false false false false
+mobile/android/app/build.gradle.kts false false true false false false false false false false false
+mobile/hisarkit/hisarkit.go false false false false true false false false false false false
+scripts/test-ios-ui.sh false true false false true false false false false false false
+scripts/package-ios.sh false true false false true false false false false false false
+scripts/test-android-ui.sh false false true false true false false false false false false
+scripts/ui-test-parts.sh false true true false true false false false false false false
+extension/src/background/controller.ts false false false false false false true false false false false
+docs/docs/security/threat-model.md false false false false false false false true false false false
+raycast/src/index.ts false false false false false false false false true false false
+omp/src/index.ts true false false false true false false false false true false
+core/README.md true false false true false true false false false false true
+scripts/get-build-number.sh true false false false true false false false false false false
+.github/workflows/ci.yml true true true true true true true true true true true
+.github/workflows/macos.yml true true false false true false false false false false false
+.github/workflows/nightly.yml true true true true true true true true true true true
+action/action.yml false false false false false false false false false false true
+scripts/pin-action-cli.sh false false false false true false false false false false true
+.github/workflows/action.yml false false false false true false false false false false false
 EOF
 
 # Release sets stay what each app is built from: a CLI change is not a reason to release the server.
@@ -110,7 +113,7 @@ for app in server cli desktop extension; do
 done
 output=$(BASE_SHA='' HEAD_SHA=$head IS_FORCED=true WORKFLOW_FILE=.github/workflows/ci.yml GITHUB_OUTPUT=/dev/null \
   bash "$scriptDirectory/detect-app-changes.sh")
-for area in Desktop Mobile Android Admin Go Server Extension Docs Raycast Omp; do
+for area in Desktop Mobile Android Admin Go Server Extension Docs Raycast Omp Action; do
   [[ "$output" = *"is${area}Changed=true"* ]] || { echo "release did not force $area tests" >&2; exit 1; }
 done
 echo 'All release evidence inputs select their apps; releases force every CI area without a diff.'
@@ -177,23 +180,23 @@ echo 'Nightly version planning allows unchanged sources and same-commit reruns, 
 
 # A release forces only the jobs that test what its app is built from; a forced run for no app (a nightly's or a manual
 # one) or an unknown app runs every job.
-while read -r app desktop mobile android admin go server extension docs raycast omp; do
+while read -r app desktop mobile android admin go server extension docs raycast omp action; do
   output=$(BASE_SHA='' HEAD_SHA=$head IS_FORCED=true RELEASE_APP=$app WORKFLOW_FILE=.github/workflows/ci.yml \
     GITHUB_OUTPUT=/dev/null bash "$scriptDirectory/detect-app-changes.sh")
   for expected in "isDesktopChanged=$desktop" "isMobileChanged=$mobile" "isAndroidChanged=$android" "isAdminChanged=$admin" \
     "isGoChanged=$go" "isServerChanged=$server" "isExtensionChanged=$extension" "isDocsChanged=$docs" \
-    "isRaycastChanged=$raycast" "isOmpChanged=$omp"; do
+    "isRaycastChanged=$raycast" "isOmpChanged=$omp" "isActionChanged=$action"; do
     if [[ "$output" != *"$expected"* ]]; then
       printf 'A release of %s: expected %s, got:\n%s\n' "${app:-every app}" "$expected" "$output" >&2
       exit 1
     fi
   done
 done <<'APPS'
-server false false false true true true false false false false
-cli false false false false true false false false false false
-desktop true false false false true false false false false true
-extension false false false false false false true false false false
-docs false false false false false false false true false false
-unknown true true true true true true true true true true
+server false false false true true true false false false false false
+cli false false false false true false false false false false false
+desktop true false false false true false false false false true false
+extension false false false false false false true false false false false
+docs false false false false false false false true false false false
+unknown true true true true true true true true true true true
 APPS
 echo 'A release forces only its own app'"'"'s CI areas; nightlies, manual runs and unknown apps force every area.'

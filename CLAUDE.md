@@ -9,7 +9,7 @@ then [Threat model](docs/docs/security/threat-model.md), [Cryptography and keys]
 
 ## Modules
 
-Five Go modules joined by `go.work`, plus seven non-Go apps.
+Five Go modules joined by `go.work`, plus seven non-Go apps and the GitHub Action.
 
 | Module | Builds | May import |
 |---|---|---|
@@ -21,6 +21,7 @@ Five Go modules joined by `go.work`, plus seven non-Go apps.
 | `extension/` | The browser extension (TypeScript, MV3) for Chromium browsers and Firefox: one build, `dist` and `dist-firefox` (`tools/build-firefox.mjs` derives the Firefox manifest) | none |
 | `raycast/` | The Raycast extension (TypeScript), installed in Raycast's development mode; it talks to the desktop app on `cli.sock` as a launcher | none |
 | `omp/` | The Hisar plugin for omp (TypeScript, Bun), which `omp plugin link` loads: an extension, the `hisar` skill and the `hisar mcp --no-reveal` MCP server; it runs `hisar` and never imports Hisar code | none |
+| `action/` | The GitHub Action (`uses: tosunlab/hisar/action@<sha>`), a composite action in bash: `install.sh` installs the `hisar` that `hisar-cli.sha256` pins (written by `scripts/pin-action-cli.sh` after a CLI release) or checks another version's attestation, `load.sh` reads every reference with one `hisar run` and `export.sh` (run by it) masks each value before appending it to `$GITHUB_ENV`; `lib.sh` holds what they share. `test/test-action.sh` runs anywhere with bash; `.github/workflows/action.yml` runs it against a real server | none; it runs `hisar` |
 | `admin/` | The admin dashboard (Vue, TypeScript) that `hisar-server` embeds and serves at `/admin` | none; its crypto is `server/cmd/hisar-admin-wasm` |
 | `docs/` | The documentation site at docs.tryhisar.com (Docusaurus, TypeScript), built into the `hisar-docs` image by `docs/Dockerfile`. Every document is a page under `docs/docs/`, in the hand-written `docs/sidebars.ts` order: `get-started/`, `everyday/`, `ssh-and-git/`, `developers/` (with `cli-reference.md`, which `docs/scripts/cli-reference.mjs` generates from `cli/cmd/hisar/testdata/usage.golden`), `self-host/`, `security/` (the plain-language overview, then the technical design: threat model, cryptography, accounts, sync, the server, each feature and app), and `contribute/` (building, tests, CI and releases, app internals, the copy glossary, the logo, store submissions). The build writes `llms.txt` and fails on a broken link | none |
 | `mobile/ios/` | The iOS app (Swift), on top of HisarKit | none |
@@ -222,6 +223,9 @@ derives the partner's keys once and the UI tests never run the `hisar` CLI.
   handler (`TestEveryAdminRouteNeedsAnAdmin` fails for one that does not). Then the screen under
   `admin/src/sections/<area>/` and one row in `admin/src/sections.ts`. The server checks the role; the dashboard only
   decides what to show.
+- **A new GitHub Action input:** in `action/action.yml`, passed to the scripts as a `HISAR_ACTION_*` variable (never an
+  expression inside `run`), read and unset in the script; a shell test in `action/test/test-action.sh`, and a row in the
+  inputs table of `docs/docs/developers/ci-and-service-accounts.md`. A value leaves `export.sh` only after its masks.
 - **A new audit event:** a constant and its row (stored name, group, dashboard label) in `auditTypes` in
   `server/internal/service/audit.go`; `recordAudit` takes only those constants.
 
@@ -282,6 +286,7 @@ make test-docs           # the docs site's typecheck, CLI reference check and bu
 make test-omp            # the omp plugin's typecheck, tests and format check (needs Bun)
 make test-admin          # the admin dashboard's typecheck and unit tests; make build-admin builds it alone
 make test-admin-end-to-end # the dashboard in Chromium; needs HISAR_DATABASE_URL and Playwright's Chromium
+bash action/test/test-action.sh # the GitHub Action's scripts, with a fake hisar; the real-server test is .github/workflows/action.yml
 make build-desktop       # or package-desktop for Hisar.app; package-desktop-linux VERSION=… for the .deb, .rpm and AppImage (on Linux); package-desktop-flatpak VERSION=… for the Flatpak; scripts/test-desktop-linux-package.sh installs one and checks the app starts
 make build-ios-framework test-ios
 make install-android-sdk # the pinned SDK packages, NDK 30 and the emulators hisar-api29, hisar-api34, hisar-api37
@@ -313,6 +318,8 @@ macOS tests; the evidence then records `tests.ci: "skipped"`, which `scripts/rel
 asked for it, and the publish step warns the approver. What an app is built from lives in `scripts/app-paths.sh`, shared with
 `scripts/detect-app-changes.sh`; a new build input of an app goes there. A release's install text is
 `.github/release-notes/<app>.md`, and `scripts/check-release-files.sh` lists the files each release must have.
+After a CLI release is published, `scripts/pin-action-cli.sh X.Y.Z` pins it for the GitHub Action (`action/hisar-cli.sha256`)
+in a pull request of its own.
 
 Local Make builds, packaging scripts, mobile bindings and direct Wails tasks select the exact `toolchain` release in
 `go.work` through `scripts/go-toolchain.sh`, even when the installed compiler is newer or mobile sets `GOWORK=off`.

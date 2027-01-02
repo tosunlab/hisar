@@ -7,15 +7,16 @@
 # scripts/app-paths.sh says what each app is built from: core/ and go.work count for each, and the desktop app also counts
 # cli/ and omp/. The iPhone and Android jobs run only for their own folder and test scripts (mobilePaths, androidPaths).
 # The admin browser tests also run when what they run against changes (testBackendPaths: hisar-server, the hisar CLI and
-# the Makefile), the desktop tests when the sign-in fixture site changes (desktopTestPaths), and every job but the phones'
-# runs when the Makefile changes. The Go tests read scripts
-# and fixtures across the repository, so they run unless the change is only to the non-Go apps (nonGoPaths).
+# the Makefile), and so do the GitHub Action's tests in .github/workflows/action.yml (actionPaths, core/ and go.work too),
+# the desktop tests when the sign-in fixture site changes (desktopTestPaths), and every job but the phones' runs when the
+# Makefile changes. The Go tests read scripts and fixtures across the repository, so they run unless the change is only
+# to the non-Go apps (nonGoPaths).
 #
 # Environment: BASE_SHA, HEAD_SHA, IS_FORCED ("true" runs everything, or with RELEASE_APP only that app's jobs),
 # RELEASE_APP (server, cli, desktop, extension or docs; empty for every job) and WORKFLOW_FILE (a change to it, or to the
 # ci-apt-install.sh its container jobs use, runs everything, so a workflow edit is tested). Writes isDesktopChanged,
 # isMobileChanged (the iPhone app), isAndroidChanged, isAdminChanged, isGoChanged, isServerChanged (the server image),
-# isExtensionChanged, isDocsChanged, isRaycastChanged and isOmpChanged to $GITHUB_OUTPUT.
+# isExtensionChanged, isDocsChanged, isRaycastChanged, isOmpChanged and isActionChanged to $GITHUB_OUTPUT.
 set -euo pipefail
 
 range="$BASE_SHA...$HEAD_SHA"
@@ -27,7 +28,7 @@ isChanged() {
   [ -n "$(git diff --name-only "$range" -- "$@" "${ciPaths[@]}")" ]
 }
 
-areas=(Desktop Mobile Android Admin Go Server Extension Docs Raycast Omp)
+areas=(Desktop Mobile Android Admin Go Server Extension Docs Raycast Omp Action)
 setChanged() { printf -v "is${1}Changed" '%s' "$2"; }
 for area in "${areas[@]}"; do setChanged "$area" false; done
 # releaseAreas prints the CI areas that test what a release of app ($1) is built from, as scripts/app-paths.sh says: the
@@ -59,6 +60,7 @@ else
   if isChanged "${docsPaths[@]}" Makefile; then setChanged Docs true; fi
   if isChanged "${raycastPaths[@]}" Makefile; then setChanged Raycast true; fi
   if isChanged "${ompPaths[@]}" Makefile; then setChanged Omp true; fi
+  if isChanged "${actionPaths[@]}" "${sharedGoPaths[@]}" "${testBackendPaths[@]}"; then setChanged Action true; fi
   nonGoPathspec=()
   for path in "${nonGoPaths[@]}"; do nonGoPathspec+=(":(exclude,glob)$path"); done
   if [ -n "$(git diff --name-only "$range" -- . "${nonGoPathspec[@]}")" ]; then setChanged Go true; fi
